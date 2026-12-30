@@ -164,7 +164,7 @@ public class PackageUpdater {
             int updateIndex = 0;
             string? onlineVersion = ExtractVersion(updates, ref updateIndex);
 
-            if (row.skippedVersion != null) {
+            if (!string.IsNullOrEmpty(row.skippedVersion)) {
                 if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
                     AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
                     return false;
@@ -245,7 +245,7 @@ public class PackageUpdater {
         else {
             string? onlineVersion = PackageVersion.Find(release.TagName);
 
-            if (row.skippedVersion != null) {
+            if (!string.IsNullOrEmpty(row.skippedVersion)) {
                 if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
                     AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
                     return false;
