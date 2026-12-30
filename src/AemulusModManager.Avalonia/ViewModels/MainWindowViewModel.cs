@@ -973,9 +973,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     || (game == "Persona 3 Portable" && Config.p3pConfig?.cpkName != "bind")
                     || game == "Persona 4 Golden (Vita)"
                     || game == "Persona Q2" || game == "Persona Q") {
-                    binMerge.MakeCpk(path, true);
-                    if (!File.Exists($"{path}.cpk"))
-                        ParallelLogger.Log($"[ERROR] Failed to build {path}.cpk!");
+                    await Task.Run(() => binMerge.MakeCpk(path));
                 }
 
                 if (game == "Persona 4 Golden" && File.Exists(Path.Combine(ModPath, "patches", "BGME_Base.patch"))

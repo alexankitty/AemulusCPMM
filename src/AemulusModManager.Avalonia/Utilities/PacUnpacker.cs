@@ -384,55 +384,21 @@ public static class PacUnpacker {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (PC)");
         Directory.CreateDirectory(outputDir);
 
-        var cpkMakeC = Path.Combine(AppDir, "Dependencies", "CpkMakeC", "cpkmakec.exe");
-        if (!File.Exists(cpkMakeC)) {
-            // Fall back to CriFsLib for extraction
-            ParallelLogger.Log("[INFO] cpkmakec not found, using CriFsLib for extraction");
-            var baseCpk = FileManagement.ResolveCase(directory, "BASE.CPK");
-            if (File.Exists(baseCpk)) {
-                ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
-                CriFsUnpack(baseCpk, outputDir);
+        var localCpk = language switch {
+            "French" => "FR.CPK",
+            "Italian" => "IT.CPK",
+            "German" => "DE.CPK",
+            "Spanish" => "ES.CPK",
+            _ => "EN.CPK"
+        };
+        foreach (var name in new[] { "BASE.CPK", localCpk }) {
+            var cpk = FileManagement.ResolveCase(directory, name);
+            if (File.Exists(cpk)) {
+                ParallelLogger.Log($"[INFO] Extracting {name} (This will take awhile)");
+                CriFsUnpack(cpk, outputDir);
             }
             else
-                ParallelLogger.Log($"[ERROR] Couldn't find BASE.CPK in {directory}.");
-
-            var localCpk = language switch {
-                "English" => "EN.CPK",
-                "French" => "FR.CPK",
-                "Italian" => "IT.CPK",
-                "German" => "DE.CPK",
-                "Spanish" => "ES.CPK",
-                _ => "EN.CPK"
-            };
-            var localPath = FileManagement.ResolveCase(directory, localCpk);
-            if (File.Exists(localPath)) {
-                ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
-                CriFsUnpack(localPath, outputDir);
-            }
-            else
-                ParallelLogger.Log($"[ERROR] Couldn't find {localCpk} in {directory}.");
-        }
-        else {
-            // Use cpkmakec (Windows)
-            var baseCpk = FileManagement.ResolveCase(directory, "BASE.CPK");
-            if (File.Exists(baseCpk)) {
-                ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
-                await RunProcess(cpkMakeC, $"\"{baseCpk}\" -extract=\"{outputDir}\"");
-            }
-
-            var localCpk = language switch {
-                "English" => "EN.CPK",
-                "French" => "FR.CPK",
-                "Italian" => "IT.CPK",
-                "German" => "DE.CPK",
-                "Spanish" => "ES.CPK",
-                _ => "EN.CPK"
-            };
-            var localPath = FileManagement.ResolveCase(directory, localCpk);
-            if (File.Exists(localPath)) {
-                ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
-                await RunProcess(cpkMakeC, $"\"{localPath}\" -extract=\"{outputDir}\"");
-            }
+                ParallelLogger.Log($"[ERROR] Couldn't find {name} in {directory}.");
         }
 
         ExtractWantedFiles(outputDir);

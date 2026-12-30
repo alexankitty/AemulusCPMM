@@ -17,7 +17,6 @@ namespace AemulusModManager;
 /// and SPD/SPR merging.
 /// </summary>
 public static class binMerge {
-    private static string AppDir => AppPaths.ExeDir;
     private static string DataDir => AppPaths.DataDir;
 
     private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -686,7 +685,7 @@ public static class binMerge {
 
         if ((game == "Persona Q2" || game == "Persona Q") && empty) {
             File.Create(Path.Combine(modDir, "dummy.txt")).Dispose();
-            MakeCpk(modDir, true, empty);
+            MakeCpk(modDir);
         }
 
         // Delete Aemulus pnaches
@@ -718,30 +717,18 @@ public static class binMerge {
         return BitConverter.ToString(hash).Replace("-", "");
     }
 
-    public static void MakeCpk(string modDir, bool crc, bool empty = false) {
-        var cpkMake = Path.Combine(AppDir, "Dependencies", "CpkMakeC", "cpkmakec.exe");
-        if (!File.Exists(cpkMake)) {
-            // Try system-installed alternative on Linux
-            ParallelLogger.Log($"[WARNING] cpkmakec.exe not found at {cpkMake}. CPK creation skipped - this is a Windows-only tool.");
-            ParallelLogger.Log("[INFO] If your game requires CPK output, copy the built files manually or use a CPK tool.");
-            return;
-        }
-
+    public static bool MakeCpk(string modDir) {
         var extension = Path.GetFileName(modDir) == "PATCH1" ? "CPK" : "cpk";
-        var args = $"\"{modDir}\" \"{modDir}\".{extension} -mode=FILENAME";
-        if (crc) args += " -crc";
-        if (!empty) ParallelLogger.Log($"[INFO] Building {Path.GetFileName(modDir)}.{extension}...");
-
-        using var process = new System.Diagnostics.Process();
-        process.StartInfo = new System.Diagnostics.ProcessStartInfo {
-            FileName = cpkMake,
-            Arguments = args,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
-        };
-        process.Start();
-        process.WaitForExit();
+        var cpkPath = $"{modDir}.{extension}";
+        ParallelLogger.Log($"[INFO] Building {Path.GetFileName(cpkPath)}...");
+        try {
+            CpkWriter.Write(modDir, cpkPath);
+            return true;
+        }
+        catch (Exception ex) {
+            ParallelLogger.Log($"[ERROR] Failed to build {cpkPath}! ({ex.Message})");
+            return false;
+        }
     }
 
     public static void LoadCheats(List<string> mods, string cheatsDir) {
