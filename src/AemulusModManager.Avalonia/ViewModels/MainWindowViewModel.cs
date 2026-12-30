@@ -1350,31 +1350,26 @@ public partial class MainWindowViewModel : ObservableObject {
         return false;
     }
 
-    private bool BaseFilesExist(string game) {
-        if (game == "Persona 5 Strikers")
-            return global::AemulusModManager.Utilities.KT.Merger.IsBackedUp();
-        var originalDir = Path.Combine(_dataDir, "Original", game);
-        return Directory.Exists(originalDir) && FileManagement.FindFiles(originalDir, game == "Persona 1 (PSP)" ? "*.bin" : "*.bf").Length > 0;
+    private string BaseFilesVariant => SelectedGame switch {
+        "Persona 4 Golden" => string.IsNullOrEmpty(CpkLang) ? "data_e.cpk" : CpkLang,
+        "Persona 5 Royal (PS4)" => $"{CpkLang ?? "English"} {GameVersion ?? ">= 1.02"}",
+        _ => "this game",
+    };
+
+    private string FindBaseFilesProblem() {
+        if (SelectedGame == "Persona 5 Strikers")
+            return global::AemulusModManager.Utilities.KT.Merger.IsBackedUp() ? "" : "Base files not found";
+        return BaseFiles.FindProblem(SelectedGame, BaseFilesVariant);
     }
 
     private async Task<bool> EnsureBaseFilesExist() {
-        var game = SelectedGame;
-        if (!BaseFilesExist(game)) {
-            ParallelLogger.Log($"[WARNING] Base files not found for {game}. Attempting to unpack...");
-            try {
-                await UnpackBaseFiles();
-            }
-            catch (Exception ex) {
-                AppendConsole($"[ERROR] Failed to unpack base files: {ex.Message}");
-                return false;
-            }
-
-            if (!BaseFilesExist(game)) {
-                AppendConsole("[ERROR] Base files still missing after unpack. Please set up game paths in config.");
-                return false;
-            }
-        }
-        return true;
+        var problem = FindBaseFilesProblem();
+        if (problem == "") return true;
+        ParallelLogger.Log($"[WARNING] {problem}. Attempting to unpack...");
+        await UnpackBaseFiles();
+        if (FindBaseFilesProblem() == "") return true;
+        AppendConsole("[ERROR] Base files still missing after unpack. Please set up game paths in config.");
+        return false;
     }
 
     private void DeleteOldBuildOutputs(string game) {
@@ -1719,6 +1714,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public void ApplyConfigChanges(ConfigWindowViewModel configVm) {
+        BaseFiles.Remember(SelectedGame, BaseFilesVariant);
         ModPath = configVm.OutputFolder;
         GamePath = configVm.ExePath;
         LauncherPath = configVm.LauncherPath;
@@ -1897,22 +1893,27 @@ public partial class MainWindowViewModel : ObservableObject {
 
             if (!await CheckStrikersFolder()) return;
 
-            await Task.Run(async () => {
+            var variant = BaseFilesVariant;
+            var before = game == "Persona 5 Strikers" ? null : BaseFiles.Start(game);
+            var isUnpacked = await Task.Run(async () => {
                 switch (game) {
-                    case "Persona 1 (PSP)": await PacUnpacker.UnzipAndUnBin(source); break;
-                    case "Persona 3 FES": await PacUnpacker.Unzip(source); break;
-                    case "Persona 3 Portable": await PacUnpacker.UnzipAndUnpackCPK(source); break;
-                    case "Persona 4 Golden": PacUnpacker.Unpack(source, CpkLang ?? "data_e.cpk"); break;
-                    case "Persona 4 Golden (Vita)": await PacUnpacker.UnpackP4GCPK(source); break;
-                    case "Persona 5": await PacUnpacker.UnpackP5CPK(source); break;
-                    case "Persona 5 Royal (PS4)": await PacUnpacker.UnpackP5RCPKs(source, CpkLang ?? "English", GameVersion ?? ">= 1.02"); break;
-                    case "Persona 5 Royal (Switch)": await PacUnpacker.UnpackP5RSwitchCPKs(source, CpkLang ?? "English"); break;
+                    case "Persona 1 (PSP)": return await PacUnpacker.UnzipAndUnBin(source);
+                    case "Persona 3 FES": return await PacUnpacker.Unzip(source);
+                    case "Persona 3 Portable": return await PacUnpacker.UnzipAndUnpackCPK(source);
+                    case "Persona 4 Golden": return PacUnpacker.Unpack(source, variant);
+                    case "Persona 4 Golden (Vita)": return await PacUnpacker.UnpackP4GCPK(source);
+                    case "Persona 5": return await PacUnpacker.UnpackP5CPK(source);
+                    case "Persona 5 Royal (PS4)": return await PacUnpacker.UnpackP5RCPKs(source, CpkLang ?? "English", GameVersion ?? ">= 1.02");
+                    case "Persona 5 Royal (Switch)": return await PacUnpacker.UnpackP5RSwitchCPKs(source, CpkLang ?? "English");
                     // Strikers just backs up
-                    case "Persona 5 Strikers": global::AemulusModManager.Utilities.KT.Merger.Backup(source); break;
-                    case "Persona Q": await PacUnpacker.UnpackPQCPK(source); break;
-                    case "Persona Q2": await PacUnpacker.UnpackPQ2CPK(source); break;
+                    case "Persona 5 Strikers": global::AemulusModManager.Utilities.KT.Merger.Backup(source); return true;
+                    case "Persona Q": return await PacUnpacker.UnpackPQCPK(source);
+                    case "Persona Q2": return await PacUnpacker.UnpackPQ2CPK(source);
+                    default: return false;
                 }
             });
+            if (game != "Persona 5 Strikers") BaseFiles.Finish(game, isUnpacked ? variant : before);
+            if (!isUnpacked) return;
             AppendConsole("[INFO] Unpack finished!");
         }
         catch (Exception ex) {

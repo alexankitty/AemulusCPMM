@@ -30,12 +30,12 @@ public static class PacUnpacker {
     private static string DataDir => AppPaths.DataDir;
 
     // P1PSP
-    public static async Task UnzipAndUnBin(string iso) {
+    public static async Task<bool> UnzipAndUnBin(string iso) {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 1 (PSP)");
         Directory.CreateDirectory(outputDir);
         if (!File.Exists(iso)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {iso}. Please correct the file path in config.");
-            return;
+            return false;
         }
 
         ParallelLogger.Log($"[INFO] Extracting files from {iso}");
@@ -58,13 +58,14 @@ public static class PacUnpacker {
         }
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P3F
-    public static async Task Unzip(string iso) {
+    public static async Task<bool> Unzip(string iso) {
         if (!File.Exists(iso)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {iso}. Please correct the file path in config.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 3 FES");
@@ -80,15 +81,16 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P3P
-    public static async Task UnzipAndUnpackCPK(string iso) {
+    public static async Task<bool> UnzipAndUnpackCPK(string iso) {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 3 Portable");
         Directory.CreateDirectory(outputDir);
         if (!File.Exists(iso)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {iso}. Please correct the file path in config.");
-            return;
+            return false;
         }
 
         ParallelLogger.Log($"[INFO] Extracting umd0.cpk from {iso}");
@@ -114,15 +116,16 @@ public static class PacUnpacker {
             Directory.Delete(pspGameDir, true);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P4G
-    public static void Unpack(string directory, string cpk) {
+    public static bool Unpack(string directory, string cpk) {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 4 Golden");
         Directory.CreateDirectory(outputDir);
         if (!Directory.Exists(directory)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {directory}. Please correct the file path in config.");
-            return;
+            return false;
         }
 
         List<string> pacs = new();
@@ -148,7 +151,7 @@ public static class PacUnpacker {
         }
 
         if (!ExternalTools.IsAvailable(ExternalTools.Preappfile))
-            return;
+            return false;
 
         List<string> globs = new() { "*[!0-9].bin", "*2[0-1][0-9].bin", "*.arc", "*.pac", "*.pack", "*.bf", "*.bmd", "*.pm1" };
         foreach (var pac in pacs) {
@@ -175,13 +178,14 @@ public static class PacUnpacker {
         }
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P5
-    public static async Task UnpackP5CPK(string directory) {
+    public static async Task<bool> UnpackP5CPK(string directory) {
         if (!Directory.Exists(directory)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {directory}. Please correct the file path in config.");
-            return;
+            return false;
         }
 
         // Handle split ps3.cpk
@@ -206,7 +210,7 @@ public static class PacUnpacker {
 
         if (!File.Exists(dataCsv) || !File.Exists(ps3Csv)) {
             ParallelLogger.Log("[ERROR] Couldn't find CSV files used for unpacking in Dependencies/FilteredCpkCsv");
-            return;
+            return false;
         }
 
         var dataCpk = FileManagement.ResolveCase(directory, "data.cpk");
@@ -227,13 +231,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P5R (PS4)
-    public static async Task UnpackP5RCPKs(string directory, string language, string version) {
+    public static async Task<bool> UnpackP5RCPKs(string directory, string language, string version) {
         if (!Directory.Exists(directory)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {directory}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (PS4)");
@@ -244,7 +249,7 @@ public static class PacUnpacker {
 
         if (!File.Exists(dataCsv) || !File.Exists(ps4Csv)) {
             ParallelLogger.Log("[ERROR] Couldn't find CSV files used for unpacking in Dependencies/FilteredCpkCsv");
-            return;
+            return false;
         }
 
         var dataRCpk = FileManagement.ResolveCase(directory, "dataR.cpk");
@@ -321,13 +326,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P5R Switch
-    public static async Task UnpackP5RSwitchCPKs(string directory, string language) {
+    public static async Task<bool> UnpackP5RSwitchCPKs(string directory, string language) {
         if (!Directory.Exists(directory)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {directory}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (Switch)");
@@ -352,13 +358,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P5R PC
-    public static async Task UnpackP5RPCCPKs(string directory, string language) {
+    public static async Task<bool> UnpackP5RPCCPKs(string directory, string language) {
         if (!Directory.Exists(directory)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {directory}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (PC)");
@@ -384,13 +391,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // P4G Vita
-    public static async Task UnpackP4GCPK(string cpk) {
+    public static async Task<bool> UnpackP4GCPK(string cpk) {
         if (!File.Exists(cpk)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {cpk}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 4 Golden (Vita)");
@@ -399,7 +407,7 @@ public static class PacUnpacker {
         var csvPath = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_p4gdata.csv");
         if (!File.Exists(csvPath)) {
             ParallelLogger.Log("[ERROR] Couldn't find CSV file used for unpacking in Dependencies/FilteredCpkCsv");
-            return;
+            return false;
         }
 
         ParallelLogger.Log("[INFO] Extracting data.cpk");
@@ -408,13 +416,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // PQ
-    public static async Task UnpackPQCPK(string cpk) {
+    public static async Task<bool> UnpackPQCPK(string cpk) {
         if (!File.Exists(cpk)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {cpk}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona Q");
@@ -423,7 +432,7 @@ public static class PacUnpacker {
         var csvPath = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_data_pq.csv");
         if (!File.Exists(csvPath)) {
             ParallelLogger.Log("[ERROR] Couldn't find CSV file used for unpacking in Dependencies/FilteredCpkCsv");
-            return;
+            return false;
         }
 
         ParallelLogger.Log("[INFO] Extracting data.cpk");
@@ -432,13 +441,14 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     // PQ2
-    public static async Task UnpackPQ2CPK(string cpk) {
+    public static async Task<bool> UnpackPQ2CPK(string cpk) {
         if (!File.Exists(cpk)) {
             ParallelLogger.Log($"[ERROR] Couldn't find {cpk}. Please correct the file path.");
-            return;
+            return false;
         }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona Q2");
@@ -447,7 +457,7 @@ public static class PacUnpacker {
         var csvPath = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_data_pq2.csv");
         if (!File.Exists(csvPath)) {
             ParallelLogger.Log("[ERROR] Couldn't find CSV file used for unpacking in Dependencies/FilteredCpkCsv");
-            return;
+            return false;
         }
 
         ParallelLogger.Log("[INFO] Extracting data.cpk");
@@ -456,6 +466,7 @@ public static class PacUnpacker {
         ExtractWantedFiles(outputDir);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
+        return true;
     }
 
     private static void CriFsUnpack(string cpk, string dir, string[]? fileList = null) {
