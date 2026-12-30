@@ -20,6 +20,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace AemulusModManager.Avalonia.Views;
 
@@ -35,7 +36,10 @@ public partial class MainWindow : Window {
     private int _page = 1;
     private bool _searched;
     private bool _filterChanging;
-    private Dictionary<GameFilter, Dictionary<TypeFilter, List<GameBananaCategory>>>? _cats;
+    private int _feedRequest;
+    private static readonly HttpClient _categoryClient = new();
+    private readonly Dictionary<(GameFilter, TypeFilter), Task<List<GameBananaCategory>>> _cats = new();
+    private List<GameBananaCategory> _shownCats = new();
 
     // Row reorder drag state (mirrors ContextDragBehavior internals)
     private int _dragRowIndex = -1;
@@ -404,85 +408,67 @@ public partial class MainWindow : Window {
         FilterBox.ItemsSource = new[] { "Featured", "Recent", "Popular" };
         FilterBox.SelectedIndex = 1;
 
-
-        // Fetch categories using apiv4
-        _cats = new Dictionary<GameFilter, Dictionary<TypeFilter, List<GameBananaCategory>>>();
-        LoadingPanel.IsVisible = true;
-        ErrorPanel.IsVisible = false;
-
-        try {
-            using var httpClient = new HttpClient();
-            for (int g = 0; g < GameIds.Length; g++) {
-                var gameFilter = (GameFilter)g;
-                _cats[gameFilter] = new Dictionary<TypeFilter, List<GameBananaCategory>>();
-                for (int t = 0; t < TypeNames.Length; t++) {
-                    var typeFilter = (TypeFilter)t;
-                    var allCats = new List<GameBananaCategory>();
-                    try {
-                        var url = $"https://gamebanana.com/apiv4/{TypeNames[t]}Category/ByGame?_aGameRowIds[]={GameIds[g]}" +
-                            "&_sRecordSchema=Custom&_csvProperties=_idRow,_sName,_sProfileUrl,_sIconUrl,_idParentCategoryRow&_nPerpage=50&_bReturnMetadata=true";
-                        var responseMsg = await httpClient.GetAsync(url);
-                        var responseString = await responseMsg.Content.ReadAsStringAsync();
-                        responseString = Regex.Replace(responseString, @"""(\d+)""", @"$1");
-                        var parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString);
-                        if (parsed != null) allCats.AddRange(parsed);
-
-                        // Check for pagination
-                        if (responseMsg.Headers.TryGetValues("X-GbApi-Metadata_nRecordCount", out var vals)) {
-                            if (int.TryParse(vals.FirstOrDefault(), out int count)) {
-                                int totalPages = (int)Math.Ceiling(count / 50.0);
-                                for (int p = 2; p <= totalPages; p++) {
-                                    var pageUrl = $"{url}&_nPage={p}";
-                                    responseString = await httpClient.GetStringAsync(pageUrl);
-                                    responseString = Regex.Replace(responseString, @"""(\d+)""", @"$1");
-                                    parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString);
-                                    if (parsed != null) allCats.AddRange(parsed);
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex) {
-                        ParallelLogger.Log($"[WARNING] Failed to fetch {TypeNames[t]} categories for {GameNames[g]}: {ex.Message}");
-                    }
-                    _cats[gameFilter][typeFilter] = allCats;
-                }
-            }
-        }
-        catch (Exception ex) {
-            ParallelLogger.Log($"[ERROR] Failed to fetch categories: {ex.Message}");
-            ErrorPanel.IsVisible = true;
-            BrowserMessage.Text = ex.Message;
-            LoadingPanel.IsVisible = false;
-            _filterChanging = false;
-            return;
-        }
+        _filterChanging = false;
 
         UpdateCategoryBoxes();
-        _filterChanging = false;
         await RefreshFilter();
     }
 
-    private void UpdateCategoryBoxes() {
-        var gameFilter = (GameFilter)GameFilterBox.SelectedIndex;
-        var typeFilter = (TypeFilter)TypeBox.SelectedIndex;
+    private Task<List<GameBananaCategory>> GetCategories(GameFilter game, TypeFilter type) {
+        if (!_cats.TryGetValue((game, type), out var categories) || categories.IsFaulted)
+            _cats[(game, type)] = categories = Task.Run(() => FetchCategories(game, type));
+        return categories;
+    }
 
-        var catItems = new List<GameBananaCategory> { AllCategory };
-        if (_cats != null && _cats.TryGetValue(gameFilter, out var types) && types.TryGetValue(typeFilter, out var catList))
-            catItems.AddRange(catList.Where(c => c.RootID == 0).OrderBy(c => c.ID));
+    private static async Task<List<GameBananaCategory>> FetchCategories(GameFilter game, TypeFilter type) {
+        // Fetch categories using apiv4
+        var allCats = new List<GameBananaCategory>();
+        var url = $"https://gamebanana.com/apiv4/{TypeNames[(int)type]}Category/ByGame?_aGameRowIds[]={GameIds[(int)game]}" +
+            "&_sRecordSchema=Custom&_csvProperties=_idRow,_sName,_sProfileUrl,_sIconUrl,_idParentCategoryRow&_nPerpage=50&_bReturnMetadata=true";
+        int totalPages = 1;
+        for (int p = 1; p <= totalPages; p++) {
+            using var responseMsg = await _categoryClient.GetAsync(p == 1 ? url : $"{url}&_nPage={p}");
+            responseMsg.EnsureSuccessStatusCode();
+            var responseString = Regex.Replace(await responseMsg.Content.ReadAsStringAsync(), @"""(\d+)""", @"$1");
+            allCats.AddRange(Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString) ?? new());
 
-        CatBox.ItemsSource = catItems;
+            // Check for pagination
+            if (p == 1 && responseMsg.Headers.TryGetValues("X-GbApi-Metadata_nRecordCount", out var vals) && int.TryParse(vals.FirstOrDefault(), out int count))
+                totalPages = (int)Math.Ceiling(count / 50.0);
+        }
+        return allCats;
+    }
+
+    private async void UpdateCategoryBoxes() {
+        var gameFilter = GetCurrentGameFilter();
+        var typeFilter = GetCurrentTypeFilter();
+        SetCategories(new List<GameBananaCategory>());
+
+        try {
+            var catList = await GetCategories(gameFilter, typeFilter);
+            if (gameFilter == GetCurrentGameFilter() && typeFilter == GetCurrentTypeFilter())
+                SetCategories(catList);
+        }
+        catch (Exception ex) {
+            ParallelLogger.Log($"[WARNING] Failed to fetch {TypeNames[(int)typeFilter]} categories for {GameNames[(int)gameFilter]}: {ex.Message}");
+        }
+    }
+
+    private void SetCategories(List<GameBananaCategory> categories) {
+        _shownCats = categories;
+        _filterChanging = true;
+        CatBox.ItemsSource = categories.Where(c => c.RootID == 0).OrderBy(c => c.ID).Prepend(AllCategory).ToList();
         CatBox.SelectedIndex = 0;
         SubCatBox.ItemsSource = new List<GameBananaCategory> { NoneCategory };
         SubCatBox.SelectedIndex = 0;
+        _filterChanging = false;
     }
 
     private void UpdateSubCategoryBox() {
-        var gameFilter = (GameFilter)GameFilterBox.SelectedIndex;
-        var typeFilter = (TypeFilter)TypeBox.SelectedIndex;
         var selectedCat = CatBox.SelectedItem as GameBananaCategory;
 
-        if (selectedCat?.ID != null && _cats != null && _cats.TryGetValue(gameFilter, out var types) && types.TryGetValue(typeFilter, out var catList)) {
-            var subs = catList.Where(c => c.RootID == selectedCat.ID).OrderBy(c => c.ID).ToList();
+        if (selectedCat?.ID != null) {
+            var subs = _shownCats.Where(c => c.RootID == selectedCat.ID).OrderBy(c => c.ID).ToList();
             if (subs.Any()) {
                 var subItems = new List<GameBananaCategory> { AllCategory };
                 subItems.AddRange(subs);
@@ -509,7 +495,8 @@ public partial class MainWindow : Window {
         return (FeedFilter)Math.Max(0, FilterBox.SelectedIndex);
     }
 
-    private async System.Threading.Tasks.Task RefreshFilter() {
+    private async Task RefreshFilter() {
+        var request = ++_feedRequest;
         LoadingPanel.IsVisible = true;
         ErrorPanel.IsVisible = false;
 
@@ -520,6 +507,7 @@ public partial class MainWindow : Window {
         try {
             await FeedGenerator.GetFeed(_page, GetCurrentGameFilter(), GetCurrentTypeFilter(),
                 GetCurrentFeedFilter(), category, subcategory, 25, search);
+            if (request != _feedRequest) return;
 
             if (FeedGenerator.error) {
                 ErrorPanel.IsVisible = true;
@@ -549,18 +537,14 @@ public partial class MainWindow : Window {
     private void GameFilterSelectionChanged(object? sender, SelectionChangedEventArgs e) {
         if (_filterChanging || !_browserInitialized) return;
         _page = 1;
-        _filterChanging = true;
         UpdateCategoryBoxes();
-        _filterChanging = false;
         _ = RefreshFilter();
     }
 
     private void TypeFilterSelectionChanged(object? sender, SelectionChangedEventArgs e) {
         if (_filterChanging || !_browserInitialized) return;
         _page = 1;
-        _filterChanging = true;
         UpdateCategoryBoxes();
-        _filterChanging = false;
         _ = RefreshFilter();
     }
 
@@ -607,7 +591,7 @@ public partial class MainWindow : Window {
     }
 
     private void IncrementPage(object? sender, RoutedEventArgs e) {
-        if (_page < (FeedGenerator.CurrentFeed?.TotalPages ?? 1)) {
+        if (_page < PageBox.ItemCount) {
             _page++;
             _ = RefreshFilter();
         }
