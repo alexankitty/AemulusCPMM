@@ -91,6 +91,8 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _askedForLoader;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
+    private string? LinkedIso => !BuildsForConsole && _hasIrxLoader && File.Exists(GamePath) && File.ResolveLinkTarget(GamePath, true)?.FullName is { } target && Path.GetDirectoryName(target) != IsoDir ? target : null;
+    private string LinkReport => LinkedIso is { } iso ? $"P3F ISO Path is a link. Set it to {iso} for newer PCSX2" : "";
     private string? BuildDir => !BuildsForConsole ? IsoDir : string.IsNullOrEmpty(ConsolePath) ? null : ConsoleFolder.HostDir(ConsolePath, IrxRelease.GameIdOf(SelectedGame)!);
     private string? OutputDir => BuildsForConsole ? ConsolePath : _hasIrxLoader ? IsoDir : ModPath;
     private string? HostDir => BuildsForConsole || _hasIrxLoader ? BuildDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
@@ -1062,7 +1064,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
 
             if (BuildFinished && _dialogService != null)
-                await _dialogService.ShowNotification($"Finished Building!{NeutrinoReport}{ConsoleReport}{consoleReport}");
+                await _dialogService.ShowNotification($"Finished Building!{NeutrinoReport}{ConsoleReport}{consoleReport}\n\n{LinkReport}".TrimEnd());
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] Build failed: {ex}");
@@ -1763,6 +1765,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         await Task.Run(() => IsoFolder.Publish(StagingDir, isoDir));
         Directory.Delete(StagingDir, true);
+        if (LinkReport != "") ParallelLogger.Log($"[WARNING] {LinkReport}");
         var others = IsoFolder.FindOtherFolders(isoDir);
         if (others.Count > 0)
             ParallelLogger.Log($"[WARNING] Files from outside this build in {isoDir}: {string.Join(", ", others)}");
