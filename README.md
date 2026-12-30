@@ -174,6 +174,7 @@ A package for any game can name the mods it needs, and the ones it works better 
 <conflicts>
   <package id="author.oldwidescreen" name="Old Widescreen Fix" link="https://gamebanana.com/mods/2">Both change the picture's width</package>
   <package id="author.songs" name="More Songs" file="cheats/94A82AAA_OldPatch.pnach">Its old patch stops this mod from starting. The songs still play without it</package>
+  <package file="cheats/94A82AAA_OldMenu.pnach" fix="disable">The old menu patch</package>
 </conflicts>
 ```
 
@@ -188,6 +189,8 @@ A package for any game can name the mods it needs, and the ones it works better 
 * A mod matches when its `<id>` or its link is the same, so give both when you know them. Several can be separated by commas. The text says why, and can be left out.
 * When both are turned on, each shows the conflict in orange under its name, and the build warns. Click the text to turn off the named one. The build still goes on.
 * When only one file or folder of the other mod is the problem, name it in `file`, as its path inside that mod's package. The mods then only conflict while it's there, and Aemulus asks whether to leave it out of builds. Name several with one `<package>` line each. Only do this when the other mod still works without it, and say in the text what changes.
+* To match every mod that has a file, give only `file`, without `id`, `name` and `link`. A newer version of a mod without the file stops matching by itself.
+* `fix` says what Aemulus offers when the file is there: `remove` leaves it out of builds and is the default, `disable` turns the other mod off, and `none` ignores it. A line that names a mod goes before one that names only a file, so `<package id="author.goodmod" fix="none" />` makes an exception for that mod.
 * A left out file isn't deleted. It's used again when one of the two mods is off, or after a right-click on its mod and `Use Left Out Files`. The answer stays the same when either mod is updated.
 * A package that `<replaces>` another shows the same way when both are on. Use `<replaces>` when yours does the same job, because it then also counts for mods that need the other one. Use `<conflicts>` when they only get in each other's way.
 

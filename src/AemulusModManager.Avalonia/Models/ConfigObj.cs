@@ -54,6 +54,7 @@ public class ConflictAnswer {
     [XmlAttribute] public string package { get; set; } = "";
     [XmlAttribute] public string other { get; set; } = "";
     [XmlAttribute] public string file { get; set; } = "";
+    [XmlAttribute] public string? fix { get; set; }
     [XmlAttribute] public bool leaveOut { get; set; }
 }
 
@@ -305,6 +306,7 @@ public class Dependency {
     [XmlAttribute] public string? link { get; set; }
     [XmlAttribute] public string? version { get; set; }
     [XmlAttribute] public string? file { get; set; }
+    [XmlAttribute] public string? fix { get; set; }
     [XmlText] public string? reason { get; set; }
 }
 

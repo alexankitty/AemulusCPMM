@@ -10,17 +10,20 @@ public sealed class LeftOutFiles : IDisposable {
     private static string StoreDir => Path.Combine(AppPaths.DataDir, "LeftOut");
 
     public static (bool Exists, string? File) Find(string package, string? file) {
-        var parts = (file ?? "").Trim().TrimEnd('/', '\\').Split('/', '\\');
-        if (parts.Any(part => part.Trim().Trim('.') == "" || part.Contains(':'))) return (true, null);
+        if (!IsInPackage(file)) return (true, null);
         var path = package;
         var isLinked = false;
-        foreach (var part in parts) {
+        foreach (var part in PartsOf(file)) {
             path = FileManagement.ResolveCase(path, part);
             if (!Path.Exists(path)) return (false, null);
             isLinked |= new FileInfo(path).LinkTarget != null;
         }
         return (true, isLinked ? null : Path.GetRelativePath(package, path));
     }
+
+    public static bool IsInPackage(string? file) => !PartsOf(file).Any(part => part.Trim().Trim('.') == "" || part.Contains(':'));
+
+    private static string[] PartsOf(string? file) => (file ?? "").Trim().TrimEnd('/', '\\').Split('/', '\\');
 
     public static LeftOutFiles Take(IEnumerable<(string Package, string File)> files) {
         PutBack();

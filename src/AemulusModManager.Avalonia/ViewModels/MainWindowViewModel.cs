@@ -1395,14 +1395,14 @@ public partial class MainWindowViewModel : ObservableObject {
         return conflicts.Where(conflict => !leftOut.Any(other => other.Covers(conflict))).ToList();
     }
 
-    private List<Conflict> FindLeftOut(List<Conflict> conflicts) => conflicts.Where(conflict => FindAnswer(conflict)?.leaveOut == true).ToList();
+    private List<Conflict> FindLeftOut(List<Conflict> conflicts) => conflicts.Where(conflict => conflict.CanLeaveOut && FindAnswer(conflict)?.leaveOut == true).ToList();
 
     private ConflictAnswer? FindAnswer(Conflict conflict) {
         var wanted = MakeAnswer(conflict, true);
-        return Config.conflictAnswers.FirstOrDefault(answer => (answer.game, answer.package, answer.other, answer.file) == (wanted.game, wanted.package, wanted.other, wanted.file));
+        return Config.conflictAnswers.FirstOrDefault(answer => (answer.game, answer.package, answer.other, answer.file, answer.fix) == (wanted.game, wanted.package, wanted.other, wanted.file, wanted.fix));
     }
 
-    private ConflictAnswer MakeAnswer(Conflict conflict, bool leaveOut) => new() { game = SelectedGame, package = Dependencies.KeyOf(conflict.Package), other = Dependencies.KeyOf(conflict.Other), file = (conflict.File ?? "").Replace('\\', '/').ToLowerInvariant(), leaveOut = leaveOut };
+    private ConflictAnswer MakeAnswer(Conflict conflict, bool leaveOut) => new() { game = SelectedGame, package = Dependencies.KeyOf(conflict.Package), other = Dependencies.KeyOf(conflict.Other), file = (conflict.File ?? "").Replace('\\', '/').ToLowerInvariant(), fix = conflict.Fix == Conflict.Disable ? Conflict.Disable : null, leaveOut = leaveOut };
 
     private void SaveAnswers(List<Conflict> conflicts, bool leaveOut) {
         foreach (var conflict in conflicts) {
@@ -1415,7 +1415,10 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task AskAboutConflicts() {
         if (_dialogService == null) return;
-        var conflicts = FindConflicts().Where(conflict => conflict.File != null && FindAnswer(conflict) == null).ToList();
+        List<Conflict> FindUnanswered(bool canLeaveOut) => FindConflicts().Where(conflict => conflict.File != null && conflict.CanLeaveOut == canLeaveOut && FindAnswer(conflict) == null).ToList();
+        var disabling = FindUnanswered(false);
+        if (disabling.Count > 0 && !await AskToTurnOff(disabling)) SaveAnswers(disabling, false);
+        var conflicts = FindUnanswered(true);
         if (conflicts.Count > 0) SaveAnswers(conflicts, await AskToLeaveOut(conflicts));
     }
 
@@ -1444,7 +1447,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private void UpdateDependencies() {
         var conflicts = FindConflicts();
         foreach (var package in _allPackages) {
-            var others = conflicts.Where(conflict => conflict.Package == package).Select(conflict => conflict.Other).Concat(conflicts.Where(conflict => conflict.Other == package).Select(conflict => conflict.Package)).ToList();
+            var others = conflicts.Where(conflict => conflict.Package == package).Select(conflict => conflict.Other).Concat(conflicts.Where(conflict => conflict.Other == package).Select(conflict => conflict.Package)).Distinct().ToList();
             package.conflictWarning = others.Count == 0 ? "" : $"Conflicts with {others[0].name}{(others.Count > 1 ? $" and {others.Count - 1} more" : "")}";
             var unmet = IsInUse(package) ? FindUnmetDependencies(package) : new List<DependencyCheck>();
             package.dependencyWarning = unmet.Count == 0 ? "" : $"Needs {unmet[0].Name}{(unmet.Count > 1 ? $" and {unmet.Count - 1} more" : "")}";
@@ -1474,8 +1477,9 @@ public partial class MainWindowViewModel : ObservableObject {
         HasLeftOutFiles = leftOut.Count > 0;
         if (HasLeftOutFiles) lines.Add("\nLeft out of builds:");
         lines.AddRange(leftOut.Select(conflict => $"- {conflict.File} (conflicts with {conflict.Package.name})"));
-        if (package?.conflicts?.Count > 0) lines.Add("\nConflicts with:");
-        lines.AddRange((package?.conflicts ?? []).Select(conflict => $"- {new DependencyCheck(conflict, null, "").Name}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
+        var named = (package?.conflicts ?? []).Where(conflict => conflict.fix?.Trim().ToLowerInvariant() != Conflict.None).ToList();
+        if (named.Count > 0) lines.Add("\nConflicts with:");
+        lines.AddRange(named.Select(conflict => $"- {(Dependencies.NamesOnlyFile(conflict) ? conflict.file!.Trim() : new DependencyCheck(conflict, null, "").Name)}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
     }
 
@@ -1511,17 +1515,21 @@ public partial class MainWindowViewModel : ObservableObject {
     public async Task ResolveConflicts(DisplayedMetadata package) {
         var conflicts = FindConflicts().Where(conflict => conflict.Package == package || conflict.Other == package).ToList();
         if (_dialogService == null || conflicts.Count == 0) return;
-        var fixable = conflicts.Where(conflict => conflict.File != null).ToList();
+        var fixable = conflicts.Where(conflict => conflict.CanLeaveOut).ToList();
         if (fixable.Count > 0) {
             if (await AskToLeaveOut(fixable)) SaveAnswers(fixable, true);
             conflicts = conflicts.Except(fixable).ToList();
             if (conflicts.Count == 0) return;
         }
+        await AskToTurnOff(conflicts);
+    }
+
+    private async Task<bool> AskToTurnOff(List<Conflict> conflicts) {
         var others = conflicts.Select(conflict => conflict.Other).Distinct().ToList();
-        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))}?";
-        if (!await _dialogService.ShowNotification(message, false, "Mod Conflict")) return;
-        foreach (var other in others)
-            TogglePackageEnabled(other, false);
+        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.File == null ? "" : $" in {conflict.File}")}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))}?";
+        if (!await _dialogService!.ShowNotification(message, false, "Mod Conflict")) return false;
+        TogglePackages(others, false);
+        return true;
     }
 
     public async Task AskForIrxLoader() {
