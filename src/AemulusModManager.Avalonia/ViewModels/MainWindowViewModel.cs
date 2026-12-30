@@ -2152,8 +2152,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     dest = Path.Combine(packagesDir, $"{Path.GetFileName(file)} ({index})");
                     index++;
                 }
-                Directory.Move(file, dest);
-                dropped = true;
+                if (await Task.Run(() => FileManagement.MoveFolder(file, dest))) dropped = true;
             }
             else if (Archives.IsArchive(file)) {
                 await ExtractArchive(file, packagesDir, game);

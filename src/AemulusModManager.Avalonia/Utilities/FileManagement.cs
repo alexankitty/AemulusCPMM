@@ -1,10 +1,45 @@
 using System;
 using System.IO;
 using System.Linq;
+using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia.Utilities;
 
 public static class FileManagement {
+    public static bool MoveFolder(string source, string target) {
+        try {
+            Directory.Move(source, target);
+            return true;
+        }
+        catch (IOException) when (!Directory.Exists(target)) {
+            return CopyFolder(source, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't move {source} ({ex.Message})");
+            return false;
+        }
+    }
+
+    private static bool CopyFolder(string source, string target) {
+        try {
+            var files = new DirectoryInfo(source).GetFiles("*", SearchOption.AllDirectories);
+            var progress = new ProgressLog($"Copying {Path.GetFileName(source)}") { Total = files.Sum(file => file.Length) };
+            foreach (var file in files) {
+                var copy = Path.Combine(target, Path.GetRelativePath(source, file.FullName));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                file.CopyTo(copy);
+                progress.Add(file.Length);
+            }
+            ParallelLogger.Log($"[INFO] {source} is on another drive, so it was copied. You can delete it there.");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't copy {source} ({ex.Message})");
+            if (Directory.Exists(target)) Directory.Delete(target, true);
+            return false;
+        }
+    }
+
     public static string ResolveCase(string baseDir, params string[] relativePath) {
         var current = baseDir;
         foreach (var part in relativePath.SelectMany(path => path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))) {
