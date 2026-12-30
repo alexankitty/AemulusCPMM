@@ -1614,7 +1614,6 @@ public partial class MainWindowViewModel : ObservableObject {
         TexturesPath = configVm.TexturesPath;
         if (configVm.ShowPcsx2 && !configVm.SeparateFolders)
             CheatsPath = PatchesPath = TexturesPath = "";
-        configVm.Resolution?.Select(configVm.ResolutionIndex);
         EmptySND = configVm.EmptySND;
         UseCpk = configVm.UseCpk;
         CreateIso = configVm.CreateIso;
