@@ -1532,10 +1532,11 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     [RelayCommand]
-    private void Refresh() {
+    private async Task Refresh() {
         AppendConsole("[INFO] Refreshing package list...");
         RefreshPackageList();
         AppendConsole("[INFO] Package list refreshed");
+        if (UpdateAll) await UpdateAllPackages();
     }
 
     [RelayCommand]
