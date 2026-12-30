@@ -136,7 +136,7 @@
             <Setter Property="Opacity" Value="0.5" />
         </Style>
 
-        <Style Selector="DataGridRow.needsLoader:not(:selected) TextBlock">
+        <Style Selector="DataGridRow.unusable:not(:selected) TextBlock">
             <Setter Property="Foreground" Value="Gray" />
         </Style>
         <Style Selector="TextBlock.Problems">
@@ -466,7 +466,7 @@
                                                                 CanUserResize="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !needsLoader}"
+                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !isUnusable}"
                                                               HorizontalAlignment="Center"
                                                               Click="PackageCheckBox_Click" IsCheckedChanged="OnPackageCheckedChanged"/>
                                                 </DataTemplate>

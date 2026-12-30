@@ -26,7 +26,7 @@ public record Need(DisplayedMetadata Owner, DependencyCheck Check) {
     public string Action => Check switch {
         { Package: null } => IsInstallable(Link) ? Install : Link != "" ? OpenPage : "",
         { IsOutdated: true } => IsInstallable(UpdateLink) ? Update : UpdateLink != "" ? OpenPage : "",
-        { Package.needsLoader: true } => "",
+        { Package.isUnusable: true } => "",
         _ => TurnOn
     };
 
@@ -103,6 +103,7 @@ public static class Dependencies {
     private static string FindProblem(DisplayedMetadata package, string? version) {
         if (PackageVersion.IsNewer(version, package.version)) return $"version {package.version}, needs {version}";
         if (package.hidden) return "hidden";
+        if (package.platformProblem != "") return package.platformProblem;
         if (package.needsLoader) return "no IRX patch";
         return package.enabled ? "" : "turned off";
     }

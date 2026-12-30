@@ -112,7 +112,7 @@ public partial class MainWindow : Window {
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
         var hidden = e.Row.DataContext is DisplayedMetadata { hidden: true };
         e.Row.Classes.Set("hidden", hidden);
-        e.Row.BindClass("needsLoader", new Binding(nameof(DisplayedMetadata.needsLoader)), null!);
+        e.Row.BindClass("unusable", new Binding(nameof(DisplayedMetadata.isUnusable)), null!);
         ToolTip.SetTip(e.Row, hidden ? "Hidden packages aren't built" : null);
         e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);

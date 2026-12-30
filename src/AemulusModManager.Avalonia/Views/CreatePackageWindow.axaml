@@ -73,6 +73,12 @@
         </Grid>
         <CheckBox x:Name="AllowUpdates" Foreground="White" Content="Allow Updates"
                   Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <ComboBox x:Name="PlatformBox" SelectedIndex="0" Width="150" IsVisible="False"
+                  Grid.Row="9" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0">
+            <ComboBoxItem Content="PCSX2 and PS2"/>
+            <ComboBoxItem Content="PCSX2 Only"/>
+            <ComboBoxItem Content="PS2 Only"/>
+        </ComboBox>
         <Grid Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,*" HorizontalAlignment="Center">
             <Button x:Name="CreateButton" Content="Confirm" Classes="accent"
                     IsEnabled="False" Grid.Column="0"

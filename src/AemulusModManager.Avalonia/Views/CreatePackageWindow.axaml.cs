@@ -14,6 +14,9 @@ public partial class CreatePackageWindow : Window {
     private bool _edited;
     private bool _editing;
     private string? _skippedVersion = "";
+    private string? _platform;
+
+    public bool HasPlatforms { get => PlatformBox.IsVisible; set => PlatformBox.IsVisible = value; }
 
     public CreatePackageWindow() {
         InitializeComponent();
@@ -36,6 +39,8 @@ public partial class CreatePackageWindow : Window {
             LinkBox.Text = m.link;
             DescBox.Text = m.description;
             _skippedVersion = m.skippedVersion;
+            _platform = m.platform;
+            PlatformBox.SelectedIndex = PackagePlatform.IndexOf(m.platform);
             _editing = true;
             UpdateAllowUpdates();
             if (IDBox.Text != AuthorBox.Text?.Replace(" ", "").ToLower() + "."
@@ -88,6 +93,7 @@ public partial class CreatePackageWindow : Window {
             metadata.id = IDBox.Text ?? "";
             metadata.link = LinkBox.Text ?? "";
             metadata.description = DescBox.Text ?? "";
+            metadata.platform = PlatformBox.SelectedIndex == PackagePlatform.IndexOf(_platform) ? _platform : PackagePlatform.Choices[PlatformBox.SelectedIndex];
             ResultMetadata = metadata;
             Close();
         }

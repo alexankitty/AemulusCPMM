@@ -637,7 +637,8 @@ public partial class MainWindowViewModel : ObservableObject {
             depends = m.depends,
             optdepends = m.optdepends,
             conflicts = m.conflicts,
-            irxSource = m.irxSource
+            irxSource = m.irxSource,
+            platform = m.platform
         };
         return dm;
     }
@@ -664,7 +665,7 @@ public partial class MainWindowViewModel : ObservableObject {
     public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) => TogglePackages([package], enabled);
 
     public void TogglePackages(IReadOnlyList<DisplayedMetadata> packages, bool enabled) {
-        packages = packages.Where(package => !enabled || !package.needsLoader).ToList();
+        packages = packages.Where(package => !enabled || !package.isUnusable).ToList();
         foreach (var package in packages)
             package.enabled = enabled;
         var paths = packages.Select(package => package.path).ToHashSet();
@@ -913,6 +914,9 @@ public partial class MainWindowViewModel : ObservableObject {
             foreach (var m in _packageList.ToList()) {
                 if (m.enabled && m.hidden)
                     ParallelLogger.Log($"[INFO] Skipping {m.path} because it's hidden");
+                else if (m.enabled && PlatformProblemOf(m) is { Length: > 0 } problem) {
+                    if (!BuildsForConsole) ParallelLogger.Log($"[WARNING] Skipping {m.path}: {problem}");
+                }
                 else if (m.enabled && NeedsLoader(m))
                     ParallelLogger.Log($"[WARNING] Skipping {m.path}: No IRX Patch Present");
                 else if (m.enabled) {
@@ -1279,10 +1283,14 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private bool NeedsLoader(Package package) => _allPackages.Any(other => other.path == package.path && other.needsLoader);
 
+    private string PlatformProblemOf(Package package) => _allPackages.FirstOrDefault(other => other.path == package.path)?.platformProblem ?? "";
+
     private void UpdateLoaderState() {
         _hasIrxLoader = BuildsForConsole ? FindLoader() != null : HasPcsx2Loader();
-        foreach (var package in _allPackages)
+        foreach (var package in _allPackages) {
             package.needsLoader = !_hasIrxLoader && package.type?.HasPlugins == true;
+            package.platformProblem = IrxRelease.GameIdOf(SelectedGame) == null ? "" : PackagePlatform.FindProblem(package.platform, BuildsForConsole);
+        }
         UpdateIrxProblems();
         if (IsUiEnabled)
             IsBuildEnabled = BuildsForConsole || _hasIrxLoader || !string.IsNullOrEmpty(ModPath);
@@ -1460,7 +1468,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.needsLoader;
+    private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.isUnusable;
 
     private List<Conflict> FindAllConflicts() => Dependencies.FindConflicts(_allPackages.Where(IsInUse).ToList(), PackageDirOf);
 
@@ -1525,6 +1533,7 @@ public partial class MainWindowViewModel : ObservableObject {
             var problems = new List<string>();
             if (conflicts.Any(conflict => conflict.Package == package || conflict.Other == package)) problems.Add("Conflicts");
             if (IsInUse(package) && FindUnmetDependencies(package).Count > 0) problems.Add("Missing Dependencies");
+            if (package.platformProblem != "") problems.Add(package.platformProblem);
             if (package.needsLoader) problems.Add("No IRX Patch Present");
             if (package.irxProblem != IrxProblem.None) problems.Add(package.irxProblem == IrxProblem.NeedsNewerLoader ? "Outdated IRX Loader" : "Incompatible IRX");
             package.problems = string.Join(", ", problems);
@@ -1707,7 +1716,7 @@ public partial class MainWindowViewModel : ObservableObject {
             AppendConsole($"[WARNING] {problem}");
             await _dialogService!.ShowNotification(problem, true, "Missing Mods");
         }
-        if (turnOn && check.Package is { needsLoader: false } found) {
+        if (turnOn && check.Package is { isUnusable: false } found) {
             found.hidden = false;
             found.enabled = true;
             foreach (var entry in _packageList.Where(entry => entry.path == found.path))
@@ -1747,7 +1756,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public async Task AskForIrxLoader() {
-        if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && !package.hidden)) return;
+        if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && package.platformProblem == "" && !package.hidden)) return;
         _askedForLoader = true;
         if (await _dialogService.ShowNotification("Your IRX mods need the IRX patch.\n\nInstall it in PCSX2?", false, "No IRX Patch Present"))
             await SetUpIrxLoader();
@@ -1768,7 +1777,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
-        var used = _packageList.Where(package => package.enabled && !package.hidden && !NeedsLoader(package)).Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
+        var used = _packageList.Where(package => package.enabled && !package.hidden && !NeedsLoader(package) && PlatformProblemOf(package) == "").Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
         var mods = PnachPlugin.FindMods(used, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, gameId, FindLoader());
         if (mods.Count == 0) return;
         var plugin = _allPackages.Where(package => package.id == PnachPlugin.PackageId && !PackageInstaller.IsOldCopy(package.path ?? "")).OrderByDescending(package => package.enabled).FirstOrDefault();
@@ -1813,7 +1822,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || (parts[package].Count > 0 || needsPnach.Contains(package)) && !ConsoleFolder.HasOtherParts(package, usesPnach && pnachMods.Contains(package))).ToList();
         var partial = packages.Except(unused).Where(package => parts[package].Count > 0).ToList();
         string NameOf(string package) => _allPackages.FirstOrDefault(other => PackageDirOf(other) == package)?.name ?? Path.GetFileName(package);
-        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} was skipped as it's not compatible with a PS2").Concat(partial.Select(package => $"{NameOf(package)}: included {string.Join(" and ", parts[package])} {(parts[package].Count == 1 ? "folder was skipped as it's" : "folders were skipped as they're")} not compatible with a PS2"))
+        var lines = _allPackages.Where(package => package.enabled && !package.hidden && package.platformProblem != "").Select(package => package.name).Concat(unused.Except(needsPnach).Select(NameOf)).Select(name => $"{name} was skipped as it's not compatible with a PS2").Concat(partial.Select(package => $"{NameOf(package)}: included {string.Join(" and ", parts[package])} {(parts[package].Count == 1 ? "folder was skipped as it's" : "folders were skipped as they're")} not compatible with a PS2"))
             .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} was skipped as it needs {PnachPlugin.PackageName}" : $"{NameOf(package)}: included pnach files were skipped as they need {PnachPlugin.PackageName}")).ToList();
         foreach (var line in lines)
             ParallelLogger.Log($"[WARNING] {line}");
@@ -2536,7 +2545,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public async Task CreateNewPackage(Window owner) {
-        var window = new Views.CreatePackageWindow();
+        var window = new Views.CreatePackageWindow { HasPlatforms = IrxRelease.GameIdOf(SelectedGame) != null };
         await window.ShowDialog(owner);
 
         if (window.ResultMetadata != null) {
@@ -2625,10 +2634,11 @@ public partial class MainWindowViewModel : ObservableObject {
             version = SelectedPackage.version,
             link = SelectedPackage.link,
             description = SelectedPackage.description,
-            skippedVersion = SelectedPackage.skippedVersion
+            skippedVersion = SelectedPackage.skippedVersion,
+            platform = SelectedPackage.platform
         };
 
-        var window = new Views.CreatePackageWindow(_dialogService.DialogWindow, m);
+        var window = new Views.CreatePackageWindow(_dialogService.DialogWindow, m) { HasPlatforms = IrxRelease.GameIdOf(SelectedGame) != null };
         await window.ShowDialog(_dialogService.OwnerWindow);
 
         if (window.ResultMetadata != null) {
@@ -3023,7 +3033,7 @@ public partial class MainWindowViewModel : ObservableObject {
         AppendConsole(DarkMode ? "[INFO] Switched to dark mode." : "[INFO] Switched to light mode.");
     }
 
-    public void ToggleSelectedPackageEnabled() => TogglePackages(SelectedPackages, SelectedPackages.Any(package => !package.enabled && !package.needsLoader));
+    public void ToggleSelectedPackageEnabled() => TogglePackages(SelectedPackages, SelectedPackages.Any(package => !package.enabled && !package.isUnusable));
 
     #endregion
 

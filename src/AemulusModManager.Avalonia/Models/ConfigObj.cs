@@ -297,6 +297,7 @@ public class Metadata {
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
     public string? irxSource { get; set; }
+    public string? platform { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? conflicts { get; set; }
@@ -334,6 +335,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _hidden;
     private bool _needsLoader;
     private string _problems = "";
+    private string _platformProblem = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -345,6 +347,7 @@ public class DisplayedMetadata : ObservableObject {
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
     public string? irxSource { get; set; }
+    public string? platform { get; set; }
     public List<Dependency>? depends { get; set; }
     public List<Dependency>? optdepends { get; set; }
     public List<Dependency>? conflicts { get; set; }
@@ -352,6 +355,8 @@ public class DisplayedMetadata : ObservableObject {
     public string irxWarning { get; set; } = "";
     public IrxProblem irxProblem { get; set; }
     public PackageType? type { get; set; }
-    public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
+    public bool needsLoader { get => _needsLoader; set { if (SetProperty(ref _needsLoader, value)) OnPropertyChanged(nameof(isUnusable)); } }
+    public string platformProblem { get => _platformProblem; set { if (SetProperty(ref _platformProblem, value)) OnPropertyChanged(nameof(isUnusable)); } }
+    public bool isUnusable => needsLoader || platformProblem != "";
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
 }

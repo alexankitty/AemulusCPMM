@@ -144,6 +144,7 @@ The first time, press Square in the launcher's menu and pick what drive the game
 * PS2-IRX-ME has only been tried on a real PS2 with USB. The network and memory card adapters like the MemCard PRO aren't supported.
 * Drives need an MBR, not GPT, and an ISO over 4 GB needs exFAT.
 * Textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
+* A mod that only works in one of the two says so in its `Package.xml`, with `<platform>pcsx2</platform>` or `<platform>ps2</platform>`. It's gray and left out of builds for the other, and keeps its tick.
 * Mods with a pnach need the package `Pnach Mods on PS2 IRX`, which comes with Aemulus. The build asks to install it or turn it on. After a no, it builds without those files, says which mods that affects and doesn't ask again until you untick `Console Build` and tick it again. With the package, their files go to `mods/p3fes/irxme/p3fes/pnach`, and `pnach.txt` lists them. When two change the same thing, the mod with the higher priority wins. A pnach that comes with an IRX plugin is for PCSX2 only and stays out. A build for PCSX2 writes no `pnach.txt`, so nothing is applied twice.
 * A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
 * When you copy a new build over an older one, delete everything in `mods/p3fes` on the drive except `overlay.vfs` first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
