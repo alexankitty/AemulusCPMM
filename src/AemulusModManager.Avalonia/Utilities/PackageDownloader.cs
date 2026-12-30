@@ -37,24 +37,21 @@ public class PackageDownloader {
     public async Task BrowserDownload(GameBananaRecord record, string gameName) {
         var yes = await _dialogService.ShowDownloadConfirm(record);
         if (yes) {
-            string? downloadUrl = null;
-            string? downloadFileName = null;
+            GameBananaItemFile? file = null;
             if (record.Files.Count == 0) {
                 await _dialogService.ShowNotification("No Aemulus compatible files found for this mod.", true);
                 return;
             }
             else if (record.Files.Count == 1) {
-                downloadUrl = record.Files[0].DownloadUrl;
-                downloadFileName = record.Files[0].FileName;
+                file = record.Files[0];
             }
             else if (record.Files.Count > 1) {
-                var (url, name) = await _dialogService.ShowFileSelector(
+                var (url, _) = await _dialogService.ShowFileSelector(
                     record.Files.Cast<GameBananaItemFile>().ToList(), record.Title ?? "");
-                downloadUrl = url;
-                downloadFileName = name;
+                file = record.Files.FirstOrDefault(entry => url != null && entry.DownloadUrl == url);
             }
-            if (downloadUrl != null && downloadFileName != null) {
-                await Install(downloadUrl, downloadFileName, gameName);
+            if (file is { DownloadUrl: { } downloadUrl, FileName: { } downloadFileName }) {
+                await Install(downloadUrl, downloadFileName, gameName, file.Md5);
             }
         }
     }
@@ -66,7 +63,7 @@ public class PackageDownloader {
             return;
         }
         if (await GetData(link.Groups[2].Value, link.Groups[3].Value) is not { } mod) return;
-        if (mod.Files?.FirstOrDefault(x => x.ID == link.Groups[1].Value) is not { DownloadUrl: { } url, FileName: { } fileName }) {
+        if (mod.Files?.FirstOrDefault(x => x.ID == link.Groups[1].Value) is not { DownloadUrl: { } url, FileName: { } fileName } file) {
             await _dialogService.ShowNotification($"GameBanana doesn't have this file of {mod.Title} anymore.", true);
             return;
         }
@@ -75,7 +72,7 @@ public class PackageDownloader {
             await _dialogService.ShowNotification($"{mod.Title} is for {mod.Game?.Name}, which Aemulus doesn't support.", true);
             return;
         }
-        await Install(url, fileName, gameName);
+        await Install(url, fileName, gameName, file.Md5);
     }
 
     private async Task<GameBananaAPIV4?> GetData(string modType, string modId) {
@@ -96,7 +93,7 @@ public class PackageDownloader {
             $"({AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.DownloadedBytes)} of {AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.TotalBytes)})");
     }
 
-    private async Task<bool> DownloadFile(string uri, string filePath, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
+    private async Task<bool> DownloadFile(string uri, string filePath, Progress<DownloadProgress> progress, CancellationTokenSource cts, string? md5) {
         var downloadFileName = Path.GetFileName(filePath);
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
@@ -105,7 +102,7 @@ public class PackageDownloader {
             _progressBox.Title = "Update Progress";
             await _dialogService.ShowProgressBox(_progressBox);
             using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None)) {
-                await client.DownloadAsync(uri, fs, downloadFileName, progress, cts.Token);
+                await client.DownloadAsync(uri, fs, downloadFileName, progress, cts.Token, md5);
             }
             await CloseProgress();
             return true;
@@ -125,11 +122,11 @@ public class PackageDownloader {
         _progressBox = null;
     }
 
-    private async Task Install(string uri, string downloadFileName, string gameName) {
+    private async Task Install(string uri, string downloadFileName, string gameName, string? md5) {
         await _installing.WaitAsync();
         try {
             var filePath = Path.Combine(dataLocation, "Downloads", Path.GetFileName(downloadFileName));
-            if (!await DownloadFile(uri, filePath, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token))) return;
+            if (!await DownloadFile(uri, filePath, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token), md5)) return;
             await Task.Run(() => PackageInstaller.Install(filePath, gameName));
             var refreshPath = Path.Combine(dataLocation, "refresh.aem");
             if (File.Exists(refreshPath)) File.Delete(refreshPath);

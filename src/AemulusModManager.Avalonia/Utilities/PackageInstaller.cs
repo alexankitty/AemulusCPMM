@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using System.Xml.Serialization;
 using AemulusModManager.Utilities;
 
@@ -31,7 +33,13 @@ public static class PackageInstaller {
 
             foreach (var folder in Directory.GetDirectories(TempDir, "*", SearchOption.AllDirectories).Where(IsPackage)) {
                 var path = FindFreePath(game, Path.GetFileName(folder), index => $" ({index})");
-                MoveDirectory(folder, FolderOf(game, path));
+                try {
+                    MoveDirectory(folder, FolderOf(game, path));
+                }
+                catch {
+                    if (Directory.Exists(FolderOf(game, path))) Directory.Delete(FolderOf(game, path), true);
+                    throw;
+                }
                 installed.Add(new InstalledPackage(path, Path.GetFileName(folder), IdOf(FolderOf(game, path))));
             }
 
@@ -72,22 +80,57 @@ public static class PackageInstaller {
         }
     }
 
-    public static void ReplaceOld(string game, string oldPath, string oldId, List<InstalledPackage> installed, bool deleteOld) {
-        if (installed.Count == 0) return;
-        bool HasOldId(InstalledPackage package) => package.Id != "" && package.Id == oldId;
-        var update = installed.OrderByDescending(package => HasOldId(package)).ThenByDescending(package => package.ArchiveName == oldPath).First();
-        if (!HasOldId(update) && update.ArchiveName != oldPath && installed.Count > 1) {
-            ParallelLogger.Log($"[WARNING] Couldn't tell which of {string.Join(", ", installed.Select(package => package.Path))} replaces {oldPath}. Please turn on the one you want.");
-            return;
-        }
-        Replace(game, oldPath, update, deleteOld);
-
-        var others = Directory.GetDirectories(FolderOf(game, "")).Where(folder => Path.GetFileName(folder) != oldPath && installed.All(package => package.Path != Path.GetFileName(folder))).ToLookup(IdOf);
-        foreach (var package in installed.Where(package => package != update && package.Id != "" && package.Id != oldId && installed.Count(other => other.Id == package.Id) == 1 && others[package.Id].Count() == 1))
-            Replace(game, Path.GetFileName(others[package.Id].Single()), package, deleteOld);
+    public static string Update(string archive, string game, string oldPath, string oldId, string version, bool wasPicked, bool deleteOld) {
+        var name = Path.GetFileName(archive);
+        var installed = Install(archive, game);
+        if (installed.Count == 0) return $"{oldPath} couldn't be updated, so your version stays as it is.\n\n{name} has no package that Aemulus can use. The log says more.";
+        var problem = ReplaceOld(game, oldPath, oldId, installed, wasPicked, deleteOld);
+        if (problem == "" && PackageVersion.IsNewer(version, InstalledVersion(game, oldPath))) SetElement(game, oldPath, "version", version);
+        if (problem != "") ParallelLogger.Log($"[WARNING] {problem}");
+        return problem;
     }
 
-    private static void Replace(string game, string oldPath, InstalledPackage update, bool deleteOld) {
+    public static string ReplaceOld(string game, string oldPath, string oldId, List<InstalledPackage> installed, bool wasPicked, bool deleteOld) {
+        if (installed.Count == 0) return "";
+        bool HasOldId(InstalledPackage package) => package.Id != "" && package.Id == oldId;
+        var others = Directory.GetDirectories(FolderOf(game, "")).Where(folder => Path.GetFileName(folder) != oldPath && !IsOldCopy(folder) && installed.All(package => package.Path != Path.GetFileName(folder))).ToLookup(IdOf);
+        var update = installed.OrderByDescending(package => HasOldId(package)).ThenByDescending(package => package.ArchiveName == oldPath).First();
+        var problem = "";
+        if (!HasOldId(update) && (update.Id != "" && others[update.Id].Any() || update.ArchiveName != oldPath && (wasPicked || installed.Count > 1))) {
+            update = null;
+        }
+        else
+            problem = Replace(game, oldPath, update, deleteOld);
+
+        var added = installed.Where(package => package != update).Select(package => package.Path).ToList();
+        foreach (var package in installed.Where(package => package != update && package.Id != "" && package.Id != oldId && installed.Count(other => other.Id == package.Id) == 1 && others[package.Id].Count() == 1)) {
+            var otherPath = Path.GetFileName(others[package.Id].Single());
+            if (Replace(game, otherPath, package, deleteOld) is { Length: > 0 } otherProblem) {
+                problem = $"{problem}\n\n{otherProblem}".Trim();
+                continue;
+            }
+            added.Remove(package.Path);
+            if (update == null) problem = $"{problem}\n\nThe download was a new version of {otherPath}, so that one was updated.".Trim();
+        }
+        if (update != null) return problem;
+        return $"{problem}\n\n{oldPath} stays as it is.{(added.Count > 0 ? $" Couldn't tell if {string.Join(" or ", added)} replaces it, so look for that in the list, turned off." : "")}".Trim();
+    }
+
+    public static string InstalledVersion(string game, string? path) => string.IsNullOrEmpty(path) ? "" : VersionOf(FolderOf(game, path));
+
+    public static void SetElement(string game, string path, string name, string value) {
+        var file = FileManagement.ResolveCase(FolderOf(game, path), "Package.xml");
+        try {
+            var document = XDocument.Load(file);
+            document.Root!.SetElementValue(name, value);
+            document.Save(file);
+        }
+        catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't change {file} ({ex.Message})");
+        }
+    }
+
+    private static string Replace(string game, string oldPath, InstalledPackage update, bool deleteOld) {
         var folder = FolderOf(game, oldPath);
         var keptPath = FindFreePath(game, $"{oldPath} (old)", index => $" {index}");
         try {
@@ -101,9 +144,10 @@ public static class PackageInstaller {
             }
             if (deleteOld) Directory.Delete(FolderOf(game, keptPath), true);
             ParallelLogger.Log($"[INFO] Updated {oldPath}. {(deleteOld ? "The old version was deleted" : $"The old version is kept as {keptPath}, turned off")}");
+            return "";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            ParallelLogger.Log($"[ERROR] Couldn't replace {oldPath} with its new version ({ex.Message})");
+            return $"{oldPath} couldn't be replaced with its new version, which is now next to it as {update.Path}.\n\n{ex.Message}";
         }
     }
 

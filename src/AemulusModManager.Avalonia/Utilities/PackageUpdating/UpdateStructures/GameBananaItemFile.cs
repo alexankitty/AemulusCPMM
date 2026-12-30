@@ -17,6 +17,9 @@ namespace AemulusModManager {
         [JsonIgnore]
         public string ConvertedFileSize => StringConverters.FormatSize(Filesize);
 
+        [JsonProperty("_sMd5Checksum")]
+        public string? Md5 { get; set; }
+
         [JsonProperty("_sDownloadUrl")]
         public string? DownloadUrl { get; set; }
 

@@ -2553,8 +2553,8 @@ public partial class MainWindowViewModel : ObservableObject {
             _cancellationToken = new CancellationTokenSource();
             _updating = true;
             AppendConsole($"[INFO] Checking for updates for {JoinNames(packages.Select(package => package.name).ToList())}...");
-            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions };
-            await updater.CheckForUpdate(packages, SelectedGame, _cancellationToken);
+            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions, ShowNotes = UpdateChangelog };
+            await updater.CheckForUpdate(packages, SelectedGame, _cancellationToken, true);
             _updating = false;
 
             var configTemp = Path.Combine(_configPath, "temp");
@@ -2584,7 +2584,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 .Where(p => !string.IsNullOrEmpty(p.link) && !HasNewerCopy(p))
                 .ToArray();
 
-            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions };
+            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions, ShowNotes = UpdateChangelog };
             if (await updater.CheckForUpdate(updatableRows, SelectedGame, _cancellationToken)) {
                 var configTemp = Path.Combine(_configPath, "temp");
                 if (Directory.Exists(configTemp))

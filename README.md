@@ -39,6 +39,12 @@ Windows: A not broken OS, idk.
 # Bug Testing
 Welcome partner, you're in for a wild ride of testing this software. I don't have the time and energy to test every single use-case so I am counting on you to report issues to me along with the steps to reproduce them so I can take a look and get it fixed. 
 
+# Updating mods
+The refresh button checks the mods that link to GameBanana or GitHub. To check one, or to get an update you skipped, right-click it and pick `Check For Updates`. Aemulus shows the notes of every version since yours before it asks.
+
+* The new version takes the place of the old one in the list and keeps its tick. The old one stays as a copy that's turned off, unless `Delete Old Versions` is ticked in config.
+* Your version stays as it is when a download breaks off, is damaged or has no package for Aemulus.
+
 # Updating from before 0.5.0 on Linux
 Older versions could replace a package's own `.bf` scripts with the game's. That no longer happens, and most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
 

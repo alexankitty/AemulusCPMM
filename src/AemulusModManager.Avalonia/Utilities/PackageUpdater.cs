@@ -10,14 +10,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml.Serialization;
-using AemulusModManager.Avalonia.Converters;
 
 namespace AemulusModManager.Avalonia;
 
@@ -29,6 +25,7 @@ public class PackageUpdater {
     private string dataLocation;
 
     public bool DeleteOldVersions { get; init; }
+    public bool ShowNotes { get; init; } = true;
 
     public PackageUpdater(DialogService dialogService) {
         client = new HttpClient();
@@ -55,45 +52,32 @@ public class PackageUpdater {
         }
     }
 
-    public async Task<bool> CheckForUpdate(DisplayedMetadata[] rows, string game, CancellationTokenSource cancellationToken, bool downloadingMissing = false) {
+    public async Task<bool> CheckForUpdate(DisplayedMetadata[] rows, string game, CancellationTokenSource cancellationToken, bool isChosen = false) {
         var updated = false;
-        var gameBananaRows = rows.Where(row => Converters.UrlConverter.ConvertUrl(row.link) == "GameBanana").Select(row => (Row: row, Link: ReadGameBananaLink(row.link))).Where(entry => entry.Link.Id != "").ToList();
-        foreach (var type in gameBananaRows.GroupBy(entry => entry.Link.Type)) {
+        var links = rows.Select(row => (Row: row, Site: Converters.UrlConverter.ConvertUrl(row.link), Link: ReadGameBananaLink(row.link))).ToList();
+        foreach (var (row, _, _) in links.Where(entry => isChosen && !(entry.Site == "GitHub" || entry.Site == "GameBanana" && entry.Link.Id != "")))
+            ParallelLogger.Log($"[INFO] Can't check {row.name} for updates, because {(string.IsNullOrEmpty(row.link) ? "it has no link" : $"{row.link} isn't a mod on GameBanana or a repository on GitHub")}");
+        foreach (var type in links.Where(entry => entry.Site == "GameBanana" && entry.Link.Id != "").GroupBy(entry => entry.Link.Type)) {
             try {
                 var items = await FetchGameBananaItems(type.Key, type.Select(entry => entry.Link.Id).Distinct());
-                foreach (var (row, link) in type) {
+                foreach (var (row, _, link) in type) {
                     if (!items.TryGetValue(link.Id, out var item))
-                        AemulusModManager.Utilities.ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't on GameBanana");
-                    else if (await GameBananaUpdate(item, row, game, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token), downloadingMissing))
+                        ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't on GameBanana");
+                    else if (await OfferGameBananaUpdate(item, link, row, game, isChosen, cancellationToken))
                         updated = true;
                 }
             }
             catch (Exception e) {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst checking GameBanana for updates: {e.Message}");
+                ParallelLogger.Log($"[ERROR] Error whilst checking GameBanana for updates: {e.Message}");
             }
         }
-        try {
-            DisplayedMetadata[] gitHubRows = rows.Where(row => Converters.UrlConverter.ConvertUrl(row.link) == "GitHub").ToArray();
-            if (gitHubRows.Length > 0) {
-                foreach (DisplayedMetadata row in gitHubRows) {
-                    try {
-                        Uri? uri = CreateUri(row.link);
-                        if (uri == null) continue;
-                        Release latestRelease = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
-                        if (await GitHubUpdate(latestRelease, row, game, new Progress<DownloadProgress>(ReportUpdateProgress), cancellationToken, downloadingMissing))
-                            updated = true;
-                    }
-                    catch (Exception e) {
-                        AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst updating/checking for updates for {row.name}: {e.Message}");
-                    }
-                }
+        foreach (var (row, _, _) in links.Where(entry => entry.Site == "GitHub")) {
+            try {
+                if (await OfferGitHubUpdate(row, game, isChosen, cancellationToken)) updated = true;
             }
-        }
-        catch (HttpRequestException e) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Connection error whilst checking for updates: {e.Message}");
-        }
-        catch (Exception e) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst checking for updates: {e.Message}");
+            catch (Exception e) {
+                ParallelLogger.Log($"[ERROR] Error whilst checking {row.name} for updates: {e.Message}");
+            }
         }
         return updated;
     }
@@ -113,7 +97,7 @@ public class PackageUpdater {
         foreach (var chunk in ids.Chunk(100)) {
             var wanted = chunk.ToList();
             while (wanted.Count > 0) {
-                using var response = await client.GetAsync($"https://gamebanana.com/apiv6/{type}/Multi?_csvProperties=_idRow,_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles,_aPreviewMedia,_aAlternateFileSources&_csvRowIds={string.Join(',', wanted)}");
+                using var response = await client.GetAsync($"https://gamebanana.com/apiv6/{type}/Multi?_csvProperties=_idRow,_bIsTrashed,_bIsPrivate,_bIsObsolete,_sObsolescenceNotice,_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles&_csvRowIds={string.Join(',', wanted)}");
                 var text = await response.Content.ReadAsStringAsync();
                 if (response.IsSuccessStatusCode) {
                     foreach (var item in JsonConvert.DeserializeObject<List<GameBananaAPIV4>>(text.Replace("\"_aModManagerIntegrations\": []", "\"_aModManagerIntegrations\": {}")) ?? new())
@@ -134,17 +118,17 @@ public class PackageUpdater {
             Release release = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
             string? onlineVersion = PackageVersion.Find(release.TagName);
             if (PackageVersion.IsNewer(onlineVersion, aemulusVersion)) {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for Aemulus ({onlineVersion})");
+                ParallelLogger.Log($"[INFO] An update is available for Aemulus ({onlineVersion})");
                 var yes = await _dialogService.ShowNotification(
                     $"Aemulus has a new update ({release.TagName}):\n{release.Body}\n\nPlease download the latest version from GitHub.", true);
                 // Self-update via Onova is Windows-only; on Linux, just notify the user
             }
             else {
-                AemulusModManager.Utilities.ParallelLogger.Log("[INFO] No updates available for Aemulus");
+                ParallelLogger.Log("[INFO] No updates available for Aemulus");
             }
         }
         catch (Exception e) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst checking for updates: {e.Message}");
+            ParallelLogger.Log($"[ERROR] Error whilst checking for updates: {e.Message}");
         }
         return false;
     }
@@ -157,167 +141,126 @@ public class PackageUpdater {
             $"({AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.DownloadedBytes)} of {AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.TotalBytes)})");
     }
 
-    private async Task<bool> GameBananaUpdate(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
-        var updated = false;
-        if (!downloadingMissing && item.HasUpdates != null && (bool)item.HasUpdates) {
-            GameBananaItemUpdate[] updates = item.Updates ?? Array.Empty<GameBananaItemUpdate>();
-            int updateIndex = 0;
-            string? onlineVersion = ExtractVersion(updates, ref updateIndex);
+    private async Task<bool> OfferGameBananaUpdate(GameBananaAPIV4 item, (string Type, string Id) link, DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
+        if (item.IsTrashed == true || item.IsPrivate == true || item.Files == null) {
+            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because its page on GameBanana was removed or is private");
+            return false;
+        }
+        var notes = UpdateNotes.Convert(item.Updates);
+        var problem = "";
+        async Task LoadNotes() {
+            try {
+                notes = await UpdateNotes.FromGameBanana(client, link.Type, link.Id, VersionOf(row, game), cancellationToken.Token);
+            }
+            catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested) {
+                problem = "\n\nGameBanana didn't send all of the notes, so older ones can be missing.";
+                ParallelLogger.Log($"[WARNING] Couldn't load all update notes of {row.name} ({e.Message})");
+            }
+        }
+        if (notes.Count > 0 && UpdateNotes.NewestVersion(notes) == "") await LoadNotes();
+        if (!IsOffered(row, game, UpdateNotes.NewestVersion(notes), isChosen)) return false;
+        if (ShowNotes && problem == "") await LoadNotes();
 
-            if (!string.IsNullOrEmpty(row.skippedVersion)) {
-                if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
-                    AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
-                    return false;
-                }
-            }
-            if (PackageVersion.IsNewer(onlineVersion, row.version)) {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion})");
-                var packageXmlPath = Utilities.FileManagement.ResolveCase(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
-                var (yesNo, _) = await _dialogService.ShowChangelog(updates[updateIndex], row.name,
-                    $"Would you like to update {row.name} to version {onlineVersion}?",
-                    row, onlineVersion ?? "", packageXmlPath, false);
-                if (!yesNo) {
-                    AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled update for {row.name}");
-                    return false;
-                }
-                await GameBananaDownload(item, row, game, progress, cancellationToken, downloadingMissing, updates, onlineVersion, updateIndex);
-                updated = true;
-            }
-            else {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
-            }
-        }
-        else if (downloadingMissing) {
-            var yes = await _dialogService.ShowDownloadConfirm(row.name, item.Owner?.Name, item.Image);
-            if (yes) {
-                await GameBananaDownload(item, row, game, progress, cancellationToken, downloadingMissing, null, null, 0);
-            }
-        }
-        else {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
-        }
-        return updated;
+        var version = UpdateNotes.NewestVersion(notes);
+        if (!await Confirm(row, game, version, notes, $"{(item.IsObsolete == true ? $"\n\n{(GameBananaRecord.ConvertHtmlToText(item.ObsolescenceNotice ?? "") is { Length: > 0 } notice ? notice : "Its page says that it's obsolete.")}" : "")}{problem}")) return false;
+
+        var files = item.Files.Where(file => file.ID != null && file.DownloadUrl != null && file.FileName != null && item.ModManagerIntegrations?.ContainsKey(file.ID) == true).ToList();
+        if (files.Count == 0) return await OfferPage(row, version);
+        var url = files[0].DownloadUrl;
+        if (files.Count > 1) (url, _) = await _dialogService.ShowFileSelector(files, row.name);
+        if (files.Find(file => file.DownloadUrl == url) is not { } chosen) return Cancel(row);
+        return await Download(chosen.DownloadUrl!, chosen.FileName!, chosen.Md5, files.Count > 1, row, game, version, cancellationToken);
     }
 
-    private string? ExtractVersion(GameBananaItemUpdate[] updates, ref int updateIndex) {
-        for (int i = 0; i < Math.Min(updates.Length, 2); i++) {
-            if ((PackageVersion.Find(updates[i].Version) ?? PackageVersion.Find(updates[i].Title)) is not { } version) continue;
-            updateIndex = i;
-            return version;
+    private async Task<bool> OfferGitHubUpdate(DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
+        if (Regex.Match(CreateUri(row.link)?.AbsolutePath ?? "", "^/([^/]+)/([^/]+)") is not { Success: true } link) {
+            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't a repository");
+            return false;
         }
-        return null;
+        var (owner, repository) = (link.Groups[1].Value, link.Groups[2].Value);
+        var release = await gitHubClient.Repository.Release.GetLatest(owner, repository);
+        var version = PackageVersion.Find(release.TagName) ?? "";
+        if (!IsOffered(row, game, version, isChosen)) return false;
+        var notes = ShowNotes ? await UpdateNotes.FromGitHub(gitHubClient, owner, repository, VersionOf(row, game)) : [];
+        if (!await Confirm(row, game, version, notes, "")) return false;
+
+        if (release.Assets.Count == 0) return await OfferPage(row, version);
+        var url = release.Assets[0].BrowserDownloadUrl;
+        if (release.Assets.Count > 1) (url, _) = await _dialogService.ShowFileSelector(release.Assets, row.name);
+        if (release.Assets.FirstOrDefault(asset => asset.BrowserDownloadUrl == url) is not { } chosen) return Cancel(row);
+        return await Download(chosen.BrowserDownloadUrl, chosen.Name, null, release.Assets.Count > 1, row, game, version, cancellationToken);
     }
 
-    private async Task GameBananaDownload(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing, GameBananaItemUpdate[]? updates, string? onlineVersion, int updateIndex) {
-        string? downloadUrl = null;
-        string? fileName = null;
-        List<GameBananaItemFile> aemulusCompatibleFiles = (item.Files ?? new()).Where(x => x.ID != null && item.ModManagerIntegrations?.ContainsKey(x.ID) == true).ToList();
-        if (aemulusCompatibleFiles.Count > 1) {
-            var (url, name) = await _dialogService.ShowFileSelector(aemulusCompatibleFiles, row.name);
-            downloadUrl = url;
-            fileName = name;
-        }
-        else if (aemulusCompatibleFiles.Count == 1) {
-            downloadUrl = aemulusCompatibleFiles[0].DownloadUrl;
-            fileName = aemulusCompatibleFiles[0].FileName;
-        }
-        else if (!downloadingMissing) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion}) but there are no downloads directly from GameBanana.");
-            await _dialogService.ShowAltLinks(item.AlternateFileSources, row.name, game, true);
-            return;
-        }
-        if (downloadUrl != null && fileName != null) {
-            await DownloadFile(downloadUrl, fileName, game, row, onlineVersion, progress, cancellationToken, downloadingMissing);
-        }
+    private static string VersionOf(DisplayedMetadata row, string game) => PackageInstaller.InstalledVersion(game, row.path) is { Length: > 0 } version ? version : row.version ?? "";
+
+    private static bool IsOffered(DisplayedMetadata row, string game, string version, bool isChosen) {
+        var installed = VersionOf(row, game);
+        var isUnknown = PackageVersion.Find(installed) == null;
+        var skipped = isChosen ? "" : row.skippedVersion ?? "";
+        if (version == "")
+            ParallelLogger.Log($"[INFO] {row.name} has no updates with a version on its page");
+        else if (!isUnknown && !PackageVersion.IsNewer(version, installed))
+            ParallelLogger.Log($"[INFO] {row.name} is up to date ({installed})");
+        else if (skipped == "all" || skipped != "" && !PackageVersion.IsNewer(version, skipped))
+            ParallelLogger.Log($"[INFO] {row.name} has an update ({version}) that you skipped. Right-click it and check for updates to get it anyway");
+        else if (isUnknown && !isChosen)
+            ParallelLogger.Log($"[INFO] Can't tell if {row.name} is up to date, because it doesn't say its version. The newest is {version}. Right-click it and check for updates to get it");
         else {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled update for {row.name}");
+            ParallelLogger.Log($"[INFO] An update is available for {row.name} ({version})");
+            return true;
         }
+        return false;
     }
 
-    private async Task<bool> GitHubUpdate(Release release, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
-        var updated = false;
-        if (downloadingMissing) {
-            var yes = await _dialogService.ShowDownloadConfirm(row.name, row.author);
-            if (yes) {
-                await GithubDownload(release, row, game, progress, cancellationToken, downloadingMissing);
-            }
-        }
-        else {
-            string? onlineVersion = PackageVersion.Find(release.TagName);
-
-            if (!string.IsNullOrEmpty(row.skippedVersion)) {
-                if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
-                    AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
-                    return false;
-                }
-            }
-            if (PackageVersion.IsNewer(onlineVersion, row.version)) {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({release.TagName})");
-                var yes = await _dialogService.ShowNotification(
-                    $"{row.name} has an update ({release.TagName}):\n{release.Body}\n\nWould you like to update?", false);
-                if (!yes) return false;
-                await GithubDownload(release, row, game, progress, cancellationToken, downloadingMissing);
-                updated = true;
-            }
-            else {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
-            }
-        }
-        return updated;
+    private async Task<bool> Confirm(DisplayedMetadata row, string game, string version, List<UpdateNote> notes, string remark) {
+        var installed = VersionOf(row, game);
+        var isUnknown = PackageVersion.Find(installed) == null;
+        var question = isUnknown ? $"{row.name} doesn't say which version it is. The newest one is {version}. Would you like to install it over yours?" : $"Would you like to update {row.name} from version {installed} to {version}?";
+        var answer = await _dialogService.ShowChangelog(row.name, question + remark, ShowNotes ? UpdateNotes.Since(notes, installed) : []);
+        if (answer == UpdateAnswer.Yes) return true;
+        if (answer == UpdateAnswer.Skip) PackageInstaller.SetElement(game, row.path, "skippedVersion", version);
+        return Cancel(row);
     }
 
-    private async Task GithubDownload(Release release, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
-        string? downloadUrl, fileName;
-        if (release.Assets.Count > 1) {
-            var (url, name) = await _dialogService.ShowFileSelector(release.Assets, row.name);
-            downloadUrl = url;
-            fileName = name;
-        }
-        else if (release.Assets.Count == 1) {
-            downloadUrl = release.Assets.First().BrowserDownloadUrl;
-            fileName = release.Assets.First().Name;
-        }
-        else {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({release.TagName}) but no downloadable files are available.");
-            var yes = await _dialogService.ShowNotification(
-                $"{row.name} has an update ({release.TagName}) but no downloadable files.\nWould you like to go to the page to manually download the update?", false);
-            if (yes) {
-                Process.Start(new ProcessStartInfo(row.link) { UseShellExecute = true });
-            }
-            return;
-        }
-        if (downloadUrl != null && fileName != null) {
-            await DownloadFile(downloadUrl, fileName, game, row, release.TagName, progress, CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token), downloadingMissing);
-        }
-        else {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled update for {row.name}");
-        }
+    private async Task<bool> OfferPage(DisplayedMetadata row, string version) {
+        ParallelLogger.Log($"[INFO] {row.name} {version} has no file that Aemulus can install");
+        if (await _dialogService.ShowNotification($"{row.name} {version} has no file that Aemulus can install by itself.\n\nWould you like to open its page?", false))
+            Process.Start(new ProcessStartInfo(row.link) { UseShellExecute = true });
+        return false;
     }
 
-    private async Task DownloadFile(string uri, string fileName, string game, DisplayedMetadata row, string? version, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
+    private static bool Cancel(DisplayedMetadata row) {
+        ParallelLogger.Log($"[INFO] Cancelled update for {row.name}");
+        return false;
+    }
+
+    private async Task<bool> Download(string url, string serverFileName, string? md5, bool wasPicked, DisplayedMetadata row, string game, string version, CancellationTokenSource cancellationToken) {
+        var fileName = Path.GetFileName(serverFileName);
         var filePath = Path.Combine(dataLocation, "Downloads", fileName);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token);
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
-            _progressBox = _dialogService.CreateProgressBox(cancellationToken);
+            _progressBox = _dialogService.CreateProgressBox(cancellation);
             await _dialogService.UpdateProgress(_progressBox, 0, $"Downloading {fileName}", "");
-            _progressBox.Title = $"{row.name} {(downloadingMissing ? "Download" : "Update")} Progress";
+            _progressBox.Title = $"{row.name} Update Progress";
             await _dialogService.ShowProgressBox(_progressBox);
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Downloading {fileName}");
-            using (var fs = new FileStream(filePath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None)) {
-                await client.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
-            }
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
+            ParallelLogger.Log($"[INFO] Downloading {fileName}");
+            using (var stream = new FileStream(filePath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None))
+                await client.DownloadAsync(url, stream, fileName, new Progress<DownloadProgress>(ReportUpdateProgress), cancellation.Token, md5);
+            ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
             await CloseProgress();
-            await Task.Run(() => {
-                var installed = PackageInstaller.Install(filePath, game);
-                if (!downloadingMissing) PackageInstaller.ReplaceOld(game, row.path, row.id, installed, DeleteOldVersions);
-            });
+            if (await Task.Run(() => PackageInstaller.Update(filePath, game, row.path, row.id, version, wasPicked, DeleteOldVersions)) is { Length: > 0 } problem)
+                await _dialogService.ShowNotification(problem);
+            return true;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled downloading {fileName}");
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
+            return Cancel(row);
         }
         catch (Exception e) {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst downloading {fileName}: {e.Message}");
+            await CloseProgress();
+            ParallelLogger.Log($"[ERROR] Couldn't update {row.name}: {e.Message}");
+            await _dialogService.ShowNotification($"{row.name} couldn't be updated, so your version stays as it is.\n\n{fileName}: {e.Message}");
+            return false;
         }
         finally {
             await CloseProgress();

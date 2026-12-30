@@ -1,7 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:aem="using:AemulusModManager"
+        xmlns:util="using:AemulusModManager.Utilities"
         x:Class="AemulusModManager.Avalonia.Views.ChangelogBox"
-        Title="Changelog" Width="500"
+        Title="Changelog" Width="600"
         CanResize="False" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Background="#121212">
@@ -10,43 +12,40 @@
             <Setter Property="Background" Value="#303030" />
             <Setter Property="Foreground" Value="#f2f2f2" />
         </Style>
-        <Style Selector="TextBox">
-            <Setter Property="Background" Value="#202020" />
-            <Setter Property="BorderBrush" Value="#424242" />
-            <Setter Property="Foreground" Value="#f2f2f2" />
-        </Style>
     </Window.Styles>
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
-        <TextBlock Grid.Row="0" x:Name="Text" Padding="10" Foreground="White"
-                   TextAlignment="Center" VerticalAlignment="Center"
-                   TextWrapping="WrapWithOverflow" FontSize="15"/>
-        <TextBlock Grid.Row="1" x:Name="VersionLabel" Text="Version"
-                   HorizontalAlignment="Left" VerticalAlignment="Top"
-                   Margin="10,10,10,0" FontSize="17" Foreground="White"/>
-        <DataGrid Grid.Row="2" x:Name="ChangesGrid" HorizontalAlignment="Center"
-                  Margin="25,0,25,10" Background="#121212" Foreground="White"
-                  VerticalAlignment="Center" FontSize="13" AreRowGroupHeadersFrozen="True"
-                  AutoGenerateColumns="False" MaxHeight="500"
-                  GridLinesVisibility="None" HeadersVisibility="None"
-                  BorderBrush="Transparent" IsReadOnly="True">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="Auto"/>
-                <DataGridTextColumn Header="Text" Binding="{Binding Text}" Width="*"/>
-            </DataGrid.Columns>
-        </DataGrid>
-        <Grid Grid.Row="3" ColumnDefinitions="*,*,*" Margin="0,0,0,15">
-            <Button x:Name="OkButton" Content="OK" IsVisible="False"
-            VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Click="Button_Click" Grid.Column="1"/>
-            <Button x:Name="YesButton" Content="Yes" IsVisible="False"
-            VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Click="Yes_Button_Click" Grid.Column="0"/>
-            <Button x:Name="NoButton" Content="No" IsVisible="False" 
-                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Click="Button_Click" Grid.Column="1"/>
-            <Button x:Name="SkipButton" Content="Skip Update" IsVisible="False"
-            VerticalAlignment="Center" HorizontalAlignment="Center"
-                    Click="Skip_Button_Click" Grid.Column="2"/>
-        </Grid>
+    <Grid RowDefinitions="Auto,Auto,Auto">
+        <TextBlock Grid.Row="0" x:Name="Question" Margin="20" Foreground="White" TextWrapping="Wrap" FontSize="15" />
+        <Border Grid.Row="1" x:Name="NotesArea" Margin="20,0" Background="#202020" BorderBrush="#424242" BorderThickness="1">
+            <ScrollViewer MaxHeight="400" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="Notes" Margin="12,2,18,12">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="util:UpdateNote">
+                            <StackPanel Margin="0,10,0,0" Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Heading}" Foreground="White" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" Text="{Binding When}" Foreground="#a0a0a0" Margin="10,2,0,0" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding Changes}" IsVisible="{Binding HasChanges}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="aem:GameBananaItemUpdateChange">
+                                            <Grid ColumnDefinitions="100,*">
+                                                <TextBlock Text="{Binding Category}" Foreground="#a0a0a0" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Text}" Foreground="White" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding ShownText}" IsVisible="{Binding HasText}" Foreground="White" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,20,14" Spacing="10">
+            <Button Classes="accent" Content="Yes" Click="Yes_Button_Click" />
+            <Button Content="No" Click="Button_Click" />
+            <Button Content="Skip Update" Click="Skip_Button_Click" />
+        </StackPanel>
     </Grid>
 </Window>

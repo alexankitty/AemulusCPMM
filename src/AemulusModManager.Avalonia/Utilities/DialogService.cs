@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using AemulusModManager.Avalonia.ViewModels;
 using AemulusModManager.Avalonia.Views;
+using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.PackageUpdating;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -30,13 +31,11 @@ public class DialogService {
         });
     }
 
-    public async Task<(bool yesNo, string? skippedVersion)> ShowChangelog(
-        GameBananaItemUpdate update, string packageName, string message,
-        DisplayedMetadata row, string onlineVersion, string packageXmlPath, bool isUpdate) {
+    public async Task<UpdateAnswer> ShowChangelog(string packageName, string question, List<UpdateNote> notes) {
         return await Dispatcher.UIThread.InvokeAsync(async () => {
-            var box = new ChangelogBox(DialogWindow, update, packageName, message, row, onlineVersion, packageXmlPath, isUpdate);
+            var box = new ChangelogBox(DialogWindow, packageName, question, notes);
             await box.ShowDialog(_owner);
-            return (box.YesNo, null as string);
+            return box.Answer;
         });
     }
 
@@ -71,13 +70,6 @@ public class DialogService {
             var box = new UpdateFileBox(DialogWindow, files, packageName);
             await box.ShowDialog(_owner);
             return (box.ChosenFileUrl, box.ChosenFileName);
-        });
-    }
-
-    public async Task ShowAltLinks(List<GameBananaAlternateFileSource>? sources, string name, string game, bool isUpdate) {
-        await Dispatcher.UIThread.InvokeAsync(async () => {
-            var box = new AltLinkWindow(DialogWindow, sources ?? new List<GameBananaAlternateFileSource>());
-            await box.ShowDialog(_owner);
         });
     }
 

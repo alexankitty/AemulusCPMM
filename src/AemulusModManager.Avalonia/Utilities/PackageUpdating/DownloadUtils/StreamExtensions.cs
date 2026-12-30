@@ -1,12 +1,16 @@
 using System;
 using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace AemulusModManager {
     // Taken from https://stackoverflow.com/a/46497896
     public static class StreamExtensions {
-        public static async Task CopyToAsync(this Stream source, Stream destination, int bufferSize, IProgress<long>? progress = null, CancellationToken cancellationToken = default) {
+        private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
+
+        public static async Task CopyToAsync(this Stream source, Stream destination, int bufferSize, IProgress<long>? progress = null, CancellationToken cancellationToken = default, IncrementalHash? hash = null) {
             if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (!source.CanRead)
@@ -21,12 +25,27 @@ namespace AemulusModManager {
             var buffer = new byte[bufferSize];
             long totalBytesRead = 0;
             int bytesRead;
-            while ((bytesRead = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) != 0) {
+            while ((bytesRead = await ReadAsync(source, buffer, cancellationToken).ConfigureAwait(false)) != 0) {
+                hash?.AppendData(buffer, 0, bytesRead);
                 await destination.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
                 totalBytesRead += bytesRead;
                 progress?.Report(totalBytesRead);
             }
         }
+        private static async Task<int> ReadAsync(Stream source, byte[] buffer, CancellationToken cancellationToken) {
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            stall.CancelAfter(StallLimit);
+            try {
+                return await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+                throw new IOException($"the server sent nothing for {StallLimit.TotalSeconds} seconds");
+            }
+            catch (HttpIOException) {
+                throw new IOException("the connection broke off before the download was complete");
+            }
+        }
+
         public static long GetDirectorySize(this DirectoryInfo directoryInfo, bool recursive = true) {
             var startDirectorySize = default(long);
             if (directoryInfo == null || !directoryInfo.Exists)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Net;
 using System.Runtime.Serialization;
 using System.Text.RegularExpressions;
 
@@ -26,6 +27,14 @@ namespace AemulusModManager {
         public List<GameBananaItemFile>? Files { get; set; }
         [JsonProperty("_aAlternateFileSources")]
         public List<GameBananaAlternateFileSource>? AlternateFileSources { get; set; }
+        [JsonProperty("_bIsTrashed")]
+        public bool? IsTrashed { get; set; }
+        [JsonProperty("_bIsPrivate")]
+        public bool? IsPrivate { get; set; }
+        [JsonProperty("_bIsObsolete")]
+        public bool? IsObsolete { get; set; }
+        [JsonProperty("_sObsolescenceNotice")]
+        public string? ObsolescenceNotice { get; set; }
         [JsonProperty("_bHasUpdates")]
         public bool? HasUpdates { get; set; }
         [JsonProperty("_aLatestUpdates")]
@@ -195,9 +204,11 @@ namespace AemulusModManager {
                     return new Uri("https://images.gamebanana.com/static/img/DefaultEmbeddables/Sound.jpg");
             }
         }
-        private string ConvertHtmlToText(string html) {
+        public static string ConvertHtmlToText(string html) {
             // Newlines
             html = html.Replace("<br>", "\n");
+            html = html.Replace("<br />", "\n");
+            html = html.Replace(@"</p>", "\n");
             html = html.Replace(@"</li>", "\n");
             html = html.Replace(@"</h3>", "\n");
             html = html.Replace(@"</h2>", "\n");
@@ -215,6 +226,7 @@ namespace AemulusModManager {
             html = html.Replace("\t", string.Empty);
             // Remove all unaccounted html tags
             html = Regex.Replace(html, "<.*?>", string.Empty);
+            html = WebUtility.HtmlDecode(html);
             // Convert newlines of 3 or more to 2 newlines
             html = Regex.Replace(html, "[\\r\\n]{3,}", "\n\n", RegexOptions.Multiline);
             // Trim extra whitespace at start and end
