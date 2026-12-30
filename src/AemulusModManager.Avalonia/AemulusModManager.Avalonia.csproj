@@ -43,10 +43,10 @@
   </ItemGroup>
 
   <!-- Publish settings (applied via dotnet publish) -->
-  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true' Or '$(SelfContained)' == 'true'">
-    <SelfContained>true</SelfContained>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>false</SelfContained>
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>dotnet</AppHostRelativeDotNet>
   </PropertyGroup>
 
   <ItemGroup>
@@ -69,6 +69,14 @@
       <PublishedDependency Include="../AemulusModManager.Dependencies/Dependencies/**" />
     </ItemGroup>
     <Copy SourceFiles="@(PublishedDependency)" DestinationFolder="$(PublishDir)Dependencies/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="DropLibrarySymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' And '%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PublishRuntime" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' != ''">
+    <Exec Command="dotnet build ../AemulusModManager.Runtime/AemulusModManager.Runtime.csproj -t:CopyRuntime -r $(RuntimeIdentifier) &quot;-p:RuntimeFolder=$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)'))dotnet&quot;" />
   </Target>
 
   <ItemGroup>

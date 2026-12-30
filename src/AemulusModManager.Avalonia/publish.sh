@@ -52,7 +52,6 @@ build_windows() {
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r win-x64 \
-        -p:SelfContained=true \
         -o "$SCRIPT_DIR/publish/win-x64"
 
     echo "==> Creating Windows archive..."
@@ -67,7 +66,6 @@ build_linux() {
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r linux-x64 \
-        -p:SelfContained=true \
         -o "$SCRIPT_DIR/publish/linux-x64"
 
     echo "==> Creating Linux archive..."
@@ -81,7 +79,6 @@ build_appimage() {
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r linux-x64 \
-        -p:SelfContained=true \
         -o "$SCRIPT_DIR/publish/linux-x64-appimage"
 
     echo "==> Building AppImage..."

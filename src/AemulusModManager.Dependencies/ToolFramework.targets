@@ -8,6 +8,13 @@
     <RunAnalyzers>false</RunAnalyzers>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>../../dotnet</AppHostRelativeDotNet>
+    <DebugType>none</DebugType>
+    <AllowedReferenceRelatedFileExtensions>.none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'AtlusScriptLibrary'">
     <Compile Remove="FlowScriptLanguage/FlowScript.cs" />
     <Compile Include="$(IntermediateOutputPath)Patched/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs" />

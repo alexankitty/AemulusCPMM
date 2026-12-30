@@ -14,7 +14,7 @@
     <NativeCompiler>gcc</NativeCompiler>
     <NativeCompiler Condition="'$(TargetsWindows)' == 'true' And !$([MSBuild]::IsOSPlatform('Windows'))">x86_64-w64-mingw32-gcc</NativeCompiler>
     <FrameworkFlag>&quot;-p:BeforeTargetFrameworkInferenceTargets=$(MSBuildThisFileDirectory)ToolFramework.targets&quot;</FrameworkFlag>
-    <RidFlag Condition="'$(ToolRuntimeIdentifier)' != ''">-r $(ToolRuntimeIdentifier) --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true</RidFlag>
+    <RidFlag Condition="'$(ToolRuntimeIdentifier)' != ''">-r $(ToolRuntimeIdentifier) --self-contained false -p:PublishSingleFile=false</RidFlag>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ToolRuntimeIdentifier)' == 'win-x64'">

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+  <Target Name="CopyRuntime" DependsOnTargets="ResolveFrameworkReferences">
+    <ItemGroup>
+      <CorePack Include="@(ResolvedRuntimePack)" Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <RuntimePack>@(CorePack->'%(PackageDirectory)/runtimes/$(RuntimeIdentifier)')</RuntimePack>
+      <RuntimeVersion>@(CorePack->'%(NuGetPackageVersion)')</RuntimeVersion>
+    </PropertyGroup>
+    <ItemGroup>
+      <HostFile Include="$(RuntimePack)/native/*hostfxr.*" />
+      <RuntimeFile Include="$(RuntimePack)/lib/$(TargetFramework)/*;$(RuntimePack)/native/*" Exclude="@(HostFile)" />
+    </ItemGroup>
+    <Error Condition="'@(HostFile)' == ''" Text="The .NET runtime for $(RuntimeIdentifier) wasn't found" />
+    <RemoveDir Directories="$(RuntimeFolder)" />
+    <Copy SourceFiles="@(HostFile)" DestinationFolder="$(RuntimeFolder)/host/fxr/$(RuntimeVersion)" />
+    <Copy SourceFiles="@(RuntimeFile)" DestinationFolder="$(RuntimeFolder)/shared/Microsoft.NETCore.App/$(RuntimeVersion)" />
+  </Target>
+</Project>
