@@ -27,7 +27,7 @@ namespace AemulusModManager {
                 var patchList = new List<BinaryPatches>();
                 // Apply bp json patching
                 foreach (var t in FileManagement.FindFiles(patchDir, "*.bp")) {
-                    BinaryPatches patches = null;
+                    BinaryPatches? patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<BinaryPatches>(File.ReadAllText(t));
                     }
@@ -35,12 +35,16 @@ namespace AemulusModManager {
                         Utilities.ParallelLogger.Log($"[ERROR] Couldn't deserialize {t} ({ex.Message}), skipping...");
                         continue;
                     }
-                    if (patches.Version != 1) {
+                    if (patches?.Version != 1) {
                         Utilities.ParallelLogger.Log($"[ERROR] Invalid version for {t}, skipping...");
                         continue;
                     }
                     if (patches.Patches != null) {
                         foreach (var patch in patches.Patches) {
+                            if (patch.file == null || patch.offset == null || patch.data == null) {
+                                Utilities.ParallelLogger.Log($"[ERROR] A patch in {t} has no file, offset or data, skipping...");
+                                continue;
+                            }
                             var p4gArchive = String.Empty;
                             if (game == "Persona 4 Golden") {
                                 if (useCpk)
@@ -71,7 +75,7 @@ namespace AemulusModManager {
                             if (!File.Exists(outputFile)) {
                                 var originalFile = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), $"{p4gArchive}{patch.file}");
                                 if (File.Exists(originalFile)) {
-                                    Directory.CreateDirectory(Path.GetDirectoryName(outputFile));
+                                    Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
                                     File.Copy(originalFile, outputFile, true);
                                 }
                                 else {

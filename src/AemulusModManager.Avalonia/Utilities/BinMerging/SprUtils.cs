@@ -127,7 +127,7 @@ namespace AemulusModManager {
             }
         }
 
-        public static byte[] extractTmx(string spr, string tmx) {
+        public static byte[]? extractTmx(string spr, string tmx) {
             string tmxPattern = Path.GetFileNameWithoutExtension(tmx);
             int offset = findTmx(spr, tmxPattern);
             if (offset > -1) {

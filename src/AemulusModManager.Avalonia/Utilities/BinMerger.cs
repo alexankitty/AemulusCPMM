@@ -105,8 +105,8 @@ public static class binMerge {
         Directory.CreateDirectory(sprFolder);
         var tmxNames = sprUtils.getTmxNames(file);
         foreach (var name in tmxNames.Keys) {
-            byte[] tmx = sprUtils.extractTmx(file, name);
-            File.WriteAllBytes(Path.Combine(sprFolder, $"{name}.tmx"), tmx);
+            byte[]? tmx = sprUtils.extractTmx(file, name);
+            if (tmx != null) File.WriteAllBytes(Path.Combine(sprFolder, $"{name}.tmx"), tmx);
         }
     }
 
@@ -180,7 +180,7 @@ public static class binMerge {
                 var ogBinPath = FileManagement.ResolveCase(originalDir, relFromMod);
 
                 if (aemIgnore.Any(file.Contains)) continue;
-                if (AwbMerger.SoundArchiveExists(Path.GetDirectoryName(ogBinPath))) continue;
+                if (AwbMerger.SoundArchiveExists(Path.GetDirectoryName(ogBinPath)!)) continue;
 
                 var binPath = OutputPath(modDir, originalDir, CpkPath(relFromMod));
                 if (game != "Persona 1 (PSP)" && modList.Count > 0 && File.Exists(ogBinPath)) {

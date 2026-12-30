@@ -27,7 +27,7 @@ namespace AemulusModManager {
                 var patchList = new List<SpdPatches>();
                 // Apply spd json patching
                 foreach (var t in FileManagement.FindFiles(patchDir, "*.spdp")) {
-                    SpdPatches patches = null;
+                    SpdPatches? patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<SpdPatches>(File.ReadAllText(t));
                     }
@@ -35,18 +35,22 @@ namespace AemulusModManager {
                         Utilities.ParallelLogger.Log($"[ERROR] Couldn't deserialize {t} ({ex.Message}), skipping...");
                         continue;
                     }
-                    if (patches.Version != 1) {
+                    if (patches?.Version != 1) {
                         Utilities.ParallelLogger.Log($"[ERROR] Invalid version for {t}, skipping...");
                         continue;
                     }
                     if (patches.Patches != null) {
                         foreach (var patch in patches.Patches) {
+                            if (patch.SpdPath == null) {
+                                Utilities.ParallelLogger.Log($"[ERROR] A patch in {t} has no SpdPath, skipping...");
+                                continue;
+                            }
                             var outputFile = FileManagement.ResolveCase(modDir, patch.SpdPath);
                             // Copy over original file
                             if (!File.Exists(outputFile)) {
                                 var originalFile = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), patch.SpdPath);
                                 if (File.Exists(originalFile)) {
-                                    Directory.CreateDirectory(Path.GetDirectoryName(outputFile));
+                                    Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
                                     File.Copy(originalFile, outputFile, true);
                                 }
                                 else {
