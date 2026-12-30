@@ -1506,9 +1506,9 @@ public partial class MainWindowViewModel : ObservableObject {
         }.Where(box => box.Entries.Count > 0).ToList();
     }
 
-    private ModEntry MakeConflictEntry(Conflict conflict, DisplayedMetadata other) => new(other.name, $"{conflict.File}{(conflict.File == null || conflict.Other == other ? "" : $" in {conflict.Other.name}")}\n{conflict.Reason}".Trim(), conflict.CanLeaveOut ? "Leave out file" : "Turn off", () => {
+    private ModEntry MakeConflictEntry(Conflict conflict, DisplayedMetadata other) => new(other.name, $"{conflict.File}{(conflict.File == null || conflict.Other == other ? "" : $" in {conflict.Other.name}")}\n{conflict.Reason}".Trim(), conflict.CanLeaveOut ? "Leave out file" : conflict.Other == other ? "Turn off" : "Turn this off", () => {
         if (conflict.CanLeaveOut) SaveAnswers([conflict], true);
-        else TogglePackages([other], false);
+        else TogglePackages([conflict.Other], false);
         return Task.CompletedTask;
     });
 
