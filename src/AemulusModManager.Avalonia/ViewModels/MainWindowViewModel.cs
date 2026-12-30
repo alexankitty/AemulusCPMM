@@ -64,6 +64,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [ObservableProperty] private string _windowTitle = "Aemulus Package Manager";
     [ObservableProperty] private ObservableCollection<DisplayedMetadata> _displayedPackages = new();
+    private List<DisplayedMetadata> _allPackages = new();
     [ObservableProperty] private DisplayedMetadata? _selectedPackage;
     [ObservableProperty] private string _selectedGame = "Persona 4 Golden";
     [ObservableProperty]
@@ -561,7 +562,8 @@ public partial class MainWindowViewModel : ObservableObject {
             tempDisplayed.Add(displayedMeta);
         }
 
-        DisplayedPackages = new ObservableCollection<DisplayedMetadata>(tempDisplayed);
+        _allPackages = tempDisplayed;
+        ApplySearch();
         SavePackages();
     }
 
@@ -613,16 +615,16 @@ public partial class MainWindowViewModel : ObservableObject {
         // Avalonia DataGrid does not handle ObservableCollection.Move correctly -
         // use Remove + Insert so it gets separate Remove/Add CollectionChanged events.
         var item = DisplayedPackages[oldIndex];
+        var target = DisplayedPackages[newIndex];
+        if (item == target) return;
         DisplayedPackages.RemoveAt(oldIndex);
         DisplayedPackages.Insert(newIndex, item);
+        _allPackages.Remove(item);
+        _allPackages.Insert(_allPackages.IndexOf(target) + (newIndex > oldIndex ? 1 : 0), item);
 
         // Rebuild package list order
-        var newOrder = new ObservableCollection<Package>();
-        foreach (var displayed in DisplayedPackages) {
-            var pkg = _packageList.FirstOrDefault(p => p.path == displayed.path);
-            if (pkg != null) newOrder.Add(pkg);
-        }
-        _packageList = newOrder;
+        var order = _allPackages.Select(p => p.path).ToList();
+        _packageList = new ObservableCollection<Package>(_packageList.OrderBy(p => (uint)order.IndexOf(p.path)));
         SavePackages();
     }
 
@@ -1931,7 +1933,7 @@ public partial class MainWindowViewModel : ObservableObject {
             _cancellationToken = new CancellationTokenSource();
             AppendConsole("[INFO] Checking for updates for all applicable packages...");
 
-            var updatableRows = DisplayedPackages
+            var updatableRows = _allPackages
                 .Where(p => !string.IsNullOrEmpty(p.link))
                 .ToArray();
 
@@ -2206,16 +2208,13 @@ public partial class MainWindowViewModel : ObservableObject {
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
     }
 
-    partial void OnSearchTextChanged(string value) {
-        if (string.IsNullOrEmpty(value)) {
-            RefreshPackageList();
-            return;
-        }
+    partial void OnSearchTextChanged(string value) => ApplySearch();
 
-        var search = value.ToLowerInvariant();
+    private void ApplySearch() {
+        var search = (SearchText ?? "").ToLowerInvariant();
         // Filter the already built DisplayedMetadata list for consistent display names
         var filtered = new ObservableCollection<DisplayedMetadata>(
-            _displayedPackages.Where(dm =>
+            _allPackages.Where(dm => search.Length == 0 ||
                 (!string.IsNullOrEmpty(dm.name) && dm.name.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.author) && dm.author.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.path) && dm.path.ToLowerInvariant().Contains(search))
