@@ -22,7 +22,6 @@ public class PackageDownloader {
     private string? DL_ID;
     private string? fileName;
     private string dataLocation = Utilities.AppPaths.DataDir;
-    private bool cancelled;
     private HttpClient client = new HttpClient();
     private GameBananaAPIV4 response = new GameBananaAPIV4();
     private CancellationTokenSource cancellationToken = new CancellationTokenSource();
@@ -59,14 +58,7 @@ public class PackageDownloader {
                 downloadFileName = name;
             }
             if (downloadUrl != null && downloadFileName != null) {
-                await DownloadFile(downloadUrl, downloadFileName, new Progress<DownloadProgress>(ReportUpdateProgress),
-                    CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                if (!cancelled) {
-                    await Task.Run(() => PackageInstaller.Install(Path.Combine(dataLocation, "Downloads", downloadFileName), gameName));
-                    var refreshPath = Path.Combine(dataLocation, "refresh.aem");
-                    if (File.Exists(refreshPath)) File.Delete(refreshPath);
-                    File.WriteAllText(refreshPath, gameName);
-                }
+                await Install(downloadUrl, downloadFileName, gameName);
             }
         }
     }
@@ -77,9 +69,6 @@ public class PackageDownloader {
                 var yes = await _dialogService.ShowDownloadConfirm(
                     response.Title ?? "Unknown", response.Owner?.Name, response.Image);
                 if (yes) {
-                    await DownloadFile(URL_TO_ARCHIVE!, fileName!, new Progress<DownloadProgress>(ReportUpdateProgress),
-                        CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
-                    if (cancelled) return;
                     var gameName = response.Game?.Name ?? "";
                     gameName = gameName switch {
                         "Persona 4 Golden PC (32 Bit)" => "Persona 4 Golden",
@@ -89,10 +78,7 @@ public class PackageDownloader {
                         "Persona Q: Shadow of the Labryinth" => "Persona Q",
                         _ => gameName
                     };
-                    await Task.Run(() => PackageInstaller.Install(Path.Combine(dataLocation, "Downloads", fileName!), gameName));
-                    var refreshPath = Path.Combine(dataLocation, "refresh.aem");
-                    if (File.Exists(refreshPath)) File.Delete(refreshPath);
-                    File.WriteAllText(refreshPath, gameName);
+                    await Install(URL_TO_ARCHIVE!, fileName!, gameName);
                 }
             }
         }
@@ -137,19 +123,10 @@ public class PackageDownloader {
         }
     }
 
-    private async Task DownloadFile(string uri, string downloadFileName, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
-        cancelled = false;
+    private async Task<bool> DownloadFile(string uri, string filePath, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
+        var downloadFileName = Path.GetFileName(filePath);
         try {
-            var downloadsDir = Path.Combine(dataLocation, "Downloads");
-            Directory.CreateDirectory(downloadsDir);
-            var filePath = Path.Combine(downloadsDir, downloadFileName);
-            if (File.Exists(filePath)) {
-                try { File.Delete(filePath); }
-                catch (Exception e) {
-                    await _dialogService.ShowNotification($"Couldn't delete existing {filePath} ({e.Message})", true);
-                    return;
-                }
-            }
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
             _progressBox = _dialogService.CreateProgressBox(cts);
             await _dialogService.UpdateProgress(_progressBox, 0, "", $"Downloading {downloadFileName}");
             _progressBox.Title = "Update Progress";
@@ -157,22 +134,30 @@ public class PackageDownloader {
             using (var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None)) {
                 await client.DownloadAsync(uri, fs, downloadFileName, progress, cts.Token);
             }
-            await _dialogService.CloseProgressBox(_progressBox);
-        }
-        catch (OperationCanceledException) {
-            var filePath = Path.Combine(dataLocation, "Downloads", downloadFileName);
-            if (File.Exists(filePath)) File.Delete(filePath);
-            if (_progressBox != null) {
-                await _dialogService.CloseProgressBox(_progressBox);
-                cancelled = true;
-            }
+            await CloseProgress();
+            return true;
         }
         catch (Exception e) {
-            if (_progressBox != null) {
-                await _dialogService.CloseProgressBox(_progressBox);
-                cancelled = true;
-            }
-            await _dialogService.ShowNotification($"Error whilst downloading {downloadFileName}: {e.Message}", true);
+            await CloseProgress();
+            if (File.Exists(filePath)) File.Delete(filePath);
+            if (e is not OperationCanceledException || !cts.IsCancellationRequested)
+                await _dialogService.ShowNotification($"Error whilst downloading {downloadFileName}: {e.Message}", true);
+            return false;
         }
+    }
+
+    private async Task CloseProgress() {
+        if (_progressBox == null) return;
+        await _dialogService.CloseProgressBox(_progressBox);
+        _progressBox = null;
+    }
+
+    private async Task Install(string uri, string downloadFileName, string gameName) {
+        var filePath = Path.Combine(dataLocation, "Downloads", downloadFileName);
+        if (!await DownloadFile(uri, filePath, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token))) return;
+        await Task.Run(() => PackageInstaller.Install(filePath, gameName));
+        var refreshPath = Path.Combine(dataLocation, "refresh.aem");
+        if (File.Exists(refreshPath)) File.Delete(refreshPath);
+        File.WriteAllText(refreshPath, gameName);
     }
 }

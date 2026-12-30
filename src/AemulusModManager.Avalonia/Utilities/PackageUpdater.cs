@@ -313,7 +313,7 @@ public class PackageUpdater {
                 if (!downloadingMissing) PackageInstaller.ReplaceOld(game, row.path, row.id, installed, DeleteOldVersions);
             });
         }
-        catch (OperationCanceledException) {
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled downloading {fileName}");
         }
         catch (Exception e) {

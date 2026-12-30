@@ -10,7 +10,8 @@ namespace AemulusModManager {
     public static class HttpClientExtensions {
         public static async Task DownloadAsync(this HttpClient client, string requestUri, Stream destination, string fileName, IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) {
             // Get the http headers first to examine the content length
-            using (var response = await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead)) {
+            using (var response = await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)) {
+                response.EnsureSuccessStatusCode();
                 var contentLength = response.Content.Headers.ContentLength;
 
                 using (var download = await response.Content.ReadAsStreamAsync()) {
@@ -18,7 +19,7 @@ namespace AemulusModManager {
                     // Ignore progress reporting when no progress reporter was 
                     // passed or when the content length is unknown
                     if (progress == null || !contentLength.HasValue) {
-                        await download.CopyToAsync(destination);
+                        await download.CopyToAsync(destination, cancellationToken);
                         return;
                     }
 
