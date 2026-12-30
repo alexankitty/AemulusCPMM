@@ -79,22 +79,18 @@ public partial class MainWindow : Window {
         // use LoadingRow so each DataGridRow gets the handlers directly.
         PackageGrid.LoadingRow += OnPackageGridRowLoading;
         PackageGrid.UnloadingRow += OnPackageGridRowUnloading;
-        PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, AllRoutes, handledEventsToo: true);
-        PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, AllRoutes, handledEventsToo: true);
+        PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    private static readonly RoutingStrategies AllRoutes =
-        RoutingStrategies.Direct | RoutingStrategies.Tunnel | RoutingStrategies.Bubble;
-
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
-        e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragEnterEvent, OnRowDragOver, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragOverEvent, OnRowDragOver, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragLeaveEvent, OnRowDragLeave, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DropEvent, OnRowDrop, AllRoutes, handledEventsToo: true);
+        e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DragEnterEvent, OnRowDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DragOverEvent, OnRowDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DropEvent, OnRowDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private void OnPackageGridRowUnloading(object? sender, DataGridRowEventArgs e) {
@@ -104,7 +100,6 @@ public partial class MainWindow : Window {
         e.Row.RemoveHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost);
         e.Row.RemoveHandler(DragDrop.DragEnterEvent, OnRowDragOver);
         e.Row.RemoveHandler(DragDrop.DragOverEvent, OnRowDragOver);
-        e.Row.RemoveHandler(DragDrop.DragLeaveEvent, OnRowDragLeave);
         e.Row.RemoveHandler(DragDrop.DropEvent, OnRowDrop);
     }
 
@@ -172,19 +167,6 @@ public partial class MainWindow : Window {
             e.DragEffects = DragDropEffects.Move;
             e.Handled = true;
         }
-        else if (HasFiles(e.DataTransfer)) {
-            e.DragEffects = DragDropEffects.Copy;
-            DropOverlay.IsVisible = true;
-            e.Handled = true;
-        }
-    }
-
-    private void OnRowDragLeave(object? sender, RoutedEventArgs e) {
-        // Only hide the overlay when the cursor leaves a row during a file drag
-        // (not during a row reorder). The window-level OnDragLeave handles the
-        // case of leaving the window entirely.
-        if (_dropFromIndex < 0)
-            DropOverlay.IsVisible = false;
     }
 
     private void OnRowDrop(object? sender, DragEventArgs e) {
@@ -239,10 +221,10 @@ public partial class MainWindow : Window {
     }
 
     private void SetupDragDrop() {
-        AddHandler(DragDrop.DragEnterEvent, OnDragOver, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragEnterEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private static readonly DataFormat<string> RowFormat = DataFormat.CreateStringApplicationFormat("aemulus-row");
@@ -269,6 +251,8 @@ public partial class MainWindow : Window {
     }
 
     private void OnDragLeave(object? sender, DragEventArgs e) {
+        // Only hide the overlay when the cursor leaves a row during a file drag
+        // (not during a row reorder).
         if (_dropFromIndex < 0)
             DropOverlay.IsVisible = false;
     }
@@ -647,7 +631,6 @@ public partial class MainWindow : Window {
         if (sender is Button btn && btn.Tag is GameBananaRecord record && _packageDownloader != null) {
             var gameName = GameNames[Math.Max(0, GameFilterBox.SelectedIndex)];
             await _packageDownloader.BrowserDownload(record, gameName);
-            ViewModel.RefreshPackageList();
         }
     }
 
@@ -666,7 +649,7 @@ public partial class MainWindow : Window {
     }
 
     private void TabControl_SelectionChanged(object? sender, SelectionChangedEventArgs e) {
-        if (sender is TabControl tc && tc.SelectedIndex == 1) {
+        if (sender is TabControl tc && ReferenceEquals(e.Source, tc) && tc.SelectedIndex == 1) {
             InitializeBrowser();
         }
     }

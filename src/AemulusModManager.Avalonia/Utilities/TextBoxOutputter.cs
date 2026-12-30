@@ -23,14 +23,12 @@ public class TextBoxOutputter : TextWriter {
     public override void Write(string? value) {
         if (value == null) return;
         WriteEvent?.Invoke(this, new ConsoleWriterEventArgs(value));
-        base.Write(value);
         sw?.Write(value);
     }
 
     public override void WriteLine(string? value) {
         if (value == null) return;
         WriteLineEvent?.Invoke(this, new ConsoleWriterEventArgs(value));
-        base.WriteLine(value);
         sw?.WriteLine($"{DateTime.Now} {value}");
     }
 

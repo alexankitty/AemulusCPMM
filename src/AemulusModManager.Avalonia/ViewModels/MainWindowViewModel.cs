@@ -78,9 +78,9 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private string _selectedLoadout = "Default";
     private string _lastLoadout = "Default";
     private bool _loadoutChanging;
+    private bool _starting = true;
     [ObservableProperty] private bool _bottomUpPriority;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
-    [ObservableProperty] private string _consoleOutput = "";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
     [ObservableProperty] private Bitmap? _previewImage;
@@ -141,6 +141,7 @@ public partial class MainWindowViewModel : ObservableObject {
         LoadAemulusConfig();
         LoadGameConfig();
         LoadPackages();
+        _starting = false;
         SetupFileSystemWatcher();
         AppendConsole("[INFO] Aemulus Package Manager started (Avalonia cross-platform build)");
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
@@ -178,16 +179,8 @@ public partial class MainWindowViewModel : ObservableObject {
             var game = File.ReadAllText(refreshPath).Trim();
             File.Delete(refreshPath);
 
-            var configTemp = Path.Combine(_configPath, "temp");
-            if (Directory.Exists(configTemp)) {
-                await Task.Run(() => ReplacePackagesXML(game));
-            }
-            else {
-                await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
-                    RefreshPackageList();
-                    SavePackages();
-                });
-            }
+            await Task.Run(() => ReplacePackagesXML(game));
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshPackageList);
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] FileSystemWatcher handler: {ex.Message}");
@@ -213,11 +206,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         try { Directory.Delete(configTemp, true); } catch { }
-
-        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => {
-            RefreshPackageList();
-            SavePackages();
-        });
     }
 
     #region Config Loading/Saving
@@ -287,7 +275,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p1pspConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p1pspConfig.updatesEnabled;
                 UpdateAll = Config.p1pspConfig.updateAll;
-                SelectedLoadout = Config.p1pspConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p1pspConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 3 FES":
                 Config.p3fConfig ??= new ConfigP3F();
@@ -305,7 +293,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p3fConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p3fConfig.updatesEnabled;
                 UpdateAll = Config.p3fConfig.updateAll;
-                SelectedLoadout = Config.p3fConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p3fConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 3 Portable":
@@ -322,7 +310,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p3pConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p3pConfig.updatesEnabled;
                 UpdateAll = Config.p3pConfig.updateAll;
-                SelectedLoadout = Config.p3pConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p3pConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 4 Golden":
@@ -339,7 +327,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p4gConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p4gConfig.updatesEnabled;
                 UpdateAll = Config.p4gConfig.updateAll;
-                SelectedLoadout = Config.p4gConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p4gConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 4 Golden (Vita)":
                 Config.p4gVitaConfig ??= new ConfigP4GVita();
@@ -351,7 +339,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p4gVitaConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p4gVitaConfig.updatesEnabled;
                 UpdateAll = Config.p4gVitaConfig.updateAll;
-                SelectedLoadout = Config.p4gVitaConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p4gVitaConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 5":
@@ -366,7 +354,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5Config.deleteOldVersions;
                 UpdatesEnabled = Config.p5Config.updatesEnabled;
                 UpdateAll = Config.p5Config.updateAll;
-                SelectedLoadout = Config.p5Config.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5Config.lastLoadout ?? "Default";
                 break;
             case "Persona 5 Royal (PS4)":
                 Config.p5rConfig ??= new ConfigP5R();
@@ -380,7 +368,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5rConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5rConfig.updatesEnabled;
                 UpdateAll = Config.p5rConfig.updateAll;
-                SelectedLoadout = Config.p5rConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5rConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 5 Royal (Switch)":
@@ -395,7 +383,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5rSwitchConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5rSwitchConfig.updatesEnabled;
                 UpdateAll = Config.p5rSwitchConfig.updateAll;
-                SelectedLoadout = Config.p5rSwitchConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5rSwitchConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 5 Strikers":
                 Config.p5sConfig ??= new ConfigP5S();
@@ -406,7 +394,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5sConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5sConfig.updatesEnabled;
                 UpdateAll = Config.p5sConfig.updateAll;
-                SelectedLoadout = Config.p5sConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5sConfig.lastLoadout ?? "Default";
                 break;
             case "Persona Q":
                 Config.pqConfig ??= new ConfigPQ();
@@ -419,7 +407,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.pqConfig.deleteOldVersions;
                 UpdatesEnabled = Config.pqConfig.updatesEnabled;
                 UpdateAll = Config.pqConfig.updateAll;
-                SelectedLoadout = Config.pqConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.pqConfig.lastLoadout ?? "Default";
                 break;
             case "Persona Q2":
                 Config.pq2Config ??= new ConfigPQ2();
@@ -432,7 +420,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.pq2Config.deleteOldVersions;
                 UpdatesEnabled = Config.pq2Config.updatesEnabled;
                 UpdateAll = Config.pq2Config.updateAll;
-                SelectedLoadout = Config.pq2Config.lastLoadout ?? "Default";
+                _lastLoadout = Config.pq2Config.lastLoadout ?? "Default";
                 break;
         }
 
@@ -447,10 +435,18 @@ public partial class MainWindowViewModel : ObservableObject {
         var packagesDir = Path.Combine(_dataDir, "Packages", SelectedGame);
         Directory.CreateDirectory(packagesDir);
 
+        // Load loadout list
+        var loadouts = new Utilities.Loadouts(SelectedGame).LoadoutItems;
+        if (_lastLoadout == loadouts[^1] || !loadouts.Contains(_lastLoadout))
+            _lastLoadout = loadouts.Contains("Default") ? "Default" : loadouts[0];
+        _loadoutChanging = true;
+        if (!loadouts.SequenceEqual(LoadoutItems))
+            LoadoutItems = loadouts;
+        SelectedLoadout = _lastLoadout;
+        _loadoutChanging = false;
+
         // Load saved package list
         var loadoutFile = Path.Combine(_configPath, SelectedGame, $"{SelectedLoadout}.xml");
-        var defaultLoadoutFile = Path.Combine(_configPath, SelectedGame, "Default.xml");
-        Directory.CreateDirectory(Path.Combine(_configPath, SelectedGame));
 
         _packageList = new ObservableCollection<Package>();
         if (File.Exists(loadoutFile)) {
@@ -464,29 +460,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 AppendConsole($"[ERROR] Failed to load packages: {ex.Message}");
             }
         }
-        else if (File.Exists(defaultLoadoutFile)) {
-            try {
-                using var stream = File.OpenRead(defaultLoadoutFile);
-                var packages = (Packages?)_xp.Deserialize(stream);
-                if (packages?.packages != null)
-                    _packageList = new ObservableCollection<Package>(packages.packages);
-            }
-            catch (Exception ex) {
-                AppendConsole($"[ERROR] Failed to load default packages: {ex.Message}");
-            }
-        }
-
-        // Load loadout list
-        var loadouts = new Utilities.Loadouts(SelectedGame);
-        var targetLoadout = SelectedLoadout;
-        _loadoutChanging = true;
-        LoadoutItems = loadouts.LoadoutItems;
-        if (LoadoutItems.Contains(targetLoadout))
-            SelectedLoadout = targetLoadout;
-        else if (LoadoutItems.Count > 1)
-            SelectedLoadout = LoadoutItems[0];
-        _lastLoadout = SelectedLoadout;
-        _loadoutChanging = false;
 
         // Build displayed packages
         RefreshPackageList();
@@ -625,7 +598,9 @@ public partial class MainWindowViewModel : ObservableObject {
 
     public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) {
         package.enabled = enabled;
-        foreach (var p in _packageList.Where(p => p.path == package.path))
+        var changed = _packageList.Where(p => p.path == package.path && p.enabled != enabled).ToList();
+        if (changed.Count == 0) return;
+        foreach (var p in changed)
             p.enabled = enabled;
         UpdatePackages();
     }
@@ -675,7 +650,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     partial void OnSelectedGameChanged(string value) {
-        ChangeGame();
+        if (!_starting) ChangeGame();
     }
 
     partial void OnSelectedLoadoutChanged(string value) {
@@ -1753,7 +1728,6 @@ public partial class MainWindowViewModel : ObservableObject {
             }
 
             RefreshPackageList();
-            SavePackages();
         }
     }
 
@@ -1814,7 +1788,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         RefreshPackageList();
-        SavePackages();
     }
 
     [RelayCommand]
@@ -1838,7 +1811,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         RefreshPackageList();
-        SavePackages();
         SelectedPackage = null;
         Description = "";
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
@@ -1941,7 +1913,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 ReplacePackagesXML();
 
             RefreshPackageList();
-            SavePackages();
             AppendConsole("[INFO] Finished checking for updates!");
         }
         finally {
@@ -1970,7 +1941,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (Directory.Exists(configTemp))
                     ReplacePackagesXML();
                 RefreshPackageList();
-                SavePackages();
             }
             _updating = false;
             AppendConsole("[INFO] Finished checking for updates!");
@@ -2063,19 +2033,14 @@ public partial class MainWindowViewModel : ObservableObject {
             try { Directory.Delete(tempPath, true); } catch { }
         }
 
-        if (dropped) {
-            RefreshPackageList();
-            SavePackages();
-            if (loadout != null) {
-                var loadouts = new Loadouts(game);
-                _loadoutChanging = true;
-                LoadoutItems = loadouts.LoadoutItems;
-                SelectedLoadout = loadout;
-                _lastLoadout = loadout;
-                _loadoutChanging = false;
-                OnPropertyChanged(nameof(SelectedLoadout));
-            }
+        if (loadout != null) {
+            _lastLoadout = loadout;
+            LoadPackages();
+            ApplyLastLoadoutConfig();
+            UpdateConfig();
         }
+        else if (dropped)
+            RefreshPackageList();
     }
 
     private async Task ExtractArchive(string file, string packagesDir, string game) {
@@ -2151,7 +2116,10 @@ public partial class MainWindowViewModel : ObservableObject {
 
         var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, SelectedLoadout, true);
         await window.ShowDialog(_dialogService.OwnerWindow);
+        _lastLoadout = window.ResultName ?? _lastLoadout;
         LoadPackages();
+        ApplyLastLoadoutConfig();
+        UpdateConfig();
     }
 
     [RelayCommand]
@@ -2268,14 +2236,12 @@ public partial class MainWindowViewModel : ObservableObject {
     public void AppendConsole(string message) {
         if (message.Contains("[DEBUG]") && Environment.GetEnvironmentVariable("DEBUG_LOGGING") != "1")
             return;
-        ConsoleOutput += message + Environment.NewLine;
         ConsoleEntries.Add(new LogEntry(message, BrushForLine(message)));
     }
 
     public void AppendConsoleRaw(string text) {
         if (text.Contains("[DEBUG]") && Environment.GetEnvironmentVariable("DEBUG_LOGGING") != "1")
             return;
-        ConsoleOutput += text;
         // Raw text may contain multiple newline-terminated lines from ParallelLogger
         foreach (var line in text.Split('\n')) {
             var trimmed = line.TrimEnd('\r');
@@ -2286,7 +2252,6 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void ClearConsole() {
-        ConsoleOutput = "";
         ConsoleEntries.Clear();
     }
 
