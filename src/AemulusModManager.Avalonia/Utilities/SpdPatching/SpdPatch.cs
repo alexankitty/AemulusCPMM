@@ -1,12 +1,11 @@
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Reflection;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities.SpdPatching;
 using AemulusModManager.Utilities;
 
@@ -19,14 +18,15 @@ namespace AemulusModManager {
             // Load EnabledPatches in order
             foreach (string dir in ModList) {
                 Utilities.ParallelLogger.Log($"[INFO] Searching for/applying spd patches in {dir}...");
-                if (!Directory.Exists($@"{dir}\spdpatches")) {
+                var patchDir = FileManagement.ResolveCase(dir, "spdpatches");
+                if (!Directory.Exists(patchDir)) {
                     Utilities.ParallelLogger.Log($"[INFO] No spdpatches folder found in {dir}");
                     continue;
                 }
 
                 var patchList = new List<SpdPatches>();
                 // Apply spd json patching
-                foreach (var t in Directory.GetFiles($@"{dir}\spdpatches", "*.spdp", SearchOption.AllDirectories)) {
+                foreach (var t in FileManagement.FindFiles(patchDir, "*.spdp")) {
                     SpdPatches patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<SpdPatches>(File.ReadAllText(t));
@@ -41,10 +41,10 @@ namespace AemulusModManager {
                     }
                     if (patches.Patches != null) {
                         foreach (var patch in patches.Patches) {
-                            var outputFile = $@"{modDir}\{patch.SpdPath}";
+                            var outputFile = FileManagement.ResolveCase(modDir, patch.SpdPath);
                             // Copy over original file
                             if (!File.Exists(outputFile)) {
-                                var originalFile = $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\{game}\{patch.SpdPath}";
+                                var originalFile = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), patch.SpdPath);
                                 if (File.Exists(originalFile)) {
                                     Directory.CreateDirectory(Path.GetDirectoryName(outputFile));
                                     File.Copy(originalFile, outputFile, true);
@@ -55,15 +55,8 @@ namespace AemulusModManager {
                                 }
                             }
 
-                            Process process = new Process();
-                            ProcessStartInfo startInfo = new ProcessStartInfo();
-                            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-                            startInfo.FileName = OperatingSystem.IsWindows() ? $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Dependencies\P5-SPD-Patcher\SPD Patcher.exe" : $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}/Dependencies/P5-SPD-Patcher/SPD Patcher";
-                            startInfo.Arguments = $"\"{t}\" " + $"\"{outputFile}\" " + $"\"{outputFile}\"";
-                            process.StartInfo = startInfo;
-                            process.Start();
-                            Utilities.ParallelLogger.Log($"[INFO] Patched {patch.SpdPath} with {Path.GetFileName(t)}");
-                            process.WaitForExit();
+                            if (ExternalTools.Run(ExternalTools.SpdPatcher, new[] { t, outputFile, outputFile }) == 0)
+                                Utilities.ParallelLogger.Log($"[INFO] Patched {patch.SpdPath} with {Path.GetFileName(t)}");
                             break;
                         }
                     }

@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 
 namespace AemulusModManager {
@@ -25,189 +22,86 @@ namespace AemulusModManager {
             return checksumString;
         }
 
-        public static void Validate(string path, string cpkLang) {
+        private static bool ValidateArchive(string path, string pac, string source) {
+            var pacFile = Path.Combine(path, $"{pac}.pac");
+            if (!File.Exists(pacFile)) return true;
+
             var validated = true;
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            startInfo.FileName =
-                $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Dependencies\Preappfile\preappfile.exe";
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.UseShellExecute = false;
-            startInfo.RedirectStandardOutput = true;
-            if (File.Exists($@"{path}\data00007.pac")) {
-                startInfo.Arguments = $@"""{path}\data00007.pac""";
-                using (Process process = new Process()) {
-                    process.StartInfo = startInfo;
-                    process.Start();
-                    process.WaitForExit();
+            var unpackedDir = Path.Combine(path, pac);
+            var sourceDir = Path.Combine(path, "mods", "preappfile", source);
+            ExternalTools.Run(ExternalTools.Preappfile, new[] { pacFile });
+            foreach (var file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories)) {
+                if (File.Exists(FileManagement.ResolveCase(unpackedDir, Path.GetRelativePath(sourceDir, file))))
+                    Utilities.ParallelLogger.Log($"[INFO] Validated that {file} was appended");
+                else {
+                    Utilities.ParallelLogger.Log($"[WARNING] {file} not appended");
+                    validated = false;
                 }
-                foreach (
-                    var file in Directory.GetFiles(
-                        $@"{path}\mods\preappfile\{Path.GetFileNameWithoutExtension(cpkLang)}",
-                        "*",
-                        SearchOption.AllDirectories
-                    )
-                ) {
-                    var folders = new List<string>(file.Split(char.Parse("\\")));
-                    int idx = folders.IndexOf(Path.GetFileNameWithoutExtension(cpkLang));
-                    if (
-                        File.Exists(
-                            $@"{path}\data00007\{string.Join("\\", folders.Skip(idx + 1).ToArray())}"
-                        )
-                    )
-                        Utilities.ParallelLogger.Log($"[INFO] Validated that {file} was appended");
-                    else {
-                        Utilities.ParallelLogger.Log($"[WARNING] {file} not appended");
-                        validated = false;
-                    }
-                }
-                if (Directory.Exists($@"{path}\data00007"))
-                    Directory.Delete($@"{path}\data00007", true);
             }
-            if (File.Exists($@"{path}\movie00003.pac")) {
-                startInfo.Arguments = $@"""{path}\movie00003.pac""";
-                using (Process process = new Process()) {
-                    process.StartInfo = startInfo;
-                    process.Start();
-                    process.WaitForExit();
-                }
-                foreach (
-                    var file in Directory.GetFiles(
-                        $@"{path}\mods\preappfile\movie",
-                        "*",
-                        SearchOption.AllDirectories
-                    )
-                ) {
-                    var folders = new List<string>(file.Split(char.Parse("\\")));
-                    int idx = folders.IndexOf("movie");
-                    if (
-                        File.Exists(
-                            $@"{path}\movie00003\{string.Join("\\", folders.Skip(idx + 1).ToArray())}"
-                        )
-                    )
-                        Utilities.ParallelLogger.Log($@"[INFO] Validated appended {file}");
-                    else {
-                        Utilities.ParallelLogger.Log($@"[WARNING] {file} not appended");
-                        validated = false;
-                    }
-                }
-                if (Directory.Exists($@"{path}\movie00003"))
-                    Directory.Delete($@"{path}\movie00003", true);
+            if (Directory.Exists(unpackedDir))
+                Directory.Delete(unpackedDir, true);
+            return validated;
+        }
+
+        public static void Validate(string path, string cpkLang, bool retry = true) {
+            var validated = ValidateArchive(path, "data00007", Path.GetFileNameWithoutExtension(cpkLang));
+            validated &= ValidateArchive(path, "movie00003", "movie");
+            if (validated) return;
+            if (!retry) {
+                Utilities.ParallelLogger.Log("[ERROR] Some files still couldn't be appended");
+                return;
             }
-            if (!validated) {
-                Utilities.ParallelLogger.Log(
-                    $"[WARNING] Not all appended files were validated, trying again"
-                );
-                Append(path, cpkLang);
-                Validate(path, cpkLang);
+            Utilities.ParallelLogger.Log("[WARNING] Not all appended files were validated, trying again");
+            Append(path, cpkLang);
+            Validate(path, cpkLang, false);
+        }
+
+        private static void RevertToOriginal(string path, string cpk) {
+            var gameCpk = Path.Combine(path, cpk);
+            var backup = Path.Combine(AppPaths.OriginalDir, "Persona 4 Golden", cpk);
+            // Backup cpk if not backed up already
+            if (!File.Exists(backup)) {
+                Utilities.ParallelLogger.Log($"[INFO] Backing up {cpk}");
+                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                File.Copy(gameCpk, backup);
+            }
+            // Copy original cpk back if different
+            if (GetChecksumString(backup) != GetChecksumString(gameCpk)) {
+                Utilities.ParallelLogger.Log($"[INFO] Reverting {cpk} back to original");
+                File.Copy(backup, gameCpk, true);
             }
         }
 
         public static void Append(string path, string cpkLang) {
             // Check if required files are there
-            if (
-                !File.Exists(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Dependencies\preappfile\preappfile.exe"
-                )
-            ) {
-                Utilities.ParallelLogger.Log(
-                    $@"[ERROR] Couldn't find Dependencies\preappfile\preappfile.exe. Please check if it was blocked by your anti-virus."
-                );
+            if (!ExternalTools.IsAvailable(ExternalTools.Preappfile))
                 return;
-            }
 
-            if (!File.Exists($@"{path}\{cpkLang}")) {
-                Utilities.ParallelLogger.Log(
-                    $@"[ERROR] Couldn't find {path}\{cpkLang} for appending."
-                );
-                return;
-            }
-            // Backup cpk if not backed up already
-            if (
-                !File.Exists(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\{cpkLang}"
-                )
-            ) {
-                Utilities.ParallelLogger.Log($@"[INFO] Backing up {cpkLang}.cpk");
-                File.Copy($@"{path}\{cpkLang}", $@"Original\Persona 4 Golden\{cpkLang}");
-            }
-            // Copy original cpk back if different
-            if (
-                GetChecksumString(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\{cpkLang}"
-                ) != GetChecksumString($@"{path}\{cpkLang}")
-            ) {
-                Utilities.ParallelLogger.Log($@"[INFO] Reverting {cpkLang} back to original");
-                File.Copy(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\{cpkLang}",
-                    $@"{path}\{cpkLang}",
-                    true
-                );
-            }
-            if (
-                !File.Exists(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\movie.cpk"
-                )
-            ) {
-                Utilities.ParallelLogger.Log($@"[INFO] Backing up movie.cpk");
-                File.Copy(
-                    $@"{path}\movie.cpk",
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\movie.cpk"
-                );
-            }
-            // Copy original cpk back if different
-            if (
-                GetChecksumString(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\movie.cpk"
-                ) != GetChecksumString($@"{path}\movie.cpk")
-            ) {
-                Utilities.ParallelLogger.Log($@"[INFO] Reverting movie.cpk back to original");
-                File.Copy(
-                    $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 4 Golden\movie.cpk",
-                    $@"{path}\movie.cpk",
-                    true
-                );
+            foreach (var cpk in new[] { cpkLang, "movie.cpk" }) {
+                if (!File.Exists(Path.Combine(path, cpk))) {
+                    Utilities.ParallelLogger.Log($"[ERROR] Couldn't find {Path.Combine(path, cpk)} for appending.");
+                    return;
+                }
+                RevertToOriginal(path, cpk);
             }
             // Delete modified pacs
-            if (File.Exists($@"{path}\data00007.pac")) {
-                Utilities.ParallelLogger.Log($"[INFO] Deleting data00007.pac");
-                File.Delete($@"{path}\data00007.pac");
-            }
-            if (File.Exists($@"{path}\movie00003.pac")) {
-                Utilities.ParallelLogger.Log($"[INFO] Deleting movie00003.pac");
-                File.Delete($@"{path}\movie00003.pac");
+            foreach (var pac in new[] { "data00007.pac", "movie00003.pac" }) {
+                if (File.Exists(Path.Combine(path, pac))) {
+                    Utilities.ParallelLogger.Log($"[INFO] Deleting {pac}");
+                    File.Delete(Path.Combine(path, pac));
+                }
             }
 
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            startInfo.FileName =
-                $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Dependencies\preappfile\preappfile${(OperatingSystem.IsWindows() ? ".exe" : "")}";
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.UseShellExecute = false;
-            if (
-                Directory.Exists(
-                    $@"{path}\mods\preappfile\{Path.GetFileNameWithoutExtension(cpkLang)}"
-                )
-            ) {
-                Utilities.ParallelLogger.Log($@"[INFO] Appending to {cpkLang}");
-                startInfo.Arguments =
-                    $@"-i  ""{path}\mods\preappfile\{Path.GetFileNameWithoutExtension(cpkLang)}"" -a ""{path}\{cpkLang}"" -o ""{path}\{cpkLang}"" --pac-index 7";
-                using (Process process = new Process()) {
-                    process.StartInfo = startInfo;
-                    process.Start();
-                    process.WaitForExit();
-                }
-            }
-            if (Directory.Exists($@"{path}\mods\preappfile\movie")) {
-                Utilities.ParallelLogger.Log($@"[INFO] Appending to movie");
-                startInfo.Arguments =
-                    $@"-i  ""{path}\mods\preappfile\movie"" -a ""{path}\movie.cpk"" -o ""{path}\movie.cpk"" --pac-index 3";
-                using (Process process = new Process()) {
-                    process.StartInfo = startInfo;
-                    process.Start();
-                    process.WaitForExit();
-                }
-            }
+            AppendFolder(path, Path.GetFileNameWithoutExtension(cpkLang), cpkLang, 7);
+            AppendFolder(path, "movie", "movie.cpk", 3);
+        }
+
+        private static void AppendFolder(string path, string source, string cpk, int pacIndex) {
+            var sourceDir = Path.Combine(path, "mods", "preappfile", source);
+            if (!Directory.Exists(sourceDir)) return;
+            var gameCpk = Path.Combine(path, cpk);
+            Utilities.ParallelLogger.Log($"[INFO] Appending to {cpk}");
+            ExternalTools.Run(ExternalTools.Preappfile, new[] { "-i", sourceDir, "-a", gameCpk, "-o", gameCpk, "--pac-index", pacIndex.ToString() });
         }
     }
 }

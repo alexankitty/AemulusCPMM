@@ -25,14 +25,12 @@ public class PackageUpdater {
     private readonly GitHubClient gitHubClient;
     private readonly DialogService _dialogService;
     private UpdateProgressBox? _progressBox;
-    private string assemblyLocation;
     private string dataLocation;
 
     public PackageUpdater(DialogService dialogService) {
         client = new HttpClient();
         gitHubClient = new GitHubClient(new ProductHeaderValue("Aemulus"));
         _dialogService = dialogService;
-        assemblyLocation = Utilities.AppPaths.ExeDir;
         dataLocation = Utilities.AppPaths.DataDir;
     }
 
@@ -391,23 +389,12 @@ public class PackageUpdater {
             Directory.CreateDirectory(tempDir);
 
             // Use 7z command (cross-platform)
-            var sevenZipPath = FindSevenZip();
-            if (sevenZipPath == null) {
-                AemulusModManager.Utilities.ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
+            var sevenZipPath = AemulusModManager.Utilities.ExternalTools.FindSevenZip();
+            if (sevenZipPath == null)
                 return;
-            }
 
             var filePath = Path.Combine(dataLocation, "Downloads", file);
-            var startInfo = new ProcessStartInfo {
-                CreateNoWindow = true,
-                FileName = sevenZipPath,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false,
-                Arguments = $"x -y \"{filePath}\" -o\"{tempDir}\""
-            };
-            using (var process = Process.Start(startInfo)) {
-                process?.WaitForExit();
-            }
+            AemulusModManager.Utilities.ExternalTools.Run(sevenZipPath, new[] { "x", "-y", filePath, $"-o{tempDir}" });
 
             var tempBase = Path.Combine(dataLocation, "temp");
             foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
@@ -438,42 +425,6 @@ public class PackageUpdater {
         var tempPath = Path.Combine(dataLocation, "temp");
         if (Directory.Exists(tempPath))
             Directory.Delete(tempPath, true);
-    }
-
-    private string? FindSevenZip() {
-        // Check for bundled 7z first
-        var bundled = Path.Combine(assemblyLocation, "Dependencies", "7z", "7z");
-        if (File.Exists(bundled)) return bundled;
-        bundled += ".exe";
-        if (File.Exists(bundled)) return bundled;
-
-        // Check system PATH
-        try {
-            var psi = new ProcessStartInfo("7z", "--help") {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7z";
-        }
-        catch { }
-
-        // Try 7za (p7zip)
-        try {
-            var psi = new ProcessStartInfo("7za", "--help") {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7za";
-        }
-        catch { }
-
-        return null;
     }
 
     private void MoveDirectory(string source, string target) {

@@ -1,153 +1,47 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
-using System.Threading;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Utilities.AwbMerging {
     internal class AwbMerger {
-        private static void RunAcbEditor(string args) {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            startInfo.FileName = OperatingSystem.IsWindows()
-                ? Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "SonicAudioTools",
-                    "AcbEditor.exe"
-                )
-                : Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "SonicAudioTools",
-                    "AcbEditor"
-                );
-            if (!File.Exists(startInfo.FileName)) {
-                Utilities.ParallelLogger.Log(
-                    $"[ERROR] Couldn't find {startInfo.FileName}. Please check if it was blocked by your anti-virus."
-                );
-                return;
-            }
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.UseShellExecute = false;
-            startInfo.Arguments = args;
-            using (Process process = new Process()) {
-                process.StartInfo = startInfo;
-                process.Start();
-                process.WaitForExit();
-            }
-        }
+        private static void RunAcbEditor(string path) => ExternalTools.Run(ExternalTools.AcbEditor, new[] { path });
 
-        private static void RunAwbUnpacker(string args, string extension) {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
-                startInfo.FileName = Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "AwbTools",
-                    "AWB_unpacker.exe"
-                );
-            }
-            else {
-                startInfo.FileName = Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "AwbTools",
-                    "AWB_unpacker"
-                );
-            }
-            if (!File.Exists(startInfo.FileName)) {
-                Utilities.ParallelLogger.Log(
-                    $"[ERROR] Couldn't find {startInfo.FileName}. Please check if it was blocked by your anti-virus."
-                );
-                return;
-            }
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.UseShellExecute = false;
-            startInfo.Arguments = args;
-            using (Process process = new Process()) {
-                process.StartInfo = startInfo;
-                process.Start();
-                process.WaitForExit();
-            }
+        private static void RunAwbUnpacker(string path, string extension) {
+            if (ExternalTools.Run(ExternalTools.AwbUnpacker, new[] { path }) != 0) return;
 
-            string awbPath =
-                $@"{Path.GetDirectoryName(args)}\{Path.GetFileNameWithoutExtension(args)}";
+            string awbPath = Path.ChangeExtension(path, null);
             Directory.CreateDirectory(awbPath);
 
-            List<string> files = new List<string>(
-                Directory.EnumerateFiles($@"{args}_extracted_files")
-            );
-            foreach (var file in files)
-                File.Move(
-                    file,
-                    $@"{awbPath}\{Convert.ToString(int.Parse(Path.GetFileNameWithoutExtension(file), NumberStyles.HexNumber)).PadLeft(5, '0')}_streaming{extension}"
-                );
-            Directory.Delete($@"{args}_extracted_files", true);
+            foreach (var file in Directory.GetFiles($"{path}_extracted_files")) {
+                var index = int.Parse(Path.GetFileNameWithoutExtension(file), NumberStyles.HexNumber);
+                File.Move(file, Path.Combine(awbPath, $"{index:D5}_streaming{extension}"), true);
+            }
+            Directory.Delete($"{path}_extracted_files", true);
         }
 
-        private static void RunAwbRepacker(string args) {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
-                startInfo.FileName = Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "AwbTools",
-                    "AWB_repacker.exe"
-                );
-            }
-            else {
-                startInfo.FileName = Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "Dependencies",
-                    "AwbTools",
-                    "AWB_repacker"
-                );
-            }
-            if (!File.Exists(startInfo.FileName)) {
-                Utilities.ParallelLogger.Log(
-                    $"[ERROR] Couldn't find {startInfo.FileName}. Please check if it was blocked by your anti-virus."
-                );
-                return;
-            }
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.UseShellExecute = false;
+        private static void RunAwbRepacker(string path) {
+            var files = Directory.GetFiles(path).Order(StringComparer.Ordinal).Select(Path.GetFullPath);
+            var outputDir = Directory.CreateTempSubdirectory("aemulus-awb-").FullName;
+            if (ExternalTools.Run(ExternalTools.AwbRepacker, files, workingDir: outputDir) == 0)
+                File.Move(Path.Combine(outputDir, "OUT.AWB"), Path.ChangeExtension(path, ".awb"), true);
+            Directory.Delete(outputDir, true);
+        }
 
-            //List<string> files = new List<string>(Directory.EnumerateFiles(args));
-            //files.Sort();
-            startInfo.Arguments = $@"{args}\*";
-
-            using (Process process = new Process()) {
-                process.StartInfo = startInfo;
-                process.Start();
-                process.WaitForExit();
-            }
-
-            File.Move(
-                Path.Combine(
-                    Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                    "OUT.AWB"
-                ),
-                Path.ChangeExtension(args, ".awb"),
-                true
-            );
+        private static string FindArchive(string path, string extension) {
+            var archive = Path.ChangeExtension(path, extension);
+            return FileManagement.ResolveCase(Path.GetDirectoryName(archive) ?? "", Path.GetFileName(archive));
         }
 
         public static bool AcbExists(string path) {
-            return File.Exists(Path.ChangeExtension(path, ".acb"));
+            return File.Exists(FindArchive(path, ".acb"));
         }
 
         public static bool AwbExists(string path) {
-            return File.Exists(Path.ChangeExtension(path, ".awb"));
+            return File.Exists(FindArchive(path, ".awb"));
         }
 
         public static bool SoundArchiveExists(string path) {
@@ -155,9 +49,9 @@ namespace AemulusModManager.Utilities.AwbMerging {
         }
 
         private static void CopyAndUnpackArchive(string acbPath, string ogAcbPath, string extension) {
-            ogAcbPath = Path.ChangeExtension(ogAcbPath, ".acb");
+            string ogAwbPath = FindArchive(ogAcbPath, ".awb");
+            ogAcbPath = FindArchive(ogAcbPath, ".acb");
             acbPath = Path.ChangeExtension(acbPath, ".acb");
-            string ogAwbPath = Path.ChangeExtension(ogAcbPath, ".awb");
             string awbPath = Path.ChangeExtension(acbPath, ".awb");
             Directory.CreateDirectory(Path.GetDirectoryName(acbPath));
 
@@ -196,21 +90,13 @@ namespace AemulusModManager.Utilities.AwbMerging {
                 List<string> directories = new List<string>(
                     Directory.EnumerateDirectories(mod, "*", SearchOption.AllDirectories)
                 );
-                string[] AemIgnore = File.Exists(Path.Combine(mod, "Ignore.aem"))
-                    ? File.ReadAllLines(Path.Combine(mod, "Ignore.aem"))
-                    : null;
+                string ignoreFile = FileManagement.ResolveCase(mod, "Ignore.aem");
+                string[] AemIgnore = File.Exists(ignoreFile) ? File.ReadAllLines(ignoreFile) : null;
 
                 foreach (string dir in directories) {
-                    List<string> folders = new List<string>(dir.Split(Path.DirectorySeparatorChar));
-                    int idx = folders.IndexOf(Path.GetFileName(mod));
-                    folders = folders.Skip(idx + 1).ToList();
-                    string acbPath = Path.Combine(modDir, Path.Combine(folders.ToArray()));
-                    string ogAcbPath = Path.Combine(
-                        Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-                        "Original",
-                        game,
-                        Path.Combine(folders.ToArray())
-                    );
+                    string relativePath = Path.GetRelativePath(mod, dir);
+                    string acbPath = FileManagement.ResolveCase(modDir, relativePath);
+                    string ogAcbPath = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), relativePath);
 
                     if (SoundArchiveExists(ogAcbPath)) {
                         List<string> files = new List<string>(Directory.GetFiles(dir));
@@ -226,7 +112,7 @@ namespace AemulusModManager.Utilities.AwbMerging {
                                 Path.GetFileNameWithoutExtension(file).IndexOf('_') == -1
                                     ? $@"{Path.GetFileNameWithoutExtension(file).PadLeft(5, '0')}{Path.GetExtension(file)}"
                                     : $@"{Path.GetFileName(file).Substring(0, Path.GetFileName(file).IndexOf('_')).PadLeft(5, '0')}_streaming{Path.GetExtension(file)}";
-                            File.Copy(file, $@"{acbPath}\{fileName}", true);
+                            File.Copy(file, Path.Combine(acbPath, fileName), true);
                             Utilities.ParallelLogger.Log(
                                 $"[INFO] Copying over {file} to {acbPath}"
                             );

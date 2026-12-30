@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using AemulusModManager.Utilities;
 using CriFsV2Lib;
@@ -28,35 +26,6 @@ public static class PacUnpacker {
     private static string AppDir => AemulusModManager.Avalonia.Utilities.AppPaths.ExeDir;
     private static string DataDir => AemulusModManager.Avalonia.Utilities.AppPaths.DataDir;
 
-    private static string? FindSevenZip() {
-        // Check bundled first
-        var bundled = Path.Combine(AppDir, "Dependencies", "7z", "7z.exe");
-        if (File.Exists(bundled)) return bundled;
-        var bundled2 = Path.Combine(AppDir, "Dependencies", "7z", "7z");
-        if (File.Exists(bundled2)) return bundled2;
-
-        // Check system path (Linux)
-        foreach (var name in new[] { "7z", "7za", "7zz" }) {
-            try {
-                var proc = Process.Start(new ProcessStartInfo {
-                    FileName = "which",
-                    Arguments = name,
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                if (proc != null) {
-                    var path = proc.StandardOutput.ReadToEnd().Trim();
-                    proc.WaitForExit();
-                    if (proc.ExitCode == 0 && !string.IsNullOrEmpty(path))
-                        return path;
-                }
-            }
-            catch { }
-        }
-        return null;
-    }
-
     // P1PSP
     public static async Task UnzipAndUnBin(string iso) {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 1 (PSP)");
@@ -66,11 +35,9 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
+        var sevenZip = ExternalTools.FindSevenZip();
+        if (sevenZip == null)
             return;
-        }
 
         ParallelLogger.Log($"[INFO] Extracting files from {iso}");
         await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\"");
@@ -81,16 +48,12 @@ public static class PacUnpacker {
         if (File.Exists(ebootPath)) {
             File.Move(ebootPath, ebootEncPath, true);
 
-            // DecEboot is Windows-only, check if available
-            var decEboot = Path.Combine(AppDir, "Dependencies", "DecEboot", "deceboot.exe");
-            if (File.Exists(decEboot)) {
-                ParallelLogger.Log("[INFO] Decrypting EBOOT.BIN");
-                await RunProcess(decEboot, $"\"{ebootEncPath}\" \"{ebootPath}\"");
-                if (File.Exists(ebootEncPath))
-                    File.Delete(ebootEncPath);
-            }
+            ParallelLogger.Log("[INFO] Decrypting EBOOT.BIN");
+            await RunProcess(ExternalTools.DecEboot, $"\"{ebootEncPath}\" \"{ebootPath}\"");
+            if (File.Exists(ebootPath))
+                File.Delete(ebootEncPath);
             else {
-                ParallelLogger.Log("[WARNING] DecEboot not found - EBOOT.BIN not decrypted. Copy decrypted EBOOT.BIN manually.");
+                ParallelLogger.Log("[WARNING] EBOOT.BIN could not be decrypted. Copy decrypted EBOOT.BIN manually.");
                 File.Move(ebootEncPath, ebootPath, true);
             }
         }
@@ -105,11 +68,9 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
+        var sevenZip = ExternalTools.FindSevenZip();
+        if (sevenZip == null)
             return;
-        }
 
         var outputDir = Path.Combine(DataDir, "Original", "Persona 3 FES");
         Directory.CreateDirectory(outputDir);
@@ -145,11 +106,9 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
+        var sevenZip = ExternalTools.FindSevenZip();
+        if (sevenZip == null)
             return;
-        }
 
         ParallelLogger.Log($"[INFO] Extracting umd0.cpk from {iso}");
         await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\" PSP_GAME/USRDIR/umd0.cpk");
@@ -207,33 +166,15 @@ public static class PacUnpacker {
                 break;
         }
 
-        var preappfile = OperatingSystem.IsWindows() ? Path.Combine(AppDir, "Dependencies", "Preappfile", "preappfile.exe") : Path.Combine(AppDir, "Dependencies", "Preappfile", "preappfile");
-        if (!File.Exists(preappfile)) {
-            ParallelLogger.Log($"[ERROR] Couldn't find preappfile. This tool is Windows-only.");
-            ParallelLogger.Log("[INFO] For P4G on Linux, consider extracting the CPK manually with a CRI tool.");
+        if (!ExternalTools.IsAvailable(ExternalTools.Preappfile))
             return;
-        }
 
         List<string> globs = new() { "*[!0-9].bin", "*2[0-1][0-9].bin", "*.arc", "*.pac", "*.pack", "*.bf", "*.bmd", "*.pm1" };
         foreach (var pac in pacs) {
             ParallelLogger.Log($"[INFO] Unpacking files for {pac}...");
             foreach (var glob in globs) {
-                var args = $"-i \"{Path.Combine(directory, pac)}\" -o \"{Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac))}\" --unpack-filter {glob}";
-                var proc = Process.Start(new ProcessStartInfo {
-                    FileName = preappfile,
-                    Arguments = args,
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                });
-                if (proc != null) {
-                    while (!proc.HasExited) {
-                        var text = proc.StandardOutput.ReadLine();
-                        if (!string.IsNullOrEmpty(text))
-                            ParallelLogger.Log($"[INFO] {text}");
-                    }
-                    proc.WaitForExit();
-                }
+                var args = new[] { "-i", Path.Combine(directory, pac), "-o", Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac)), "--unpack-filter", glob };
+                ExternalTools.Run(ExternalTools.Preappfile, args, text => ParallelLogger.Log($"[INFO] {text}"));
             }
         }
 
@@ -593,68 +534,11 @@ public static class PacUnpacker {
         ArrayRental.Reset();
     }
 
-    private static string? FindPAKPack() {
-        if (!OperatingSystem.IsWindows()) {
-            var pakPack = Path.Combine(AppDir, "Dependencies", "AtlusFileSystemLibrary", "PAKPack");
-            if (File.Exists(pakPack)) return pakPack;
-        }
-        var pakPackExe = Path.Combine(AppDir, "Dependencies", "AtlusFileSystemLibrary", "PAKPack.exe");
-        if (File.Exists(pakPackExe)) return pakPackExe;
-
-        return null;
-    }
-
-    private static void PAKPackCMD(string args) {
-        var pakPack = FindPAKPack();
-        if (pakPack == null) {
-            ParallelLogger.Log("[ERROR] PAKPack.exe not found in Dependencies/PAKPack/");
-            return;
-        }
-
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo {
-            FileName = pakPack,
-            Arguments = args,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-        process.Start();
-        process.WaitForExit();
-    }
-
-    private static List<string> GetFileContents(string path) {
-        var pakPack = FindPAKPack();
-        if (pakPack == null) return new List<string>();
-
-        string fileName = pakPack;
-        string finalArgs = $"list \"{path}\"";
-
-        var contents = new List<string>();
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo {
-            FileName = fileName,
-            Arguments = finalArgs,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-        process.Start();
-        while (!process.StandardOutput.EndOfStream) {
-            var line = process.StandardOutput.ReadLine();
-            if (line != null && !line.Contains(' '))
-                contents.Add(line);
-        }
-        process.WaitForExit();
-        return contents;
-    }
-
     private static void ExtractWantedFiles(string directory) {
         if (!Directory.Exists(directory))
             return;
 
-        if (FindPAKPack() == null) {
+        if (!PAKPackHelper.IsAvailable()) {
             ParallelLogger.Log("[WARNING] PAKPack not found, skipping archive extraction. Some files may be missing.");
             return;
         }
@@ -664,7 +548,7 @@ public static class PacUnpacker {
             .Where(s => extensions.Any(ext => s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
 
         foreach (string file in files) {
-            List<string> contents = GetFileContents(file).Select(x => x.ToLower()).ToList();
+            List<string> contents = PAKPackHelper.GetFileContents(file).Select(x => x.ToLower()).ToList();
             bool containersFound = contents.Exists(x =>
                 x.EndsWith(".bin") || x.EndsWith(".pac") || x.EndsWith(".pak") ||
                 x.EndsWith(".abin") || x.EndsWith(".arc"));
@@ -674,7 +558,7 @@ public static class PacUnpacker {
                 x.EndsWith(".dat") || x.EndsWith(".ctd") || x.EndsWith(".ftd") ||
                 x.EndsWith(".spd") || x.EndsWith(".acb") || x.EndsWith(".awb") || containersFound)) {
                 ParallelLogger.Log($"[INFO] Unpacking {file}");
-                PAKPackCMD($"unpack \"{file}\"");
+                PAKPackHelper.PAKPackCMD($"unpack \"{file}\"");
 
                 if (containersFound)
                     ExtractWantedFiles(Path.Combine(
@@ -684,18 +568,5 @@ public static class PacUnpacker {
         }
     }
 
-    private static async Task RunProcess(string fileName, string arguments) {
-        var startInfo = new ProcessStartInfo {
-            FileName = fileName,
-            Arguments = arguments,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-        await process.WaitForExitAsync();
-    }
+    private static Task RunProcess(string fileName, string arguments) => Task.Run(() => ExternalTools.Run(fileName, arguments));
 }

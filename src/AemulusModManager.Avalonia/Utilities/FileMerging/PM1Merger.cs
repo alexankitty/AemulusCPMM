@@ -1,9 +1,7 @@
 using System.Collections.Generic;
 using AemulusModManager.Avalonia.Utilities;
 using System.IO;
-using System.Reflection;
 using AemulusModManager.Utilities;
-using System.Runtime.InteropServices;
 
 namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 
@@ -11,10 +9,7 @@ namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 /// Cross-platform port of PM1Merger.
 /// </summary>
 public static class PM1Merger {
-    private static readonly string AppDir = AppPaths.ExeDir;
     private static readonly string DataDir = AppPaths.DataDir;
-    private static string PM1Path => RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? Path.Combine(AppDir, "Dependencies", "PM1MessageScriptEditor", "AtlusPM1MessageScriptEditor.exe") :
-                                     Path.Combine(AppDir, "Dependencies", "PM1MessageScriptEditor", "AtlusPM1MessageScriptEditor") + "\"";
 
     public static void Merge(List<string> ModList, string game, string language) {
 
@@ -56,7 +51,7 @@ public static class PM1Merger {
 
     private static Dictionary<string, string>? GetPm1Messages(string file, string game) {
         // Decompile the pm1 to a msg using PM1MessageScriptEditor
-        ScriptCompiler.RunExe(PM1Path, $"\"{file}\"");
+        ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { file });
         string msgFile = Path.ChangeExtension(file, "msg");
         return ScriptCompiler.GetMessages(msgFile, "pm1");
     }

@@ -1785,33 +1785,16 @@ public partial class MainWindowViewModel : ObservableObject {
         if (string.IsNullOrEmpty(savePath)) return;
 
         await Task.Run(() => {
-            var sevenZip = Find7Zip();
-            if (sevenZip == null) {
-                AppendConsole("[ERROR] 7z not found");
+            var sevenZip = ExternalTools.FindSevenZip();
+            if (sevenZip == null)
                 return;
-            }
 
             if (File.Exists(savePath)) File.Delete(savePath);
 
-            var psi = new ProcessStartInfo {
-                FileName = sevenZip,
-                Arguments = $"a \"{savePath}\" \"{Path.GetFileName(SelectedPackage.path)}/*\"",
-                WorkingDirectory = Path.Combine(_dataDir, "Packages", SelectedGame),
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-
-            // On non-Windows, use mono if it's a .exe
-            if (!OperatingSystem.IsWindows() && sevenZip.EndsWith(".exe")) {
-                psi.Arguments = $"\"{sevenZip}\" {psi.Arguments}";
-                psi.FileName = "mono";
-            }
-
-            AppendConsole($"[INFO] Zipping {SelectedPackage.path}...");
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-            AppendConsole($"[INFO] Created {savePath}");
+            ParallelLogger.Log($"[INFO] Zipping {SelectedPackage.path}...");
+            if (ExternalTools.Run(sevenZip, new[] { "a", savePath, Path.Combine(".", SelectedPackage.path, "*") }, workingDir: Path.Combine(_dataDir, "Packages", SelectedGame)) != 0)
+                return;
+            ParallelLogger.Log($"[INFO] Created {savePath}");
         });
     }
 
@@ -2031,31 +2014,13 @@ public partial class MainWindowViewModel : ObservableObject {
         var tempDir = Path.Combine(_dataDir, "temp");
         Directory.CreateDirectory(tempDir);
 
-        var sevenZip = Find7Zip();
-        if (sevenZip == null) {
-            AppendConsole("[ERROR] 7z not found");
+        var sevenZip = ExternalTools.FindSevenZip();
+        if (sevenZip == null)
             return;
-        }
 
         AppendConsole($"[INFO] Extracting {Path.GetFileName(file)} into Packages/{game}");
 
-        await Task.Run(() => {
-            var psi = new ProcessStartInfo {
-                FileName = sevenZip,
-                Arguments = $"x -y \"{file}\" -o\"{tempDir}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-
-            if (!OperatingSystem.IsWindows() && sevenZip.EndsWith(".exe")) {
-                psi.Arguments = $"\"{sevenZip}\" {psi.Arguments}";
-                psi.FileName = "mono";
-            }
-
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-        });
+        await Task.Run(() => ExternalTools.Run(sevenZip, new[] { "x", "-y", file, $"-o{tempDir}" }));
 
         // Determine destination
         var entries = Directory.GetFileSystemEntries(tempDir);
@@ -2127,29 +2092,6 @@ public partial class MainWindowViewModel : ObservableObject {
         Config.showHiddenPackages = !Config.showHiddenPackages;
         UpdateConfig();
         ShowHiddenPackages = !ShowHiddenPackages;
-    }
-
-    private string? Find7Zip() {
-        // Check for native 7z first
-        var native7z = Path.Combine(_exeDir, "Dependencies", "7z", "7z");
-        if (File.Exists(native7z)) return native7z;
-        var exe7z = Path.Combine(_exeDir, "Dependencies", "7z", "7z.exe");
-        if (File.Exists(exe7z)) return exe7z;
-
-        // Try system PATH
-        try {
-            var psi = new ProcessStartInfo("7z", "--help") {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-            if (proc?.ExitCode == 0) return "7z";
-        }
-        catch { }
-
-        return null;
     }
 
     [RelayCommand]

@@ -2,12 +2,11 @@ using AemulusModManager.Utilities.TblPatching;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Reflection;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities.BinaryPatching;
 using AemulusModManager.Utilities;
 
@@ -19,14 +18,15 @@ namespace AemulusModManager {
             // Load EnabledPatches in order
             foreach (string dir in ModList) {
                 Utilities.ParallelLogger.Log($"[INFO] Searching for/applying binary patches in {dir}...");
-                if (!Directory.Exists($@"{dir}\binarypatches")) {
+                var patchDir = FileManagement.ResolveCase(dir, "binarypatches");
+                if (!Directory.Exists(patchDir)) {
                     Utilities.ParallelLogger.Log($"[INFO] No binarypatches folder found in {dir}");
                     continue;
                 }
 
                 var patchList = new List<BinaryPatches>();
                 // Apply bp json patching
-                foreach (var t in Directory.GetFiles($@"{dir}\binarypatches", "*.bp", SearchOption.AllDirectories)) {
+                foreach (var t in FileManagement.FindFiles(patchDir, "*.bp")) {
                     BinaryPatches patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<BinaryPatches>(File.ReadAllText(t));
@@ -44,32 +44,32 @@ namespace AemulusModManager {
                             var p4gArchive = String.Empty;
                             if (game == "Persona 4 Golden") {
                                 if (useCpk)
-                                    p4gArchive = $@"{Path.GetFileNameWithoutExtension(cpkLang)}\";
+                                    p4gArchive = $"{Path.GetFileNameWithoutExtension(cpkLang)}/";
                                 else {
                                     switch (cpkLang) {
                                         case "data_e.cpk":
-                                            p4gArchive = $@"data00004\";
+                                            p4gArchive = "data00004/";
                                             break;
                                         case "data.cpk":
-                                            p4gArchive = $@"data00001\";
+                                            p4gArchive = "data00001/";
                                             break;
                                         case "data_c.cpk":
-                                            p4gArchive = $@"data00006\";
+                                            p4gArchive = "data00006/";
                                             break;
                                         case "data_k.cpk":
-                                            p4gArchive = $@"data00005\";
+                                            p4gArchive = "data00005/";
                                             break;
                                         default:
-                                            p4gArchive = $@"data00004\";
+                                            p4gArchive = "data00004/";
                                             break;
                                     }
                                 }
                             }
 
-                            var outputFile = $@"{modDir}\{p4gArchive}{patch.file}";
+                            var outputFile = FileManagement.ResolveCase(modDir, $"{p4gArchive}{patch.file}");
                             // Copy over original file
                             if (!File.Exists(outputFile)) {
-                                var originalFile = $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\{game}\{p4gArchive}{patch.file}";
+                                var originalFile = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), $"{p4gArchive}{patch.file}");
                                 if (File.Exists(originalFile)) {
                                     Directory.CreateDirectory(Path.GetDirectoryName(outputFile));
                                     File.Copy(originalFile, outputFile, true);
