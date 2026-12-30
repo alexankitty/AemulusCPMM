@@ -885,11 +885,11 @@ public partial class MainWindowViewModel : ObservableObject {
                 });
                 // P1PSP cheats
                 if (HasFolder(packages, "cheats")) {
-                    if (Config.p1pspConfig?.cheatsPath != null)
+                    if (!string.IsNullOrEmpty(Config.p1pspConfig?.cheatsPath))
                         binMerge.LoadP1PSPCheats(packages, Config.p1pspConfig.cheatsPath);
                     else {
                         // Auto-detect
-                        if (Config.p1pspConfig?.modDir != null) {
+                        if (!string.IsNullOrEmpty(Config.p1pspConfig?.modDir)) {
                             var cheatIni = FindCheatIni(Config.p1pspConfig.modDir, "ULUS10432.ini");
                             if (cheatIni != null)
                                 binMerge.LoadP1PSPCheats(packages, cheatIni);
@@ -968,7 +968,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     }
                     binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
                     if (HasFolder(packages, "cheats")) {
-                        if (Config.p3pConfig?.cheatsPath != null)
+                        if (!string.IsNullOrEmpty(Config.p3pConfig?.cheatsPath))
                             binMerge.LoadP3PCheats(packages, Config.p3pConfig.cheatsPath);
                         else {
                             var cheatIni = FindCheatIni(Config.p3pConfig?.modDir ?? ModPath, "ULUS10512.ini", "ULES01523.ini");
