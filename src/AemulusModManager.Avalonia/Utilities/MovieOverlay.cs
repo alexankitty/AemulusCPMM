@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AemulusModManager.Avalonia.Utilities;
@@ -20,8 +23,14 @@ public class MovieOverlay {
     private static readonly Dictionary<string, string> SystemRenderers = new() { [AutomaticRenderer] = "Automatic", ["11"] = "Null", ["13"] = "Software" };
 
     private static string ManifestPath => OperatingSystem.IsWindows()
-        ? Path.Combine(AppPaths.DataDir, "MovieOverlay.json")
+        ? Path.Combine(AppPaths.DataDir, WindowsManifestName)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "vulkan", "implicit_layer.d", "aemulus_pcsx2_movies.json");
+
+    [SupportedOSPlatform("windows")]
+    private static SecurityIdentifier CurrentUser => WindowsIdentity.GetCurrent().User!;
+
+    [SupportedOSPlatform("windows")]
+    private static string PlainFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), $"AemulusPackageManager-{CurrentUser.Value}");
 
     private readonly string _folder;
     private readonly JsonNode _manifest;
@@ -33,6 +42,7 @@ public class MovieOverlay {
 
     public const string LayerName = "movie_layer.json";
     private const string WindowsFolder = "windows";
+    private const string WindowsManifestName = "MovieOverlay.json";
 
     public static void Update(string? hostDir, string gameId, string? launcherPath, Pcsx2Folder? pcsx2, Pcsx2Game game) {
         try {
@@ -90,30 +100,66 @@ public class MovieOverlay {
         }
         layer["library_path"] = Path.GetFullPath(Path.Combine(_folder, (string)layer["library_path"]!));
         MakePlayerExecutable();
-        Directory.CreateDirectory(Path.GetDirectoryName(ManifestPath)!);
-        File.WriteAllText(ManifestPath, _manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        if (OperatingSystem.IsWindows()) Register();
+        var path = ManifestPath;
+        if (OperatingSystem.IsWindows() && !Ascii.IsValid(path)) path = Path.Combine(PreparePlainFolder(), WindowsManifestName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, _manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        if (OperatingSystem.IsWindows()) {
+            Register(path);
+            RemoveManifests(path);
+        }
         ParallelLogger.Log($"[INFO] {(isSafe ? "PCSX2" : Path.GetFileName(launcher))} shows the movie overlay now, however you start it");
         return true;
     }
 
     private static void Uninstall() {
-        if (!File.Exists(ManifestPath)) return;
-        if (OperatingSystem.IsWindows()) Unregister();
-        File.Delete(ManifestPath);
+        if (OperatingSystem.IsWindows()) {
+            if (!RemoveManifests()) return;
+        }
+        else {
+            if (!File.Exists(ManifestPath)) return;
+            File.Delete(ManifestPath);
+        }
         ParallelLogger.Log("[INFO] Removed the movie overlay from PCSX2");
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Register() {
-        using var key = Registry.CurrentUser.CreateSubKey(RegistryPath);
-        key.SetValue(ManifestPath, 0, RegistryValueKind.DWord);
+    private static bool RemoveManifests(string? keptPath = null) {
+        var paths = new[] { ManifestPath, Path.Combine(PlainFolder, WindowsManifestName) }.Where(path => path != keptPath && File.Exists(path)).ToList();
+        foreach (var path in paths) {
+            Unregister(path);
+            File.Delete(path);
+        }
+        if (Directory.Exists(PlainFolder) && !Directory.EnumerateFileSystemEntries(PlainFolder).Any()) Directory.Delete(PlainFolder);
+        return paths.Count > 0;
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Unregister() {
+    private static string PreparePlainFolder() {
+        var folder = new DirectoryInfo(PlainFolder);
+        if (!Ascii.IsValid(folder.FullName)) throw new IOException($"Vulkan can't read it from {AppPaths.DataDir}, because of the special letters in that path");
+        var security = new DirectorySecurity();
+        security.SetOwner(CurrentUser);
+        security.SetAccessRuleProtection(true, false);
+        foreach (var identity in new[] { CurrentUser, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        if (!folder.Exists) folder.Create(security);
+        folder.Refresh();
+        if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint) || !CurrentUser.Equals(folder.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)))) throw new IOException($"{folder.FullName} belongs to someone else. Delete it and build again");
+        folder.SetAccessControl(security);
+        return folder.FullName;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Register(string path) {
+        using var key = Registry.CurrentUser.CreateSubKey(RegistryPath);
+        key.SetValue(path, 0, RegistryValueKind.DWord);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Unregister(string path) {
         using var key = Registry.CurrentUser.OpenSubKey(RegistryPath, true);
-        key?.DeleteValue(ManifestPath, false);
+        key?.DeleteValue(path, false);
     }
 
     private static bool IsAppImage(string path) {

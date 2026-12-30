@@ -187,6 +187,7 @@ Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak
 
 * File names have to start with the game's CRC, such as `94A82AAA.MyPatch.pnach`.
 * Everything is set for this game only. A build without the package puts it back, except for what you changed in PCSX2 yourself.
+* On Windows, don't run PCSX2 as administrator if you use the movie overlay, because Windows then ignores it.
 
 # Installation
 I don't want to deal with packaging, so if you want to run an AUR package or something let me know.
