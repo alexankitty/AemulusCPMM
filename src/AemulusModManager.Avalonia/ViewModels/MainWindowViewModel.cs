@@ -764,6 +764,7 @@ public partial class MainWindowViewModel : ObservableObject {
             }
 
             ModPath ??= "";
+            if (!await CheckStrikersFolder()) return;
 
             // Check for base files and unpack if needed
             if (!await EnsureBaseFilesExist())
@@ -1340,6 +1341,15 @@ public partial class MainWindowViewModel : ObservableObject {
         };
     }
 
+    private async Task<bool> CheckStrikersFolder() {
+        if (SelectedGame != "Persona 5 Strikers" || global::AemulusModManager.Utilities.KT.Merger.IsGameFolder(ModPath)) return true;
+        var folder = FileManagement.ResolveCase(ModPath!, "data", "motor_rsc");
+        var message = $"{ModPath} isn't the folder that holds Persona 5 Strikers' files. Set Output Folder in config to {(global::AemulusModManager.Utilities.KT.Merger.IsGameFolder(folder) ? folder : "data/motor_rsc in the game's folder")}.";
+        AppendConsole($"[ERROR] {message}");
+        if (_dialogService != null) await _dialogService.ShowNotification(message);
+        return false;
+    }
+
     private bool BaseFilesExist(string game) {
         if (game == "Persona 5 Strikers")
             return global::AemulusModManager.Utilities.KT.Merger.IsBackedUp();
@@ -1884,6 +1894,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 AppendConsole("[ERROR] There is nothing to unpack from. Please set the game path in config.");
                 return;
             }
+
+            if (!await CheckStrikersFolder()) return;
 
             await Task.Run(async () => {
                 switch (game) {

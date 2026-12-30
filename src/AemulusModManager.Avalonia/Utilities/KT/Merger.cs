@@ -35,6 +35,8 @@ namespace AemulusModManager.Utilities.KT {
 
         private static string BackupDir => Path.Combine(AppPaths.OriginalDir, "Persona 5 Strikers", "motor_rsc");
 
+        public static bool IsGameFolder(string? path) => Directory.Exists(path) && original_data.Any(file => File.Exists(FileManagement.ResolveCase(path, "data", file))) && FileManagement.FindFiles(path, "*.rdb", false).Any();
+
         public static bool IsBackedUp() {
             return Directory.Exists(BackupDir)
                 && original_data.All(file => File.Exists(Path.Combine(BackupDir, "data", file)))
