@@ -62,7 +62,7 @@ public class PackageDownloader {
                 await DownloadFile(downloadUrl, downloadFileName, new Progress<DownloadProgress>(ReportUpdateProgress),
                     CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
                 if (!cancelled) {
-                    await ExtractFile(Path.Combine(dataLocation, "Downloads", downloadFileName), gameName);
+                    await Task.Run(() => PackageInstaller.Install(Path.Combine(dataLocation, "Downloads", downloadFileName), gameName));
                     var refreshPath = Path.Combine(dataLocation, "refresh.aem");
                     if (File.Exists(refreshPath)) File.Delete(refreshPath);
                     File.WriteAllText(refreshPath, gameName);
@@ -89,7 +89,7 @@ public class PackageDownloader {
                         "Persona Q: Shadow of the Labryinth" => "Persona Q",
                         _ => gameName
                     };
-                    await ExtractFile(Path.Combine(dataLocation, "Downloads", fileName!), gameName);
+                    await Task.Run(() => PackageInstaller.Install(Path.Combine(dataLocation, "Downloads", fileName!), gameName));
                     var refreshPath = Path.Combine(dataLocation, "refresh.aem");
                     if (File.Exists(refreshPath)) File.Delete(refreshPath);
                     File.WriteAllText(refreshPath, gameName);
@@ -174,61 +174,5 @@ public class PackageDownloader {
             }
             await _dialogService.ShowNotification($"Error whilst downloading {downloadFileName}: {e.Message}", true);
         }
-    }
-
-    private async Task ExtractFile(string file, string game) {
-        await Task.Run(() => {
-            if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
-                var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-                if (!AemulusModManager.Utilities.Archives.Extract(file, tempDir))
-                    return;
-
-                var tempBase = Path.Combine(dataLocation, "temp");
-                foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                    .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
-                    string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
-                    int index = 2;
-                    while (Directory.Exists(path)) {
-                        path = Path.Combine(dataLocation, "Packages", game, $"{Path.GetFileName(folder)} ({index})");
-                        index++;
-                    }
-                    MoveDirectory(folder, path);
-                }
-                var packageSetup = Directory.GetFiles(tempBase, "*.xml", SearchOption.AllDirectories)
-                    .Where(xml => !Path.GetFileName(xml).Equals("Package.xml", StringComparison.InvariantCultureIgnoreCase) &&
-                                  !Path.GetFileName(xml).Equals("Mod.xml", StringComparison.InvariantCultureIgnoreCase)).ToList();
-                if (packageSetup.Count > 0) {
-                    var configTemp = Path.Combine(dataLocation, "Config", "temp");
-                    Directory.CreateDirectory(configTemp);
-                    foreach (var xml in packageSetup) {
-                        File.Copy(xml, Path.Combine(configTemp, Path.GetFileName(xml)), true);
-                    }
-                }
-                File.Delete(file);
-            }
-            else {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] {file} isn't a .zip, .7z, or .rar, couldn't extract...");
-            }
-            var tempPath = Path.Combine(dataLocation, "temp");
-            if (Directory.Exists(tempPath))
-                Directory.Delete(tempPath, true);
-        });
-    }
-
-    private void MoveDirectory(string source, string target) {
-        var sourcePath = source.TrimEnd(Path.DirectorySeparatorChar, ' ');
-        var targetPath = target.TrimEnd(Path.DirectorySeparatorChar, ' ');
-        var files = Directory.GetFiles(sourcePath, "*", SearchOption.AllDirectories)
-                             .GroupBy(s => Path.GetDirectoryName(s));
-        foreach (var folder in files) {
-            var targetFolder = folder.Key!.Replace(sourcePath, targetPath);
-            Directory.CreateDirectory(targetFolder);
-            foreach (var file in folder) {
-                var targetFile = Path.Combine(targetFolder, Path.GetFileName(file));
-                if (File.Exists(targetFile)) File.Delete(targetFile);
-                File.Move(file, targetFile);
-            }
-        }
-        Directory.Delete(source, true);
     }
 }

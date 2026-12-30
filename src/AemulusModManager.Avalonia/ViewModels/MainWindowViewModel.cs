@@ -2176,7 +2176,7 @@ public partial class MainWindowViewModel : ObservableObject {
             _cancellationToken = new CancellationTokenSource();
             _updating = true;
             AppendConsole($"[INFO] Checking for updates for {SelectedPackage.name}...");
-            var updater = new PackageUpdater(_dialogService);
+            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions };
             await updater.CheckForUpdate(new[] { SelectedPackage }, SelectedGame, _cancellationToken);
             _updating = false;
 
@@ -2204,10 +2204,10 @@ public partial class MainWindowViewModel : ObservableObject {
             AppendConsole("[INFO] Checking for updates for all applicable packages...");
 
             var updatableRows = _allPackages
-                .Where(p => !string.IsNullOrEmpty(p.link))
+                .Where(p => !string.IsNullOrEmpty(p.link) && !HasNewerCopy(p))
                 .ToArray();
 
-            var updater = new PackageUpdater(_dialogService);
+            var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions };
             if (await updater.CheckForUpdate(updatableRows, SelectedGame, _cancellationToken)) {
                 var configTemp = Path.Combine(_configPath, "temp");
                 if (Directory.Exists(configTemp))
@@ -2223,47 +2223,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    public void CheckVersioning() {
-        var game = SelectedGame;
-        var packagesDir = Path.Combine(_dataDir, "Packages", game);
-
-        var latestVersions = DisplayedPackages
-            .GroupBy(t => t.id)
-            .Select(g => g.OrderByDescending(t => Version.TryParse(t.version, out var v) ? v : null)
-                          .ThenByDescending(t => {
-                              var dir = Path.Combine(packagesDir, t.path ?? "");
-                              return Directory.Exists(dir) ? new DirectoryInfo(dir).LastWriteTime : DateTime.MinValue;
-                          }).First())
-            .ToList();
-
-        // Preserve enabled state
-        foreach (var package in latestVersions) {
-            if (DisplayedPackages.Where(x => x.id == package.id).Any(y => y.enabled))
-                package.enabled = true;
-        }
-
-        DisplayedPackages = new ObservableCollection<DisplayedMetadata>(latestVersions);
-
-        // Sync _packageList
-        var temp = _packageList.ToList();
-        temp.RemoveAll(x => !DisplayedPackages.Select(y => y.path).Contains(x.path));
-        _packageList = new ObservableCollection<Package>(temp);
-
-        // Delete old versions if configured
-        if (DeleteOldVersions && Directory.Exists(packagesDir)) {
-            foreach (var package in Directory.GetDirectories(packagesDir)) {
-                if (!_packageList.Select(t => t.path).Contains(Path.GetFileName(package))) {
-                    try {
-                        AppendConsole($"[INFO] Deleting old version: {Path.GetFileName(package)}...");
-                        Directory.Delete(package, true);
-                    }
-                    catch (Exception ex) {
-                        AppendConsole($"[ERROR] Couldn't delete {package}: {ex.Message}");
-                    }
-                }
-            }
-        }
-    }
+    private bool HasNewerCopy(DisplayedMetadata package) => PackageInstaller.IsOldCopy(package.path ?? "") || !string.IsNullOrEmpty(package.id) && _allPackages.Any(other => other.id == package.id && PackageVersion.IsNewer(other.version, package.version));
 
     public async Task ExtractPackages(string[] fileList) {
         string? loadout = null;

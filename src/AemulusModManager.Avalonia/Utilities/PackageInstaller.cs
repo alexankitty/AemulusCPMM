@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Xml.Serialization;
+using AemulusModManager.Utilities;
+
+namespace AemulusModManager.Avalonia.Utilities;
+
+public record InstalledPackage(string Path, string ArchiveName, string Id);
+
+public static class PackageInstaller {
+    private static readonly XmlSerializer MetadataSerializer = new(typeof(Metadata));
+
+    private static string TempDir => Path.Combine(AppPaths.DataDir, "temp");
+
+    public static bool IsOldCopy(string path) => Regex.IsMatch(path, @" \(old\)( \d+)?$");
+
+    private static string FolderOf(string game, string path) => Path.Combine(AppPaths.PackagesDir, game, path);
+
+    public static List<InstalledPackage> Install(string archive, string game) {
+        var installed = new List<InstalledPackage>();
+        DeleteTemp();
+        try {
+            if (!Archives.IsArchive(archive)) {
+                ParallelLogger.Log($"[ERROR] {archive} isn't a .zip, .7z, or .rar, couldn't extract...");
+                return installed;
+            }
+            if (!Archives.Extract(archive, Path.Combine(TempDir, Path.GetFileNameWithoutExtension(archive)))) return installed;
+
+            foreach (var folder in Directory.GetDirectories(TempDir, "*", SearchOption.AllDirectories).Where(IsPackage)) {
+                var path = FindFreePath(game, Path.GetFileName(folder), index => $" ({index})");
+                MoveDirectory(folder, FolderOf(game, path));
+                installed.Add(new InstalledPackage(path, Path.GetFileName(folder), IdOf(FolderOf(game, path))));
+            }
+
+            var loadouts = Directory.GetFiles(TempDir, "*.xml", SearchOption.AllDirectories);
+            if (loadouts.Length > 0) {
+                var configTemp = Path.Combine(AppPaths.ConfigDir, "temp");
+                Directory.CreateDirectory(configTemp);
+                foreach (var loadout in loadouts)
+                    File.Copy(loadout, Path.Combine(configTemp, Path.GetFileName(loadout)), true);
+            }
+            if (installed.Count == 0 && loadouts.Length == 0)
+                ParallelLogger.Log($"[WARNING] There is no package in {Path.GetFileName(archive)}");
+            return installed;
+        }
+        finally {
+            DeleteTemp();
+            File.Delete(archive);
+        }
+    }
+
+    public static void ReplaceOld(string game, string oldPath, string oldId, List<InstalledPackage> installed, bool deleteOld) {
+        if (installed.Count == 0) return;
+        bool HasOldId(InstalledPackage package) => package.Id != "" && package.Id == oldId;
+        var update = installed.OrderByDescending(package => HasOldId(package)).ThenByDescending(package => package.ArchiveName == oldPath).First();
+        if (!HasOldId(update) && update.ArchiveName != oldPath && installed.Count > 1) {
+            ParallelLogger.Log($"[WARNING] Couldn't tell which of {string.Join(", ", installed.Select(package => package.Path))} replaces {oldPath}. Please turn on the one you want.");
+            return;
+        }
+        Replace(game, oldPath, update, deleteOld);
+
+        var others = Directory.GetDirectories(FolderOf(game, "")).Where(folder => Path.GetFileName(folder) != oldPath && installed.All(package => package.Path != Path.GetFileName(folder))).ToLookup(IdOf);
+        foreach (var package in installed.Where(package => package != update && package.Id != "" && package.Id != oldId && installed.Count(other => other.Id == package.Id) == 1 && others[package.Id].Count() == 1))
+            Replace(game, Path.GetFileName(others[package.Id].Single()), package, deleteOld);
+    }
+
+    private static void Replace(string game, string oldPath, InstalledPackage update, bool deleteOld) {
+        var folder = FolderOf(game, oldPath);
+        var keptPath = FindFreePath(game, $"{oldPath} (old)", index => $" {index}");
+        try {
+            Directory.Move(folder, FolderOf(game, keptPath));
+            try {
+                Directory.Move(FolderOf(game, update.Path), folder);
+            }
+            catch {
+                Directory.Move(FolderOf(game, keptPath), folder);
+                throw;
+            }
+            if (deleteOld) Directory.Delete(FolderOf(game, keptPath), true);
+            ParallelLogger.Log($"[INFO] Updated {oldPath}. {(deleteOld ? "The old version was deleted" : $"The old version is kept as {keptPath}, turned off")}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't replace {oldPath} with its new version ({ex.Message})");
+        }
+    }
+
+    private static bool IsPackage(string folder) => File.Exists(FileManagement.ResolveCase(folder, "Package.xml")) || File.Exists(FileManagement.ResolveCase(folder, "Mod.xml"));
+
+    private static string IdOf(string folder) {
+        var file = FileManagement.ResolveCase(folder, "Package.xml");
+        if (!File.Exists(file)) return "";
+        try {
+            using var stream = File.OpenRead(file);
+            return ((Metadata?)MetadataSerializer.Deserialize(stream))?.id.Trim() ?? "";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) {
+            return "";
+        }
+    }
+
+    private static string FindFreePath(string game, string path, Func<int, string> suffix) {
+        var free = path;
+        for (var index = 2; Directory.Exists(FolderOf(game, free)); index++)
+            free = path + suffix(index);
+        return free;
+    }
+
+    private static void MoveDirectory(string source, string target) {
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) {
+            var moved = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
+            File.Move(file, moved, true);
+        }
+        Directory.Delete(source, true);
+    }
+
+    private static void DeleteTemp() {
+        if (Directory.Exists(TempDir)) Directory.Delete(TempDir, true);
+    }
+}

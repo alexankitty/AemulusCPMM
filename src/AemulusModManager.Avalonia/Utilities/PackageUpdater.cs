@@ -1,5 +1,6 @@
 using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Avalonia.Views;
+using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.PackageUpdating;
 using AemulusModManager.Utilities.PackageUpdating.DownloadUtils;
 using Newtonsoft.Json;
@@ -26,6 +27,8 @@ public class PackageUpdater {
     private readonly DialogService _dialogService;
     private UpdateProgressBox? _progressBox;
     private string dataLocation;
+
+    public bool DeleteOldVersions { get; init; }
 
     public PackageUpdater(DialogService dialogService) {
         client = new HttpClient();
@@ -174,7 +177,7 @@ public class PackageUpdater {
             if (onlineVersionMatch.Success) {
                 onlineVersion = onlineVersionMatch.Groups["version"].Value;
             }
-            if (UpdateAvailable(onlineVersion, aemulusVersion)) {
+            if (PackageVersion.IsNewer(onlineVersion, aemulusVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for Aemulus ({onlineVersion})");
                 var yes = await _dialogService.ShowNotification(
                     $"Aemulus has a new update ({release.TagName}):\n{release.Body}\n\nPlease download the latest version from GitHub.", true);
@@ -209,12 +212,12 @@ public class PackageUpdater {
             string? localVersion = localVersionMatch.Success ? localVersionMatch.Groups["version"].Value : null;
 
             if (row.skippedVersion != null) {
-                if (row.skippedVersion == "all" || !UpdateAvailable(onlineVersion, row.skippedVersion)) {
+                if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
                     AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
                     return false;
                 }
             }
-            if (UpdateAvailable(onlineVersion, localVersion)) {
+            if (PackageVersion.IsNewer(onlineVersion, localVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion})");
                 var packageXmlPath = Utilities.FileManagement.ResolveCase(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
                 var (yesNo, _) = await _dialogService.ShowChangelog(updates[updateIndex], row.name,
@@ -299,12 +302,12 @@ public class PackageUpdater {
             string? localVersion = localVersionMatch.Success ? localVersionMatch.Groups["version"].Value : null;
 
             if (row.skippedVersion != null) {
-                if (row.skippedVersion == "all" || !UpdateAvailable(onlineVersion, row.skippedVersion)) {
+                if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
                     AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
                     return false;
                 }
             }
-            if (UpdateAvailable(onlineVersion, localVersion)) {
+            if (PackageVersion.IsNewer(onlineVersion, localVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({release.TagName})");
                 var yes = await _dialogService.ShowNotification(
                     $"{row.name} has an update ({release.TagName}):\n{release.Body}\n\nWould you like to update?", false);
@@ -348,109 +351,40 @@ public class PackageUpdater {
     }
 
     private async Task DownloadFile(string uri, string fileName, string game, DisplayedMetadata row, string? version, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
+        var filePath = Path.Combine(dataLocation, "Downloads", fileName);
         try {
-            var downloadsDir = Path.Combine(dataLocation, "Downloads");
-            Directory.CreateDirectory(downloadsDir);
-            var filePath = Path.Combine(downloadsDir, fileName);
-            if (!File.Exists(filePath)) {
-                _progressBox = _dialogService.CreateProgressBox(cancellationToken);
-                await _dialogService.UpdateProgress(_progressBox, 0, $"Downloading {fileName}", "");
-                _progressBox.Title = $"{row.name} {(downloadingMissing ? "Download" : "Update")} Progress";
-                await _dialogService.ShowProgressBox(_progressBox);
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Downloading {fileName}");
-                using (var fs = new FileStream(filePath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None)) {
-                    await client.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
-                }
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
-                await _dialogService.CloseProgressBox(_progressBox);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            _progressBox = _dialogService.CreateProgressBox(cancellationToken);
+            await _dialogService.UpdateProgress(_progressBox, 0, $"Downloading {fileName}", "");
+            _progressBox.Title = $"{row.name} {(downloadingMissing ? "Download" : "Update")} Progress";
+            await _dialogService.ShowProgressBox(_progressBox);
+            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Downloading {fileName}");
+            using (var fs = new FileStream(filePath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None)) {
+                await client.DownloadAsync(uri, fs, fileName, progress, cancellationToken.Token);
             }
-            else {
-                AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] {fileName} already exists in downloads, using this instead");
-            }
-            ExtractFile(fileName, game);
+            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
+            await CloseProgress();
+            await Task.Run(() => {
+                var installed = PackageInstaller.Install(filePath, game);
+                if (!downloadingMissing) PackageInstaller.ReplaceOld(game, row.path, row.id, installed, DeleteOldVersions);
+            });
         }
         catch (OperationCanceledException) {
-            var filePath = Path.Combine(dataLocation, "Downloads", fileName);
-            if (File.Exists(filePath)) File.Delete(filePath);
-            if (_progressBox != null)
-                await _dialogService.CloseProgressBox(_progressBox);
+            AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] Cancelled downloading {fileName}");
         }
         catch (Exception e) {
             AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst downloading {fileName}: {e.Message}");
-            if (_progressBox != null)
-                await _dialogService.CloseProgressBox(_progressBox);
+        }
+        finally {
+            await CloseProgress();
+            if (File.Exists(filePath)) File.Delete(filePath);
         }
     }
 
-    private void ExtractFile(string file, string game) {
-        if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
-            var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-            var filePath = Path.Combine(dataLocation, "Downloads", file);
-            if (!AemulusModManager.Utilities.Archives.Extract(filePath, tempDir))
-                return;
-
-            var tempBase = Path.Combine(dataLocation, "temp");
-            foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
-                string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
-                int index = 2;
-                while (Directory.Exists(path)) {
-                    path = Path.Combine(dataLocation, "Packages", game, $"{Path.GetFileName(folder)} ({index})");
-                    index++;
-                }
-                MoveDirectory(folder, path);
-            }
-            var packageSetup = Directory.GetFiles(tempBase, "*.xml", SearchOption.AllDirectories)
-                .Where(xml => !Path.GetFileName(xml).Equals("Package.xml", StringComparison.InvariantCultureIgnoreCase) &&
-                              !Path.GetFileName(xml).Equals("Mod.xml", StringComparison.InvariantCultureIgnoreCase)).ToList();
-            if (packageSetup.Count > 0) {
-                var configTemp = Path.Combine(dataLocation, "Config", "temp");
-                Directory.CreateDirectory(configTemp);
-                foreach (var xml in packageSetup) {
-                    File.Copy(xml, Path.Combine(configTemp, Path.GetFileName(xml)), true);
-                }
-            }
-            File.Delete(filePath);
-        }
-        else {
-            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] {file} isn't a .zip, .7z, or .rar, couldn't extract...");
-        }
-        var tempPath = Path.Combine(dataLocation, "temp");
-        if (Directory.Exists(tempPath))
-            Directory.Delete(tempPath, true);
-    }
-
-    private void MoveDirectory(string source, string target) {
-        var sourcePath = source.TrimEnd(Path.DirectorySeparatorChar, ' ');
-        var targetPath = target.TrimEnd(Path.DirectorySeparatorChar, ' ');
-        var files = Directory.GetFiles(sourcePath, "*", SearchOption.AllDirectories)
-                             .GroupBy(s => Path.GetDirectoryName(s));
-        foreach (var folder in files) {
-            var targetFolder = folder.Key!.Replace(sourcePath, targetPath);
-            Directory.CreateDirectory(targetFolder);
-            foreach (var file in folder) {
-                var targetFile = Path.Combine(targetFolder, Path.GetFileName(file));
-                if (File.Exists(targetFile)) File.Delete(targetFile);
-                File.Move(file, targetFile);
-            }
-        }
-        Directory.Delete(source, true);
-    }
-
-    public bool UpdateAvailable(string? onlineVersion, string? localVersion) {
-        if (onlineVersion is null || localVersion is null) return false;
-        string[] onlineParts = onlineVersion.Split('.');
-        string[] localParts = localVersion.Split('.');
-        int maxLen = Math.Max(onlineParts.Length, localParts.Length);
-        while (onlineParts.Length < maxLen) onlineParts = onlineParts.Append("0").ToArray();
-        while (localParts.Length < maxLen) localParts = localParts.Append("0").ToArray();
-        for (int i = 0; i < onlineParts.Length; i++) {
-            if (!int.TryParse(onlineParts[i], out int online) || !int.TryParse(localParts[i], out int local))
-                return false;
-            if (online > local) return true;
-            if (online != local) return false;
-        }
-        return false;
+    private async Task CloseProgress() {
+        if (_progressBox == null) return;
+        await _dialogService.CloseProgressBox(_progressBox);
+        _progressBox = null;
     }
 
     private Uri? CreateUri(string url) {
