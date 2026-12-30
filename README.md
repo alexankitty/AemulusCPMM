@@ -10,22 +10,26 @@ Tekka's [Aemulus Mod Manager](https://github.com/TekkaGB/AemulusModManager) port
 
 # Dependencies
 ## Build
-### AemulusCPMM
-All build dependencies in ThirdParty.
-`dotnet-sdk-8.0`
+Clone with the submodules, because the bundled tools are built from them:
 
-### ThirdParty
-deceboot: `gcc g++`
+`git clone --recursive https://github.com/alexankitty/AemulusCPMM`
 
-awbtools: `gcc`
+| Needed for | Packages |
+|---|---|
+| Aemulus, AtlusScriptCompiler, PAKPack, PM1MessageScriptEditor, preappfile, AcbEditor, SPDPatcher | .NET SDK 9.0.300 or newer to build, .NET 8 runtime to run |
+| rdb_tool (Persona 5 Strikers) | `rust` |
+| AWB tools (sound mods), deceboot (Persona 1) | `gcc g++ make` |
+| Windows release from Linux | `mingw-w64-gcc zip` and the Rust target `x86_64-pc-windows-gnu` |
+| AppImage | `imagemagick wget` |
 
-Atlus-Script-Tools: `dotnet-sdk-8.0`
+On Arch, install `dotnet-sdk dotnet-runtime dotnet-targeting-pack dotnet-runtime-8.0` and name all four. An installed `dotnet-runtime-8.0` already satisfies the SDK's dependency on `dotnet-runtime`, so pacman leaves the newer runtime out, and the SDK can't start without it. The .NET 8 SDK can't build Avalonia 12.
 
-AtlusFileSystemLibrary: `dotnet-sdk-8.0`
+`dotnet build src/AemulusModManager.Avalonia` builds everything. Add `-p:SkipDependencies=true` to skip the bundled tools when they are already built.
 
+`src/AemulusModManager.Avalonia/publish.sh` makes the release files.
 
 ## Runtime
-Linux: `7z mono` (Both of these will be phased out eventually)
+Linux: `7z` (from `7zip` or `p7zip`), and `xdg-utils` for 1-Click Install links. `mono` is no longer needed.
 
 Windows: A not broken OS, idk.
 
@@ -34,9 +38,28 @@ Windows: A not broken OS, idk.
 Welcome partner, you're in for a wild ride of testing this software. I don't have the time and energy to test every single use-case so I am counting on you to report issues to me along with the steps to reproduce them so I can take a look and get it fixed. 
 
 # Known Issues
-* Drag and drop doesn't function due to limitations of Avalonia under Wayland. Either run the application under xorg, or use the add package button.
-* No CPK support under Linux (currently)
-* There may be a few other build time dependencies missing for other games. They will be addressed in time.
+* Creating an ISO for Persona 1 (PSP) isn't supported yet.
+* A `prebuild.bat` in a package only runs on Windows. Add a `prebuild.sh` for Linux.
+
+# IRX Plugins
+Persona 3 FES can load plugins made for PS2-IRX-ME. In a package, put them where they go beside the game:
+
+```
+MyPackage/
+    irxme/
+        p3fes/
+            myplugin.irx
+            myplugin.toml
+            plugins.txt
+```
+
+* `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` is loaded.
+* Libraries another plugin needs are loaded first. When two packages bring the same library, the newer one is used.
+* Changes you make to settings files and to `plugins.txt` beside the game are kept.
+
+The first build with a plugin asks for the loader. Pick the PS2-IRX-ME release archive for the game, and Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+
+PCSX2 has to be started once before, so its settings exist. The loader also replaces files from `DATA`, `BTL` and `BGM`, like the HostFS patch did.
 
 # Installation
 I don't want to deal with packaging, so if you want to run an AUR package or something let me know.
