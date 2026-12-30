@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace AemulusModManager.Utilities;
 
-public enum IrxProblem { None, NeedsNewerLoader, NeedsRebuild, OtherGame }
+public enum IrxProblem { None, NeedsNewerLoader, NeedsRebuild, OtherGame, NotBuilt }
 
 public static class IrxCompatibility {
     private const string CoreLibrary = "irxme";

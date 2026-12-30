@@ -29,9 +29,12 @@ public class IrxModule {
     public List<string> Imports { get; } = new();
     public List<IrxLibrary> ImportTables { get; } = new();
 
+    private readonly string _text;
+
     public IrxModule(string path) {
         FileName = Path.GetFileName(path);
         var data = File.ReadAllBytes(path);
+        _text = Encoding.Latin1.GetString(data);
         for (var offset = 0; offset + TableHeaderSize <= data.Length; offset += 4) {
             var magic = ReadWord(data, offset);
             if ((magic != ImportMagic && magic != ExportMagic) || ReadWord(data, offset + 4) != 0) continue;
@@ -51,6 +54,8 @@ public class IrxModule {
     }
 
     public bool SharesLibraryWith(IrxModule other) => Exports.Any(library => other.Exports.Any(old => old.Name == library.Name));
+
+    public bool Mentions(IrxModule other) => other != this && other.Exports.Any(library => !SystemLibraries.Contains(library.Name) && Exports.All(own => own.Name != library.Name) && _text.Contains($"\0{library.Name}\0", StringComparison.Ordinal));
 
     private static uint ReadWord(byte[] data, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset));
 

@@ -18,6 +18,7 @@ public static class IrxPlugins {
     private const int CopySteps = 3;
     private const string UnfinishedExtension = ".aemulus";
     private const int MaxListSize = 2047;
+    public static readonly string[] Extensions = { ".irx", ".ram" };
 
     private class Manifest {
         public Dictionary<string, string> Files { get; set; } = new();
@@ -138,7 +139,9 @@ public static class IrxPlugins {
 
     public static IEnumerable<string> FindIn(string folder, bool recursive = true) => Directory.Exists(folder) ? FileManagement.FindFiles(folder, "*", recursive).Where(IsPlugin) : [];
 
-    private static bool IsPlugin(string name) => Path.GetExtension(name).ToLowerInvariant() is ".irx" or ".ram";
+    private static bool IsPlugin(string name) => Extensions.Contains(Path.GetExtension(name).ToLowerInvariant());
+
+    public static List<string> FindUnbuilt(string pluginDir) => FileManagement.ResolveCase(pluginDir, ListName) is var listPath && File.Exists(listPath) ? File.ReadAllLines(listPath).Where(line => !line.TrimStart().StartsWith('#')).Select(PluginOf).OfType<string>().Where(plugin => !File.Exists(FileManagement.ResolveCase(pluginDir, plugin))).ToList() : new();
 
     private static string? PluginOf(string line) {
         var match = Regex.Match(line, @"^[\s#]*(\S+\.(?:irx|ram))(\s|$)", RegexOptions.IgnoreCase);
@@ -157,6 +160,8 @@ public static class IrxPlugins {
                 ParallelLogger.Log($"[WARNING] Skipped {plugin} from {ListName} (missing)");
                 return;
             }
+            foreach (var used in modules.Values.Where(other => !other.FileName.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase) && module.Mentions(other)))
+                Visit(used.FileName);
             foreach (var library in module.Imports) {
                 var provider = modules.Values.FirstOrDefault(other => other.Exports.Any(export => export.Name == library))?.FileName;
                 if (provider == null) {

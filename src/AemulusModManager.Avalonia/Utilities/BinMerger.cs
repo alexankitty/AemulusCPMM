@@ -129,12 +129,13 @@ public static class binMerge {
         }
     }
 
-    private static bool IsSkipped(string relFromMod, string game, bool hasPlugins) {
+    private static bool IsSkipped(string relFromMod, string game, bool hasPlugins, List<string> sources) {
         if (SkipExtensions.Contains(Path.GetExtension(relFromMod))) return true;
         if (FileManagement.IsVersionControl(relFromMod)) return true;
         if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) return true;
         if (Path.GetFileNameWithoutExtension(relFromMod).Equals("preview", StringComparison.OrdinalIgnoreCase)) return true;
         if (hasPlugins && !relFromMod.Contains(Path.DirectorySeparatorChar)) return true;
+        if (sources.Any(source => relFromMod.StartsWith(source + Path.DirectorySeparatorChar))) return true;
         if (IrxPlugins.IsPluginFolder(relFromMod.Split(Path.DirectorySeparatorChar)[0], game)) return true;
         if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) return true;
         if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) return true;
@@ -146,8 +147,9 @@ public static class binMerge {
     public static long WorkOf(string mod, string game) {
         if (!Directory.Exists(mod)) return 0;
         var hasModList = getModList(mod).Count > 0;
-        var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId).HasPlugins;
-        return ExternalTools.PrebuildWorkOf(mod) + new DirectoryInfo(mod).EnumerateFiles("*", SearchOption.AllDirectories).Where(file => !IsSkipped(Path.GetRelativePath(mod, file.FullName), game, hasPlugins)).Sum(file => WorkOf(file, hasModList));
+        var sources = IrxRelease.GameIdOf(game) == null ? new List<string>() : IrxBuilder.SourceFoldersIn(mod);
+        var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId, sources.Count > 0).HasPlugins;
+        return ExternalTools.PrebuildWorkOf(mod) + new DirectoryInfo(mod).EnumerateFiles("*", SearchOption.AllDirectories).Where(file => !IsSkipped(Path.GetRelativePath(mod, file.FullName), game, hasPlugins, sources)).Sum(file => WorkOf(file, hasModList));
     }
 
     public static void Unpack(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game, MergedScripts? merged = null) {
@@ -186,7 +188,8 @@ public static class binMerge {
 
             var modList = getModList(mod);
             var aemIgnore = FileManagement.ReadIgnoreList(mod);
-            var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId).HasPlugins;
+            var sources = IrxRelease.GameIdOf(game) == null ? new List<string>() : IrxBuilder.SourceFoldersIn(mod);
+            var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId, sources.Count > 0).HasPlugins;
             var originalDir = Path.Combine(DataDir, "Original", game);
             var cpkFolder = Path.GetFileNameWithoutExtension(cpkLang);
             var unpackedDir = Path.Combine(DataDir, "Unpacked");
@@ -199,7 +202,7 @@ public static class binMerge {
                 var relFromMod = Path.GetRelativePath(mod, file);
 
                 // Skip metadata/excluded files
-                if (IsSkipped(relFromMod, game, hasPlugins)) continue;
+                if (IsSkipped(relFromMod, game, hasPlugins, sources)) continue;
                 BuildProgress.Reach(finished);
                 finished += WorkOf(new FileInfo(file), modList.Count > 0);
 
@@ -261,7 +264,7 @@ public static class binMerge {
         long merges = 0;
         foreach (var (mod, file) in mods.Where(Directory.Exists).SelectMany(mod => new DirectoryInfo(mod).EnumerateFiles("*", SearchOption.AllDirectories).Select(file => (mod, file)))) {
             var relPath = Path.GetRelativePath(mod, file.FullName);
-            if (IsSkipped(relPath, game, false)) continue;
+            if (IsSkipped(relPath, game, false, [])) continue;
             FileInfo? archive = null;
             for (var folder = Path.GetDirectoryName(relPath); !string.IsNullOrEmpty(folder) && archive == null; folder = Path.GetDirectoryName(folder))
                 archive = archives.GetValueOrDefault(folder);

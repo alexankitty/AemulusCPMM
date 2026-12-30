@@ -159,6 +159,7 @@ A package shows it in orange when its IRX or RAM file doesn't work with the inst
 
 * It's a folder in the package, a GitHub repository like `https://github.com/author/mymod` or a folder in one, or a link to a `.zip`, `.7z` or `.rar`.
 * For `mymod.irx`, the source is in a folder called `mymod`. A mod with one plugin can also have it right where the link points. It has to be C++ for PS2-IRX-ME 0.10.0 or later, because the build tool can't use older source in C.
+* A package without its built file says `IRX Not Built` and has a `Build` button. A zip of a plugin's repository works as it is.
 * It works on Linux for now. It asks before it downloads ps2dev's compiler (275 MB, once), and downloads PS2-IRX-ME's source for the loader you have. When `PS2DEV` is set, it uses that compiler. Making the build tool the first time also needs `g++` 13 or later.
 * Only PS2-IRX-ME's own build tool runs, never a Makefile or script of the mod. A normal build never compiles anything.
 * The package itself isn't changed. The rebuilt file is used until the mod is updated, or until you pick `Use Original IRX`.

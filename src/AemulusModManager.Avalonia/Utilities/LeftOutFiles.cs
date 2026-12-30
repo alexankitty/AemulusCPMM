@@ -7,6 +7,9 @@ using AemulusModManager.Avalonia.Utilities;
 namespace AemulusModManager.Utilities;
 
 public sealed class LeftOutFiles : IDisposable {
+    private static readonly string[] CompiledExtensions = { ".bf", ".bmd", ".pm1" };
+    private static readonly string[] ScriptExtensions = { ".flow", ".msg" };
+
     private static string StoreDir => Path.Combine(AppPaths.DataDir, "LeftOut");
 
     public static (bool Exists, string? File) Find(string package, string? file) {
@@ -31,7 +34,7 @@ public sealed class LeftOutFiles : IDisposable {
         try {
             foreach (var (package, file) in files) {
                 var path = Path.Combine(package, file);
-                foreach (var source in File.Exists(path) ? [path] : FilesIn(path))
+                foreach (var source in File.Exists(path) ? WithScripts(path) : [.. FilesIn(path)])
                     Move(source, Path.Combine(StoreDir, Path.GetRelativePath(AppPaths.PackagesDir, source)));
                 DeleteEmptyFolders(path);
             }
@@ -61,6 +64,8 @@ public sealed class LeftOutFiles : IDisposable {
     }
 
     public void Dispose() => PutBack();
+
+    private static List<string> WithScripts(string file) => CompiledExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()) ? ScriptExtensions.Select(extension => FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file) + extension)).Where(File.Exists).Prepend(file).ToList() : [file];
 
     private static string[] FilesIn(string folder) => Directory.Exists(folder) ? Directory.GetFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }) : [];
 

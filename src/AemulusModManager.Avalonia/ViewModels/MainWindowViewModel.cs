@@ -590,6 +590,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         }
                     }
 
+                    if (IrxRelease.GameIdOf(SelectedGame) is { } gameId && !IrxPlugins.FindIn(FileManagement.ResolveCase(dir, IrxRelease.FolderName, gameId)).Any()) metadata.irxSource = IrxBuilder.FindOwnSource(dir);
                     using var writeStream = File.Create(FileManagement.ResolveCase(dir, "Package.xml"));
                     _xsp.Serialize(writeStream, metadata);
                 }
@@ -618,7 +619,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var irxGameId = IrxRelease.GameIdOf(SelectedGame);
         if (irxGameId != null)
             foreach (var package in tempDisplayed)
-                package.type = PackageType.Find(Path.Combine(packagesDir, package.path), irxGameId);
+                package.type = PackageType.Find(Path.Combine(packagesDir, package.path), irxGameId, IrxBuilder.ParseSource(package.irxSource) != null);
 
         var order = _packageList.Select(package => package.path).ToList();
         _allPackages = tempDisplayed.OrderBy(package => order.IndexOf(package.path)).ToList();
@@ -928,6 +929,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 else if (m.enabled) {
                     packages.Add(Path.Combine(assemblyLocation, "Packages", game, m.path ?? ""));
                     ParallelLogger.Log($"[INFO] Using {m.path} in loadout");
+                    if (_allPackages.Any(other => other.path == m.path && other.irxProblem == IrxProblem.NotBuilt)) ParallelLogger.Log($"[WARNING] {m.path}: IRX Not Built");
                     // P4G auto-detect CPK structure
                     if (game == "Persona 4 Golden" && !UseCpk) {
                         var pkgDir = Path.Combine(assemblyLocation, "Packages", game, m.path ?? "");
@@ -1338,6 +1340,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 IrxProblem.NeedsNewerLoader => "Needs a newer IRX loader",
                 IrxProblem.NeedsRebuild => "Made for an older IRX loader",
                 IrxProblem.OtherGame => "IRX is for another game",
+                IrxProblem.NotBuilt => "Not built yet",
                 _ => "",
             };
         }
@@ -1360,9 +1363,13 @@ public partial class MainWindowViewModel : ObservableObject {
         return worst;
     }
 
-    private IrxProblem FindIrxProblem(DisplayedMetadata package, IrxRelease loader, string gameId) => FindIrxProblem(package, loader, gameId, IrxFilesOf(package));
+    private IrxProblem FindIrxProblem(DisplayedMetadata package, IrxRelease loader, string gameId) => IsUnbuilt(package) ? IrxProblem.NotBuilt : FindIrxProblem(package, loader, gameId, IrxFilesOf(package));
 
-    private List<string> IrxFilesOf(DisplayedMetadata package) => IrxRelease.GameIdOf(SelectedGame) is { } gameId ? IrxPlugins.FindIn(FileManagement.ResolveCase(PackageDirOf(package), IrxRelease.FolderName, gameId)).ToList() : new();
+    private string PluginDirOf(DisplayedMetadata package) => FileManagement.ResolveCase(PackageDirOf(package), IrxRelease.FolderName, IrxRelease.GameIdOf(SelectedGame)!);
+
+    private bool IsUnbuilt(DisplayedMetadata package) => IrxBuilder.ParseSource(package.irxSource) != null && (IrxFilesOf(package).Count == 0 || IrxPlugins.FindUnbuilt(PluginDirOf(package)).Count > 0);
+
+    private List<string> IrxFilesOf(DisplayedMetadata package) => IrxRelease.GameIdOf(SelectedGame) is { } gameId ? IrxPlugins.FindIn(PluginDirOf(package)).ToList() : new();
 
     private async Task ResolveIrxProblem(DisplayedMetadata package) {
         if (_dialogService == null) return;
@@ -1404,8 +1411,10 @@ public partial class MainWindowViewModel : ObservableObject {
             return;
         }
         var needsToolchain = IrxBuilder.FindToolchain() == null;
-        var question = $"Rebuild {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}";
-        if (!await _dialogService.ShowNotification(question, false, "Rebuild IRX")) return;
+        var isUnbuilt = IsUnbuilt(package);
+        var title = isUnbuilt ? "Build IRX" : "Rebuild IRX";
+        var question = $"{(isUnbuilt ? "Build" : "Rebuild")} {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}";
+        if (!await _dialogService.ShowNotification(question, false, title)) return;
 
         IsUiEnabled = false;
         IsBuildEnabled = false;
@@ -1413,10 +1422,15 @@ public partial class MainWindowViewModel : ObservableObject {
         try {
             var download = source.DownloadUrl == null ? null : await DownloadWithProgress(source.DownloadUrl, Path.Combine(workDir, $"source{Path.GetExtension(source.DownloadUrl)}"), $"{package.name} source");
             var plugins = IrxFilesOf(package);
+            var unbuilt = IrxPlugins.FindUnbuilt(PluginDirOf(package));
             var folders = await Task.Run(() => {
                 var folder = IrxBuilder.PrepareSource(source, PackageDirOf(package), download, workDir);
-                return plugins.Select(plugin => (Plugin: plugin, Folder: IrxBuilder.FindSource(plugin, plugins.Count == 1, folder, workDir))).ToList();
+                if (unbuilt.Count > 0) return unbuilt.Select(plugin => (Plugin: (string?)plugin, Folder: IrxBuilder.FindSource(plugin, unbuilt.Count == 1, folder, workDir))).ToList();
+                if (plugins.Count == 0) return IrxBuilder.FindPlugins(folder, workDir).Select(found => (Plugin: (string?)null, Folder: found)).ToList();
+                var used = plugins.Where(plugin => plugins.Count == 1 || IrxBuilder.IsIn(plugin, folder) || IrxCompatibility.Find(plugin, loader, gameId) != IrxProblem.None).DefaultIfEmpty(plugins[0]);
+                return used.Select(plugin => (Plugin: (string?)plugin, Folder: IrxBuilder.FindSource(plugin, plugins.Count == 1, folder, workDir))).ToList();
             });
+            if (folders.Count == 0) throw new InvalidDataException("no plugin in its source");
             await PrepareSdk(workDir, loader);
             if (needsToolchain) {
                 var archive = await DownloadWithProgress(IrxBuilder.ToolchainUrl, Path.Combine(workDir, "ps2dev.tar.gz"), "PS2 compiler");
@@ -1428,18 +1442,20 @@ public partial class MainWindowViewModel : ObservableObject {
                 var built = folders.Select(entry => (Original: entry.Plugin, Built: IrxBuilder.Build(entry.Plugin, entry.Folder, gameId, workDir))).ToList();
                 if (built.FirstOrDefault(entry => IrxCompatibility.Find(entry.Built, loader, gameId) != IrxProblem.None) is { Built: not null } unfit)
                     throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} doesn't fit the installed loader. Use the same PS2-IRX-ME version");
-                foreach (var (original, file) in built)
-                    RebuiltIrx.Add(original, file);
+                foreach (var (original, file) in built.Where(entry => !isUnbuilt))
+                    RebuiltIrx.Add(original!, file);
+                if (isUnbuilt) IrxBuilder.AddTo(PluginDirOf(package), built.Select((entry, index) => (entry.Built, folders[index].Folder)));
             });
-            AppendConsole($"[INFO] Rebuilt {package.name}'s IRX");
-            await _dialogService.ShowNotification($"{package.name} was rebuilt.", true, "Rebuild IRX");
+            AppendConsole($"[INFO] {(isUnbuilt ? "Built" : "Rebuilt")} {package.name}'s IRX");
+            if (isUnbuilt) RefreshPackageList();
+            await _dialogService.ShowNotification($"{package.name} was {(isUnbuilt ? "built" : "rebuilt")}.", true, title);
         }
         catch (OperationCanceledException) {
             AppendConsole("[INFO] Cancelled rebuilding the IRX");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or UnauthorizedAccessException) {
-            AppendConsole($"[ERROR] Couldn't rebuild {package.name}'s IRX ({ex.Message})");
-            await _dialogService.ShowNotification($"{package.name} couldn't be rebuilt: {ex.Message}", true, "Rebuild IRX");
+            AppendConsole($"[ERROR] Couldn't build {package.name}'s IRX ({ex.Message})");
+            await _dialogService.ShowNotification($"{package.name} couldn't be built: {ex.Message}", true, title);
         }
         finally {
             Directory.Delete(workDir, true);
@@ -1558,7 +1574,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (IsInUse(package) && FindUnmetDependencies(package).Count > 0) problems.Add("Missing Dependencies");
             if (package.platformProblem != "") problems.Add(package.platformProblem);
             if (package.needsLoader) problems.Add("No IRX Patch Present");
-            if (package.irxProblem != IrxProblem.None) problems.Add(package.irxProblem == IrxProblem.NeedsNewerLoader ? "Outdated IRX Loader" : "Incompatible IRX");
+            if (package.irxProblem != IrxProblem.None) problems.Add(package.irxProblem switch { IrxProblem.NeedsNewerLoader => "Outdated IRX Loader", IrxProblem.NotBuilt => "IRX Not Built", _ => "Incompatible IRX" });
             package.problems = string.Join(", ", problems);
         }
         ShowDescription();
@@ -1599,7 +1615,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private List<ModBox> MakeBoxes(DisplayedMetadata package, List<Need> needed, List<Need> optional, List<Conflict> conflicts) {
         var irx = new List<ModEntry>();
         if (package.needsLoader) irx.Add(new ModEntry("No IRX Patch Present", "", "Install", SetUpIrxLoader));
-        if (package.irxWarning != "") irx.Add(new ModEntry(package.irxWarning, "", package.irxProblem == IrxProblem.NeedsNewerLoader ? "Update" : IrxBuilder.ParseSource(package.irxSource) != null ? "Rebuild" : "", () => ResolveIrxProblem(package)));
+        if (package.irxWarning != "") irx.Add(new ModEntry(package.irxWarning, "", package.irxProblem == IrxProblem.NeedsNewerLoader ? "Update" : package.irxProblem == IrxProblem.NotBuilt ? "Build" : IrxBuilder.ParseSource(package.irxSource) != null ? "Rebuild" : "", () => ResolveIrxProblem(package)));
         return new List<ModBox> {
             new("Missing Dependencies", true, needed.Select(need => new ModEntry(need.Check.Name, $"{need.Problem}\n{need.Reason}".Trim(), need.Label, () => GetNeed(need))).ToList(), () => GetNeededMods([package.path], true)),
             new("Conflicts", true, conflicts.Select(conflict => MakeConflictEntry(conflict, conflict.Package == package ? conflict.Other : conflict.Package)).ToList(), () => ResolveConflicts(package)),
