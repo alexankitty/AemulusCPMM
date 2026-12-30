@@ -1549,57 +1549,42 @@ public partial class MainWindowViewModel : ObservableObject {
         config.updateAll = UpdateAll;
     }
 
+    private async Task<string?> PickUnpackSource(string title, bool folder) {
+        if (_dialogService == null) return null;
+        return folder ? await _dialogService.ShowOpenFolderDialog(title) : await _dialogService.ShowOpenFileDialog(title, "CPK archive", "*.cpk", "*.CPK");
+    }
+
     public async Task UnpackBaseFiles() {
         AppendConsole($"[INFO] Unpacking base files for {SelectedGame}...");
         IsBuildEnabled = false;
         try {
+            var game = SelectedGame;
+            var source = game switch {
+                "Persona 5 Strikers" => ModPath,
+                "Persona 4 Golden" or "Persona 5" => Path.GetDirectoryName(GamePath),
+                "Persona 5 Royal (PS4)" or "Persona 5 Royal (Switch)" => await PickUnpackSource("Select the folder that holds the game's CPK files", true),
+                "Persona 4 Golden (Vita)" or "Persona Q" or "Persona Q2" => await PickUnpackSource("Select the game's data.cpk", false),
+                _ => GamePath,
+            };
+            if (string.IsNullOrEmpty(source)) {
+                AppendConsole("[ERROR] There is nothing to unpack from. Please set the game path in config.");
+                return;
+            }
+
             await Task.Run(async () => {
-                switch (SelectedGame) {
-                    case "Persona 1 (PSP)":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.UnzipAndUnBin(GamePath);
-                        break;
-                    case "Persona 3 FES":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.Unzip(GamePath);
-                        break;
-                    case "Persona 3 Portable":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.UnzipAndUnpackCPK(GamePath);
-                        break;
-                    case "Persona 4 Golden":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] Game path not set."); return; }
-                        PacUnpacker.Unpack(GamePath, CpkLang ?? "data_e.cpk");
-                        break;
-                    case "Persona 4 Golden (Vita)":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        await PacUnpacker.UnpackP4GCPK(ModPath);
-                        break;
-                    case "Persona 5":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] Game path not set."); return; }
-                        await PacUnpacker.UnpackP5CPK(GamePath);
-                        break;
-                    case "Persona 5 Royal (PS4)":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        await PacUnpacker.UnpackP5RCPKs(ModPath, CpkLang ?? "English", GameVersion ?? ">= 1.02");
-                        break;
-                    case "Persona 5 Royal (Switch)":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackP5RSwitchCPKs(GamePath, CpkLang ?? "English");
-                        break;
-                    case "Persona 5 Strikers":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        // Strikers just backs up
-                        global::AemulusModManager.Utilities.KT.Merger.Backup(ModPath);
-                        break;
-                    case "Persona Q":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackPQCPK(GamePath);
-                        break;
-                    case "Persona Q2":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackPQ2CPK(GamePath);
-                        break;
+                switch (game) {
+                    case "Persona 1 (PSP)": await PacUnpacker.UnzipAndUnBin(source); break;
+                    case "Persona 3 FES": await PacUnpacker.Unzip(source); break;
+                    case "Persona 3 Portable": await PacUnpacker.UnzipAndUnpackCPK(source); break;
+                    case "Persona 4 Golden": PacUnpacker.Unpack(source, CpkLang ?? "data_e.cpk"); break;
+                    case "Persona 4 Golden (Vita)": await PacUnpacker.UnpackP4GCPK(source); break;
+                    case "Persona 5": await PacUnpacker.UnpackP5CPK(source); break;
+                    case "Persona 5 Royal (PS4)": await PacUnpacker.UnpackP5RCPKs(source, CpkLang ?? "English", GameVersion ?? ">= 1.02"); break;
+                    case "Persona 5 Royal (Switch)": await PacUnpacker.UnpackP5RSwitchCPKs(source, CpkLang ?? "English"); break;
+                    // Strikers just backs up
+                    case "Persona 5 Strikers": global::AemulusModManager.Utilities.KT.Merger.Backup(source); break;
+                    case "Persona Q": await PacUnpacker.UnpackPQCPK(source); break;
+                    case "Persona Q2": await PacUnpacker.UnpackPQ2CPK(source); break;
                 }
             });
             AppendConsole("[INFO] Unpack finished!");

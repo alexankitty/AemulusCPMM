@@ -124,6 +124,23 @@ public class DialogService {
         });
     }
 
+    public async Task<string?> ShowOpenFileDialog(string title, string filterName, params string[] patterns) {
+        return await Dispatcher.UIThread.InvokeAsync(async () => {
+            var files = await _owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
+                Title = title,
+                FileTypeFilter = new[] { new FilePickerFileType(filterName) { Patterns = patterns } }
+            });
+            return files.FirstOrDefault()?.TryGetLocalPath();
+        });
+    }
+
+    public async Task<string?> ShowOpenFolderDialog(string title) {
+        return await Dispatcher.UIThread.InvokeAsync(async () => {
+            var folders = await _owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title });
+            return folders.FirstOrDefault()?.TryGetLocalPath();
+        });
+    }
+
     public async Task<string?> ShowSaveFileDialog(string defaultFileName, string filterName, string filterExtension) {
         return await Dispatcher.UIThread.InvokeAsync(async () => {
             var storageProvider = _owner.StorageProvider;

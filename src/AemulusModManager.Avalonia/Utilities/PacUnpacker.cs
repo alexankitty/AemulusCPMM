@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 using CriFsV2Lib;
 using CriFsV2Lib.Definitions;
@@ -173,7 +174,7 @@ public static class PacUnpacker {
         foreach (var pac in pacs) {
             ParallelLogger.Log($"[INFO] Unpacking files for {pac}...");
             foreach (var glob in globs) {
-                var args = new[] { "-i", Path.Combine(directory, pac), "-o", Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac)), "--unpack-filter", glob };
+                var args = new[] { "-i", FileManagement.ResolveCase(directory, pac), "-o", Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac)), "--unpack-filter", glob };
                 ExternalTools.Run(ExternalTools.Preappfile, args, text => ParallelLogger.Log($"[INFO] {text}"));
             }
         }
@@ -185,7 +186,7 @@ public static class PacUnpacker {
 
         // Backup CPK
         foreach (var cpkFile in new[] { cpk, "movie.cpk" }) {
-            var srcPath = Path.Combine(directory, cpkFile);
+            var srcPath = FileManagement.ResolveCase(directory, cpkFile);
             var dstPath = Path.Combine(outputDir, cpkFile);
             if (File.Exists(srcPath) && !File.Exists(dstPath)) {
                 ParallelLogger.Log($"[INFO] Backing up {cpkFile}");
@@ -204,15 +205,15 @@ public static class PacUnpacker {
         }
 
         // Handle split ps3.cpk
-        var ps3Cpk = Path.Combine(directory, "ps3.cpk");
+        var ps3Cpk = FileManagement.ResolveCase(directory, "ps3.cpk");
         if (!File.Exists(ps3Cpk) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66600")) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66601")) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66602"))) {
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66600")) &&
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66601")) &&
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66602"))) {
             ParallelLogger.Log("[INFO] Combining ps3.cpk parts");
             using var output = File.Create(ps3Cpk);
             foreach (var part in new[] { "ps3.cpk.66600", "ps3.cpk.66601", "ps3.cpk.66602" }) {
-                using var input = File.OpenRead(Path.Combine(directory, part));
+                using var input = File.OpenRead(FileManagement.ResolveCase(directory, part));
                 await input.CopyToAsync(output);
             }
         }
@@ -228,7 +229,7 @@ public static class PacUnpacker {
             return;
         }
 
-        var dataCpk = Path.Combine(directory, "data.cpk");
+        var dataCpk = FileManagement.ResolveCase(directory, "data.cpk");
         if (File.Exists(dataCpk)) {
             ParallelLogger.Log("[INFO] Extracting data.cpk");
             CriFsUnpack(dataCpk, outputDir, File.ReadAllLines(dataCsv));
@@ -266,7 +267,7 @@ public static class PacUnpacker {
             return;
         }
 
-        var dataRCpk = Path.Combine(directory, "dataR.cpk");
+        var dataRCpk = FileManagement.ResolveCase(directory, "dataR.cpk");
         if (File.Exists(dataRCpk)) {
             ParallelLogger.Log("[INFO] Extracting dataR.cpk");
             CriFsUnpack(dataRCpk, outputDir, File.ReadAllLines(dataCsv));
@@ -274,7 +275,7 @@ public static class PacUnpacker {
         else
             ParallelLogger.Log($"[ERROR] Couldn't find dataR.cpk in {directory}.");
 
-        var ps4RCpk = Path.Combine(directory, "ps4R.cpk");
+        var ps4RCpk = FileManagement.ResolveCase(directory, "ps4R.cpk");
         if (File.Exists(ps4RCpk)) {
             ParallelLogger.Log("[INFO] Extracting ps4R.cpk");
             CriFsUnpack(ps4RCpk, outputDir, File.ReadAllLines(ps4Csv));
@@ -294,7 +295,7 @@ public static class PacUnpacker {
             if (!string.IsNullOrEmpty(localizedCpk)) {
                 var localizedCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_dataR_Localized.csv");
                 if (File.Exists(localizedCsv)) {
-                    var fullPath = Path.Combine(directory, localizedCpk);
+                    var fullPath = FileManagement.ResolveCase(directory, localizedCpk);
                     if (File.Exists(fullPath)) {
                         ParallelLogger.Log($"[INFO] Extracting {localizedCpk}");
                         CriFsUnpack(fullPath, outputDir, File.ReadAllLines(localizedCsv));
@@ -309,13 +310,13 @@ public static class PacUnpacker {
         if (version == ">= 1.02") {
             var patchCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_patch2R.csv");
             if (File.Exists(patchCsv)) {
-                var patchCpk = Path.Combine(directory, "patch2R.cpk");
+                var patchCpk = FileManagement.ResolveCase(directory, "patch2R.cpk");
                 if (File.Exists(patchCpk)) {
                     ParallelLogger.Log("[INFO] Extracting patch2R.cpk");
                     CriFsUnpack(patchCpk, outputDir, File.ReadAllLines(patchCsv));
                 }
                 else
-                    ParallelLogger.Log("[ERROR] Couldn't find patch2R.cpk in {directory}.");
+                    ParallelLogger.Log($"[ERROR] Couldn't find patch2R.cpk in {directory}.");
 
                 if (language != "English") {
                     var patchSuffix = language switch {
@@ -327,7 +328,7 @@ public static class PacUnpacker {
                     };
                     if (!string.IsNullOrEmpty(patchSuffix)) {
                         var localPatchCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", $"filtered_patch2R{patchSuffix}.csv");
-                        var localPatchCpk = Path.Combine(directory, $"patch2R{patchSuffix}.cpk");
+                        var localPatchCpk = FileManagement.ResolveCase(directory, $"patch2R{patchSuffix}.cpk");
                         if (File.Exists(localPatchCsv) && File.Exists(localPatchCpk)) {
                             ParallelLogger.Log($"[INFO] Extracting patch2R{patchSuffix}.cpk");
                             CriFsUnpack(localPatchCpk, outputDir, File.ReadAllLines(localPatchCsv));
@@ -352,7 +353,7 @@ public static class PacUnpacker {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (Switch)");
         Directory.CreateDirectory(outputDir);
 
-        var patch1 = Path.Combine(directory, "PATCH1.CPK");
+        var patch1 = FileManagement.ResolveCase(directory, "PATCH1.CPK");
         if (File.Exists(patch1)) {
             ParallelLogger.Log("[INFO] Extracting PATCH1.CPK");
             CriFsUnpack(patch1, outputDir);
@@ -360,7 +361,7 @@ public static class PacUnpacker {
         else
             ParallelLogger.Log($"[ERROR] Couldn't find PATCH1.CPK in {directory}.");
 
-        var allUseu = Path.Combine(directory, "ALL_USEU.CPK");
+        var allUseu = FileManagement.ResolveCase(directory, "ALL_USEU.CPK");
         if (File.Exists(allUseu)) {
             ParallelLogger.Log("[INFO] Extracting ALL_USEU.CPK (This will take awhile)");
             CriFsUnpack(allUseu, outputDir);
@@ -387,7 +388,7 @@ public static class PacUnpacker {
         if (!File.Exists(cpkMakeC)) {
             // Fall back to CriFsLib for extraction
             ParallelLogger.Log("[INFO] cpkmakec not found, using CriFsLib for extraction");
-            var baseCpk = Path.Combine(directory, "BASE.CPK");
+            var baseCpk = FileManagement.ResolveCase(directory, "BASE.CPK");
             if (File.Exists(baseCpk)) {
                 ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
                 CriFsUnpack(baseCpk, outputDir);
@@ -403,7 +404,7 @@ public static class PacUnpacker {
                 "Spanish" => "ES.CPK",
                 _ => "EN.CPK"
             };
-            var localPath = Path.Combine(directory, localCpk);
+            var localPath = FileManagement.ResolveCase(directory, localCpk);
             if (File.Exists(localPath)) {
                 ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
                 CriFsUnpack(localPath, outputDir);
@@ -413,7 +414,7 @@ public static class PacUnpacker {
         }
         else {
             // Use cpkmakec (Windows)
-            var baseCpk = Path.Combine(directory, "BASE.CPK");
+            var baseCpk = FileManagement.ResolveCase(directory, "BASE.CPK");
             if (File.Exists(baseCpk)) {
                 ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
                 await RunProcess(cpkMakeC, $"\"{baseCpk}\" -extract=\"{outputDir}\"");
@@ -427,7 +428,7 @@ public static class PacUnpacker {
                 "Spanish" => "ES.CPK",
                 _ => "EN.CPK"
             };
-            var localPath = Path.Combine(directory, localCpk);
+            var localPath = FileManagement.ResolveCase(directory, localCpk);
             if (File.Exists(localPath)) {
                 ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
                 await RunProcess(cpkMakeC, $"\"{localPath}\" -extract=\"{outputDir}\"");
