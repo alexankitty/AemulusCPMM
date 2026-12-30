@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Optris.Icons.Avalonia;
 using Optris.Icons.Avalonia.FontAwesome;
 using AemulusModManager.Avalonia.Utilities;
+using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia;
 
@@ -50,12 +51,15 @@ class Program {
     }
 
 
+    private static bool UsesWayland => OperatingSystem.IsLinux() && (Environment.GetEnvironmentVariable("AEMULUS_WAYLAND") is { Length: > 0 } choice ? choice != "0" : X11Drop.IsHyprland);
+
     private static AppBuilder BuildAvaloniaApp() {
         IconProvider.Current.Register<FontAwesomeIconProvider>();
-        return AppBuilder.Configure<App>()
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+        return UsesWayland ? builder.UseWaylandWithFallback() : builder;
     }
     private static void Error(Application app, string[] args) {
         var cts = new CancellationTokenSource();

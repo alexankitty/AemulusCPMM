@@ -274,10 +274,14 @@ public partial class MainWindow : Window {
 
     private static bool HasFiles(IDataTransfer data) => data.Contains(DataFormat.File) || data.Contains(DataFormat.Text);
 
-    private static string[] GetDroppedPaths(IDataTransfer data) {
+    private static readonly DataFormat<byte[]> KdeUrlFormat = DataFormat.CreateBytesPlatformFormat("application/x-kde4-urilist");
+
+    private bool IsX11Window => TryGetPlatformHandle()?.HandleDescriptor == "XID";
+
+    private string[] GetDroppedPaths(IDataTransfer data) {
         // Primary: Avalonia storage items (works on X11 and sometimes Wayland)
         var paths = (data.TryGetFiles() ?? []).Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
-        var urls = OperatingSystem.IsLinux() && data.Contains(DataFormat.File) ? ReadUrls(X11Drop.ReadUriList()).Where(RemoteFiles.IsUrl).ToArray() : [];
+        var urls = OperatingSystem.IsLinux() && data.Contains(DataFormat.File) ? ReadUrls(IsX11Window ? X11Drop.ReadUriList() : Encoding.UTF8.GetString(data.TryGetValue(KdeUrlFormat) ?? [])).Where(RemoteFiles.IsUrl).ToArray() : [];
         if (paths.Length + urls.Length > 0) return [.. paths, .. urls];
 
         // Split on both \r and \n, skip comment lines, handle file:// and file:///.
@@ -309,7 +313,7 @@ public partial class MainWindow : Window {
         e.Handled = true;
 
         var paths = GetDroppedPaths(e.DataTransfer);
-        var mayBeClipboard = OperatingSystem.IsLinux() && X11Drop.MayBeClipboard();
+        var mayBeClipboard = OperatingSystem.IsLinux() && IsX11Window && X11Drop.MayBeClipboard();
         if (mayBeClipboard && ViewModel.IsUiEnabled && _dialogService != null) {
             const string advice = "To drop another file, copy it in your file manager first and then drop it, or add it with the + button.";
             if (paths.Length == 0) {

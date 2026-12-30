@@ -31,6 +31,8 @@ These are the Arch package names. A newer .NET SDK builds it too, but running yo
 ## Runtime
 Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `wine` for packages that only have a `prebuild.bat`, because the build stops without it. A package that also has a `prebuild.sh` uses that instead. `mono` and `7z` are no longer needed.
 
+On Hyprland, Aemulus runs in a native Wayland window, because Hyprland gives other windows what you last copied in place of what you drop. Start it with `AEMULUS_WAYLAND=0` to turn that off, or with `AEMULUS_WAYLAND=1` to use one on any other desktop.
+
 Windows: A not broken OS, idk.
 
 
