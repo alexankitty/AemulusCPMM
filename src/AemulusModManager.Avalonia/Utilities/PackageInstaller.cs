@@ -29,7 +29,7 @@ public static class PackageInstaller {
                 ParallelLogger.Log($"[ERROR] {archive} isn't a .zip, .7z, or .rar, couldn't extract...");
                 return installed;
             }
-            if (!Archives.Extract(archive, Path.Combine(TempDir, Path.GetFileNameWithoutExtension(archive)))) return installed;
+            if (!Archives.Extract(archive, Path.Combine(TempDir, Path.GetFileNameWithoutExtension(archive)))) throw new InvalidDataException($"{Path.GetFileName(archive)} couldn't be extracted");
 
             foreach (var folder in Directory.GetDirectories(TempDir, "*", SearchOption.AllDirectories).Where(IsPackage)) {
                 var path = FindFreePath(game, Path.GetFileName(folder), index => $" ({index})");

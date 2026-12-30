@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Avalonia.Views;
+using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.PackageUpdating;
 using AemulusModManager.Utilities.PackageUpdating.DownloadUtils;
 using Avalonia.Threading;
@@ -131,6 +132,10 @@ public class PackageDownloader {
             var refreshPath = Path.Combine(dataLocation, "refresh.aem");
             if (File.Exists(refreshPath)) File.Delete(refreshPath);
             File.WriteAllText(refreshPath, gameName);
+        }
+        catch (Exception e) {
+            ParallelLogger.Log($"[ERROR] {downloadFileName} couldn't be installed: {e.Message}");
+            await _dialogService.ShowNotification($"{downloadFileName} couldn't be installed. Check log for details", true, "Download Failed");
         }
         finally {
             _installing.Release();
