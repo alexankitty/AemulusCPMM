@@ -85,7 +85,7 @@ public class MovieOverlay {
     private bool Install(string? launcherPath) {
         var launcher = File.Exists(launcherPath) ? launcherPath : null;
         if (launcher != null && IsFlatpak(launcher)) {
-            ParallelLogger.Log($"[WARNING] The movie overlay doesn't work with Flatpak PCSX2. Use the AppImage");
+            ParallelLogger.Log($"[WARNING] The movie overlay needs PCSX2's AppImage, not the Flatpak");
             return false;
         }
         var layer = _manifest["layer"]!;

@@ -497,11 +497,11 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="Author"
-                                                            Binding="{Binding author}" Width="110"
+                                                            Binding="{Binding author}" Width="103"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Version"
-                                                            Binding="{Binding shownVersion}" Width="80"
+                                                            Binding="{Binding shownVersion}" Width="90"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Link"

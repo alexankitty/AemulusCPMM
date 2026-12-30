@@ -320,7 +320,7 @@ public static class IrxPlugins {
             return true;
         }
         if (hasOwnComments && !isUpToDate)
-            ParallelLogger.Log($"[INFO] Rewrote {name} with your settings, without your comments");
+            ParallelLogger.Log($"[INFO] Updated {name}. Your comments were removed");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         TomlFile.Write(target + UnfinishedExtension, finished.Text);
         File.Move(target + UnfinishedExtension, target, true);

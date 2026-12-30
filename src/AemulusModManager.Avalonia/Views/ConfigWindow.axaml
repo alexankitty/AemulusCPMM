@@ -94,7 +94,7 @@
         <CheckBox Content="Empty SND Folder" Foreground="White" IsChecked="{Binding EmptySND}" IsVisible="{Binding ShowEmptySND}" Margin="10,2" />
         <CheckBox Content="Use CPK Structure" Foreground="White" IsChecked="{Binding UseCpk}" IsVisible="{Binding ShowUseCpk}" Margin="10,2" />
         <CheckBox Content="Create ISO" Foreground="White" IsChecked="{Binding CreateIso}" IsVisible="{Binding ShowCreateIso}" Margin="10,2" />
-        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Experimental: build for a real PS2" />
+        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Build for a real PS2" />
         <CheckBox Content="Build Finished Notification" Foreground="White" IsChecked="{Binding BuildFinished}" Margin="10,2" />
         <CheckBox Content="Build Warning" Foreground="White" IsChecked="{Binding BuildWarning}" Margin="10,2" />
         <CheckBox Content="Update Changelog" Foreground="White" IsChecked="{Binding UpdateChangelog}" Margin="10,2" />

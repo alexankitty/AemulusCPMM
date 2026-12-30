@@ -832,7 +832,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<bool> CheckPrebuilds(List<string> packages) {
         var names = ExternalTools.FindModsWithoutWine(packages).Select(mod => Path.GetFileName(mod)).ToList();
         if (names.Count == 0) return true;
-        AppendConsole($"[ERROR] Nothing was built. Wine isn't installed for the prebuild.bat of {string.Join(", ", names)}");
+        AppendConsole($"[ERROR] Nothing was built. Wine is missing for {string.Join(", ", names)}");
         if (_dialogService != null)
             await _dialogService.ShowNotification($"Nothing was built. Install Wine or turn off:\n- {string.Join("\n- ", names)}", true, "Wine Missing");
         return false;
@@ -920,7 +920,7 @@ public partial class MainWindowViewModel : ObservableObject {
             var assemblyLocation = _dataDir;
             foreach (var m in _packageList.ToList()) {
                 if (m.enabled && m.hidden)
-                    ParallelLogger.Log($"[INFO] Skipping {m.path} because it's hidden");
+                    ParallelLogger.Log($"[INFO] Skipping {m.path} (hidden)");
                 else if (m.enabled && PlatformProblemOf(m) is { Length: > 0 } problem) {
                     if (!BuildsForConsole) ParallelLogger.Log($"[WARNING] Skipping {m.path}: {problem}");
                 }
@@ -1201,7 +1201,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
         binMerge.LoadTextures(texturesDir == "" ? new List<string>() : packages, texturesDir, SelectedGame);
         if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
-            ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Some cheats, patches or textures were skipped");
+            ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Skipped cheats, patches and textures");
     }
 
     private void InstallPpssppFiles(List<string> packages) {
@@ -1289,7 +1289,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return "couldn't be installed. Check log for details";
         if (pcsx2 != null) SetLoaderDeclined(false);
         else UpdateLoaderState();
-        if (pcsx2 == null && !BuildsForConsole) return "was added. Set PCSX2 Config Folder in config, then install the loader";
+        if (pcsx2 == null && !BuildsForConsole) return "was added. Set PCSX2 Config Folder in config";
         if (_dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} was installed.", true, "IRX Loader");
         return "";
     }
@@ -1354,7 +1354,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var rebuiltProblem = IrxCompatibility.Find(rebuilt, loader, gameId);
                 if (rebuiltProblem != IrxProblem.None && problem == IrxProblem.None) {
                     RebuiltIrx.Remove(plugin);
-                    ParallelLogger.Log($"[INFO] {package.name} uses its original {Path.GetFileName(plugin)}, the rebuilt one is incompatible");
+                    ParallelLogger.Log($"[INFO] {package.name}: rebuilt {Path.GetFileName(plugin)} is incompatible, using the original");
                 }
                 else problem = rebuiltProblem;
             }
@@ -1378,7 +1378,7 @@ public partial class MainWindowViewModel : ObservableObject {
             return;
         }
         if (IrxBuilder.ParseSource(package.irxSource) != null) await RebuildIrxOf(package);
-        else await _dialogService.ShowNotification($"{package.name} doesn't work with this IRX loader and has no source to rebuild.", true, "Incompatible IRX");
+        else await _dialogService.ShowNotification($"{package.name} needs an update for this IRX loader.", true, "Incompatible IRX");
     }
 
     [RelayCommand]
@@ -1441,7 +1441,7 @@ public partial class MainWindowViewModel : ObservableObject {
             await Task.Run(() => {
                 var built = folders.Select(entry => (Original: entry.Plugin, Built: IrxBuilder.Build(entry.Plugin, entry.Folder, gameId, workDir))).ToList();
                 if (built.FirstOrDefault(entry => IrxCompatibility.Find(entry.Built, loader, gameId) != IrxProblem.None) is { Built: not null } unfit)
-                    throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} doesn't fit the installed loader. Use the same PS2-IRX-ME version");
+                    throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} needs another IRX loader version");
                 foreach (var (original, file) in built.Where(entry => !isUnbuilt))
                     RebuiltIrx.Add(original!, file);
                 if (isUnbuilt) IrxBuilder.AddTo(PluginDirOf(package), built.Select((entry, index) => (entry.Built, folders[index].Folder)));
@@ -1938,7 +1938,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         if (!_hasIrxLoader) {
             InstallPcsx2Files(new List<string>(), null);
-            ParallelLogger.Log("[INFO] Removed the last build, it needed the IRX loader");
+            ParallelLogger.Log("[INFO] Removed the last build (needs the IRX loader)");
         }
         Config.p3fConfig!.isoBuildPath = "";
         UpdateConfig();
@@ -1948,7 +1948,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var isoDir = BuildDir!;
         if (!BuildsForConsole && Config.p3fConfig!.isoBuildPath != isoDir) {
             if (Directory.Exists(ModPath) && Path.GetFullPath(Path.TrimEndingDirectorySeparator(ModPath)) != isoDir && Directory.EnumerateFileSystemEntries(ModPath).Any())
-                ParallelLogger.Log($"[INFO] Mods are now built in {isoDir}, not {ModPath}");
+                ParallelLogger.Log($"[INFO] Mods are now built in {isoDir}");
             Config.p3fConfig.isoBuildPath = isoDir;
             UpdateConfig();
         }
@@ -2774,7 +2774,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (packages.Count > names.Count) names.Add($"- {packages.Count - names.Count} more");
         var confirmed = await _dialogService.ShowConfirmation(packages.Count == 1
             ? $"Are you sure you want to delete Packages/{SelectedGame}/{packages[0].path}?"
-            : $"Are you sure you want to delete these {packages.Count} packages?\n\n{string.Join('\n', names)}");
+            : $"Delete these {packages.Count} packages?\n\n{string.Join('\n', names)}");
         if (!confirmed) return;
 
         foreach (var package in packages) {
