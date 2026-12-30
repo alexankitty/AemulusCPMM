@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace AemulusModManager {
+    public class ConnectionLostException(string message) : IOException(message);
+
     // Taken from https://stackoverflow.com/a/46497896
     public static class StreamExtensions {
         private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
@@ -39,10 +41,10 @@ namespace AemulusModManager {
                 return await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
-                throw new IOException($"no data for {StallLimit.TotalSeconds} seconds");
+                throw new ConnectionLostException($"no data for {StallLimit.TotalSeconds} seconds");
             }
-            catch (HttpIOException) {
-                throw new IOException("connection lost");
+            catch (IOException) {
+                throw new ConnectionLostException("connection lost");
             }
         }
 
