@@ -73,7 +73,7 @@ The `Type` column shows what a package holds:
 | IRX | Plugins in `irxme/p3fes` |
 | IRX + HostFS | Plugins, and other files that are built like any other package's |
 
-Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and clicking that text installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and the button in their description installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
 
 A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The list and the build then warn if both are on.
 
@@ -149,7 +149,7 @@ The first time, press Square in the launcher's menu and pick what drive the game
 * When you copy a new build over an older one, delete everything in `mods/p3fes` on the drive except `overlay.vfs` first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
 
 ## Rebuilding a mod's IRX
-A package shows it in orange when its IRX or RAM file doesn't work with the installed loader: it was made for an older or newer one, or for another game. Click the text to fix it. A mod that names its source can be rebuilt, also from its right-click menu with `Rebuild IRX`:
+A package shows it in orange when its IRX or RAM file doesn't work with the installed loader: it was made for an older or newer one, or for another game. The button in its description fixes it. A mod that names its source can be rebuilt, also from its right-click menu with `Rebuild IRX`:
 
 ```xml
 <irxSource>irxme/source</irxSource>
@@ -181,15 +181,16 @@ A package for any game can name the mods it needs, and the ones it works better 
 * `id` is the other package's `<id>`. With several, separated by commas, any one of them is enough. For a mod without a fixed id, leave `id` out and use its `link`.
 * `name` and `link` tell people what to get when it's missing. `version` is the lowest one that works. The text says what an optional mod adds. All of these can be left out.
 * A package that `<replaces>` the needed one counts as well.
-* When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns.
-* Aemulus offers to install, update or turn on needed mods when a package is added or turned on, and before a build. What those mods need themselves is included. After a no it doesn't ask again, but a click on the orange text does.
+* When a needed mod is missing, turned off, hidden or too old, the package says `Missing Dependencies` in orange under its name, and the build warns.
+* Aemulus offers to install, update or turn on needed mods when a package is added or turned on, and before a build. What those mods need themselves is included. After a no it doesn't ask again, but the package's description keeps a button for each needed mod.
 * Installing works with a GameBanana or GitHub `link`. For other links, or when there's no file for Aemulus, it offers to open the page. The download has to have the `id` you named.
+* Optional mods show in the description only, each with a button to install it or turn it on.
 
 ## Mods that don't work together
 `<conflicts>` names the mods this one can't be used with. Only one of the two has to name the other, so a new mod can name older ones that know nothing about it.
 
 * A mod matches when its `<id>` or its link is the same, so give both when you know them. Several can be separated by commas. The text says why, and can be left out.
-* When both are turned on, each shows the conflict in orange under its name, and the build warns. Click the text to turn off the named one. The build still goes on.
+* When both are turned on, each says `Conflicts` in orange under its name, and the build warns. The description names the other mod, with a button to turn it off. The build still goes on.
 * When only one file or folder of the other mod is the problem, name it in `file`, as its path inside that mod's package. The mods then only conflict while it's there, and Aemulus asks whether to leave it out of builds. Name several with one `<package>` line each. Only do this when the other mod still works without it, and say in the text what changes.
 * To match every mod that has a file, give only `file`, without `id`, `name` and `link`. A newer version of a mod without the file stops matching by itself.
 * `fix` says what Aemulus offers when the file is there: `remove` leaves it out of builds and is the default, `disable` turns the other mod off, and `none` ignores it. A line that names a mod goes before one that names only a file, so `<package id="author.goodmod" fix="none" />` makes an exception for that mod.

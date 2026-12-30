@@ -334,9 +334,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _enabled;
     private bool _hidden;
     private bool _needsLoader;
-    private string _dependencyWarning = "";
-    private string _conflictWarning = "";
-    private string _irxWarning = "";
+    private string _problems = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -351,9 +349,8 @@ public class DisplayedMetadata : ObservableObject {
     public List<Dependency>? depends { get; set; }
     public List<Dependency>? optdepends { get; set; }
     public List<Dependency>? conflicts { get; set; }
-    public string dependencyWarning { get => _dependencyWarning; set => SetProperty(ref _dependencyWarning, value); }
-    public string conflictWarning { get => _conflictWarning; set => SetProperty(ref _conflictWarning, value); }
-    public string irxWarning { get => _irxWarning; set => SetProperty(ref _irxWarning, value); }
+    public string problems { get => _problems; set => SetProperty(ref _problems, value); }
+    public string irxWarning { get; set; } = "";
     public IrxProblem irxProblem { get; set; }
     public PackageType? type { get; set; }
     public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }

@@ -91,7 +91,10 @@ public partial class MainWindow : Window {
         PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
         PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, RoutingStrategies.Bubble, handledEventsToo: true);
         PackageGrid.AddHandler(ContextRequestedEvent, OnPackageGridContextRequested, RoutingStrategies.Tunnel);
-        PackageGrid.SelectionChanged += (_, _) => ViewModel.SelectedPackages = PackageGrid.SelectedItems.OfType<DisplayedMetadata>().ToList();
+        PackageGrid.SelectionChanged += (_, _) => {
+            ViewModel.SelectedPackages = PackageGrid.SelectedItems.OfType<DisplayedMetadata>().ToList();
+            DescriptionScroll.ScrollToHome();
+        };
         ViewModel.SelectPackages = packages => {
             PackageGrid.SelectedItems.Clear();
             foreach (var package in packages.Where(ViewModel.DisplayedPackages.Contains))
@@ -442,22 +445,9 @@ public partial class MainWindow : Window {
         ViewModel.ApplyConfigChanges(configVm);
     }
 
-    private async void IrxWarning_Click(object? sender, RoutedEventArgs e) => await ViewModel.SetUpIrxLoader();
+    private async void ModEntry_Click(object? sender, RoutedEventArgs e) => await ViewModel.RunEntry(((sender as Button)?.DataContext as ModEntry)?.Run);
 
-    private async void DependencyWarning_Click(object? sender, RoutedEventArgs e) {
-        if (sender is Button { DataContext: DisplayedMetadata package })
-            await ViewModel.ResolveDependencies(package);
-    }
-
-    private async void ConflictWarning_Click(object? sender, RoutedEventArgs e) {
-        if (sender is Button { DataContext: DisplayedMetadata package })
-            await ViewModel.ResolveConflicts(package);
-    }
-
-    private async void IrxProblem_Click(object? sender, RoutedEventArgs e) {
-        if (sender is Button { DataContext: DisplayedMetadata package })
-            await ViewModel.ResolveIrxProblem(package);
-    }
+    private async void ModBox_Click(object? sender, RoutedEventArgs e) => await ViewModel.RunEntry(((sender as Button)?.DataContext as ModBox)?.RunAll);
 
     private void PackageCheckBox_Click(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox { DataContext: DisplayedMetadata package } checkBox && ViewModel.SelectedPackages.Contains(package))

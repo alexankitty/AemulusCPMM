@@ -109,6 +109,7 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
+    [ObservableProperty] private List<ModBox> _modBoxes = [];
     [ObservableProperty] private Bitmap? _previewImage;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private bool _showHiddenPackages = false;
@@ -1256,7 +1257,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private List<string> IrxFilesOf(DisplayedMetadata package) => IrxRelease.GameIdOf(SelectedGame) is { } gameId ? IrxPlugins.FindIn(FileManagement.ResolveCase(PackageDirOf(package), IrxRelease.FolderName, gameId)).ToList() : new();
 
-    public async Task ResolveIrxProblem(DisplayedMetadata package) {
+    private async Task ResolveIrxProblem(DisplayedMetadata package) {
         if (_dialogService == null) return;
         if (package.irxProblem == IrxProblem.NeedsNewerLoader) {
             if (await _dialogService.ShowNotification($"{package.name} needs a newer IRX loader.\n\nInstall one?", false, "Outdated IRX Loader")) await InstallIrxLoader(true);
@@ -1451,10 +1452,12 @@ public partial class MainWindowViewModel : ObservableObject {
     private void UpdateDependencies() {
         var conflicts = FindConflicts();
         foreach (var package in _allPackages) {
-            var others = conflicts.Where(conflict => conflict.Package == package).Select(conflict => conflict.Other).Concat(conflicts.Where(conflict => conflict.Other == package).Select(conflict => conflict.Package)).Distinct().ToList();
-            package.conflictWarning = others.Count == 0 ? "" : $"Conflicts with {others[0].name}{(others.Count > 1 ? $" and {others.Count - 1} more" : "")}";
-            var unmet = IsInUse(package) ? FindUnmetDependencies(package) : new List<DependencyCheck>();
-            package.dependencyWarning = unmet.Count == 0 ? "" : $"Needs {unmet[0].Name}{(unmet.Count > 1 ? $" and {unmet.Count - 1} more" : "")}";
+            var problems = new List<string>();
+            if (conflicts.Any(conflict => conflict.Package == package || conflict.Other == package)) problems.Add("Conflicts");
+            if (IsInUse(package) && FindUnmetDependencies(package).Count > 0) problems.Add("Missing Dependencies");
+            if (package.needsLoader) problems.Add("No IRX Patch Present");
+            if (package.irxProblem != IrxProblem.None) problems.Add(package.irxProblem == IrxProblem.NeedsNewerLoader ? "Outdated IRX Loader" : "Incompatible IRX");
+            package.problems = string.Join(", ", problems);
         }
         ShowDescription();
     }
@@ -1475,19 +1478,48 @@ public partial class MainWindowViewModel : ObservableObject {
             if (checks.Count > 0) lines.Add($"\n{title}");
             lines.AddRange(checks.Select(check => $"- {check.Name}{(string.IsNullOrWhiteSpace(check.Dependency.reason) ? "" : $": {check.Dependency.reason.Trim()}")}{(check.IsMet ? "" : $" ({check.Problem})")}"));
         }
-        AddList("Needs:", package?.depends);
-        AddList("Works better with:", package?.optdepends);
+        var needed = package == null ? [] : FindUnmetDependencies(package).Where(check => IsInUse(package) || check.Package == null || check.IsOutdated).Select(check => new Need(package, check)).ToList();
+        var optional = package == null ? [] : Dependencies.Check(package.optdepends, package, _allPackages).Where(check => !check.IsMet).Select(check => new Need(package, check)).ToList();
+        var conflicts = package == null ? [] : FindConflicts().Where(conflict => conflict.Package == package || conflict.Other == package).ToList();
+        ModBoxes = package == null ? [] : MakeBoxes(package, needed, optional, conflicts);
+        AddList("Needs:", package?.depends?.Where(dependency => needed.All(need => need.Check.Dependency != dependency)).ToList());
+        AddList("Works better with:", package?.optdepends?.Where(dependency => optional.All(need => need.Check.Dependency != dependency)).ToList());
         var leftOut = FindLeftOut(FindAllConflicts()).Where(conflict => conflict.Other == package).ToList();
         HasLeftOutFiles = leftOut.Count > 0;
         if (HasLeftOutFiles) lines.Add("\nLeft out of builds:");
         lines.AddRange(leftOut.Select(conflict => $"- {conflict.File} (conflicts with {conflict.Package.name})"));
-        var named = (package?.conflicts ?? []).Where(conflict => conflict.fix?.Trim().ToLowerInvariant() != Conflict.None).ToList();
+        var named = (package?.conflicts ?? []).Where(conflict => conflict.fix?.Trim().ToLowerInvariant() != Conflict.None && conflicts.All(found => found.Entry != conflict)).ToList();
         if (named.Count > 0) lines.Add("\nConflicts with:");
         lines.AddRange(named.Select(conflict => $"- {(Dependencies.NamesOnlyFile(conflict) ? conflict.file!.Trim() : new DependencyCheck(conflict, null, "").Name)}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
     }
 
-    public Task ResolveDependencies(DisplayedMetadata package) => GetNeededMods([package.path], true);
+    private List<ModBox> MakeBoxes(DisplayedMetadata package, List<Need> needed, List<Need> optional, List<Conflict> conflicts) {
+        var irx = new List<ModEntry>();
+        if (package.needsLoader) irx.Add(new ModEntry("No IRX Patch Present", "", "Install", SetUpIrxLoader));
+        if (package.irxWarning != "") irx.Add(new ModEntry(package.irxWarning, "", package.irxProblem == IrxProblem.NeedsNewerLoader ? "Update" : IrxBuilder.ParseSource(package.irxSource) != null ? "Rebuild" : "", () => ResolveIrxProblem(package)));
+        return new List<ModBox> {
+            new("Missing Dependencies", true, needed.Select(need => new ModEntry(need.Check.Name, $"{need.Problem}\n{need.Reason}".Trim(), need.Label, () => GetNeed(need))).ToList(), () => GetNeededMods([package.path], true)),
+            new("Conflicts", true, conflicts.Select(conflict => MakeConflictEntry(conflict, conflict.Package == package ? conflict.Other : conflict.Package)).ToList(), () => ResolveConflicts(package)),
+            new("IRX", true, irx),
+            new("Optional Mods", false, optional.Select(need => new ModEntry(need.Check.Name, need.Reason, need.Label, () => GetNeed(need))).ToList())
+        }.Where(box => box.Entries.Count > 0).ToList();
+    }
+
+    private ModEntry MakeConflictEntry(Conflict conflict, DisplayedMetadata other) => new(other.name, $"{conflict.File}{(conflict.File == null || conflict.Other == other ? "" : $" in {conflict.Other.name}")}\n{conflict.Reason}".Trim(), conflict.CanLeaveOut ? "Leave out file" : "Turn off", () => {
+        if (conflict.CanLeaveOut) SaveAnswers([conflict], true);
+        else TogglePackages([other], false);
+        return Task.CompletedTask;
+    });
+
+    public Task RunEntry(Func<Task>? run) => IsUiEnabled && run != null ? run() : Task.CompletedTask;
+
+    private async Task GetNeed(Need need) {
+        await GetMods([need], need.Action == Need.TurnOn || need.Owner.enabled);
+        if (_allPackages.FirstOrDefault(package => package.path == need.Owner.path) is not { } owner) return;
+        var check = Dependencies.Check(need.Check.Dependency, _allPackages.Where(package => package != owner));
+        if (check.Package != null) await GetNeededMods([check.Package.path], true);
+    }
 
     private void AskForNeededMods(IEnumerable<string> paths) {
         if (_dialogService == null || !IsUiEnabled) return;
@@ -1514,35 +1546,39 @@ public partial class MainWindowViewModel : ObservableObject {
         AskForNeededMods(_packageList.Select(package => package.path).Where(path => !known.Contains(path)));
     }
 
-    private async Task GetNeededMods(IReadOnlyCollection<string> paths, bool isChosen, bool optional = false) {
+    private async Task GetNeededMods(IReadOnlyCollection<string> paths, bool isChosen) {
         if (_dialogService == null) return;
         var asked = new HashSet<string>();
         while (true) {
-            var open = Dependencies.FindNeeds(_allPackages.Where(package => paths.Contains(package.path)), _allPackages, optional)
-                .Where(need => (isChosen || need.Action != "" && !IsDeclined(need)) && !asked.Contains(need.FullKey)).ToLookup(need => need.IsOptional);
-            var needs = open[false].Any() ? open[false].ToList() : open[true].Take(1).ToList();
+            var needs = Dependencies.FindNeeds(_allPackages.Where(package => paths.Contains(package.path)), _allPackages)
+                .Where(need => (isChosen || need.Action != "" && !IsDeclined(need)) && asked.Add(need.FullKey)).ToList();
             if (needs.Count == 0) return;
-            asked.UnionWith(needs.Select(need => need.FullKey));
-            var isOptional = needs[0].IsOptional;
             var fixable = needs.Where(need => need.Action != "").ToList();
-            var isWanted = await _dialogService.ShowNotification($"{ListNeeds(needs)}\n\n{QuestionFor(fixable)}".Trim(), fixable.Count == 0, isOptional ? "Optional Mods" : "Missing Mods");
+            var isWanted = await _dialogService.ShowNotification($"{ListNeeds(needs)}\n\n{QuestionFor(fixable)}".Trim(), fixable.Count == 0, "Missing Mods");
             if (!isWanted && !isChosen) Decline(needs);
-            if ((!isWanted || fixable.Count == 0) && isOptional) continue;
             if (!isWanted || fixable.Count == 0) return;
-            var wasEnabled = IsUiEnabled;
-            IsUiEnabled = IsBuildEnabled = false;
-            try {
-                foreach (var same in fixable.GroupBy(need => need.Key).ToList())
-                    if (!await GetMod(same.First(), same.Select(need => need.Owner.path).ToHashSet())) Decline(same);
-            }
-            finally {
-                IsUiEnabled = wasEnabled;
-                UpdateLoaderState();
-            }
+            Decline(await GetMods(fixable, false));
         }
     }
 
-    private static string ListNeeds(List<Need> needs) => string.Join("\n\n", needs.GroupBy(need => (need.Owner, need.IsOptional)).Select(group => $"{group.Key.Owner.name} {(group.Key.IsOptional ? "works better with" : "needs")}:\n{string.Join('\n', group.Select(need => $"- {need.Check.Name}{(need.IsOptional && !string.IsNullOrWhiteSpace(need.Check.Dependency.reason) ? $": {need.Check.Dependency.reason.Trim()}" : "")} ({need.Check.Problem})"))}"));
+    private async Task<List<Need>> GetMods(List<Need> needs, bool turnOn) {
+        var failed = new List<Need>();
+        var selected = SelectedPackage?.path;
+        var wasEnabled = IsUiEnabled;
+        IsUiEnabled = IsBuildEnabled = false;
+        try {
+            foreach (var same in needs.GroupBy(need => need.Key).ToList())
+                if (!await GetMod(same.First(), turnOn || same.Any(need => _allPackages.Any(package => package.enabled && package.path == need.Owner.path)))) failed.AddRange(same);
+        }
+        finally {
+            IsUiEnabled = wasEnabled;
+            UpdateLoaderState();
+            SelectedPackage ??= DisplayedPackages.FirstOrDefault(package => package.path == selected);
+        }
+        return failed;
+    }
+
+    private static string ListNeeds(List<Need> needs) => string.Join("\n\n", needs.GroupBy(need => need.Owner).Select(group => $"{group.Key.name} needs:\n{string.Join('\n', group.Select(need => $"- {need.Check.Name} ({need.Check.Problem})"))}"));
 
     private static string QuestionFor(List<Need> needs) {
         var actions = needs.Select(need => need.Action).Distinct().ToList();
@@ -1552,7 +1588,7 @@ public partial class MainWindowViewModel : ObservableObject {
         return $"{char.ToUpper(question[0])}{question[1..]}?";
     }
 
-    private async Task<bool> GetMod(Need need, HashSet<string> owners) {
+    private async Task<bool> GetMod(Need need, bool turnOn) {
         if (need.Action == Need.OpenPage) {
             var link = need.Check.Package == null ? need.Link : need.UpdateLink;
             try {
@@ -1588,7 +1624,7 @@ public partial class MainWindowViewModel : ObservableObject {
             AppendConsole($"[WARNING] {problem}");
             await _dialogService!.ShowNotification(problem, true, "Missing Mods");
         }
-        if (check.Package is { } found && !found.needsLoader && _allPackages.Any(package => package.enabled && owners.Contains(package.path))) {
+        if (turnOn && check.Package is { needsLoader: false } found) {
             found.hidden = false;
             found.enabled = true;
             foreach (var entry in _packageList.Where(entry => entry.path == found.path))
@@ -1602,12 +1638,12 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool IsDeclined(Need need) => Config.declinedMods.Any(declined => (declined.game, declined.package, declined.needs) == (SelectedGame, Dependencies.KeyOf(need.Owner), need.Key));
 
     private void Decline(IEnumerable<Need> needs) {
-        foreach (var need in needs.Where(need => !need.IsOptional && !IsDeclined(need)).ToList())
+        foreach (var need in needs.Where(need => !IsDeclined(need)).ToList())
             Config.declinedMods.Add(new DeclinedMod { game = SelectedGame, package = Dependencies.KeyOf(need.Owner), needs = need.Key });
         UpdateConfig();
     }
 
-    public async Task ResolveConflicts(DisplayedMetadata package) {
+    private async Task ResolveConflicts(DisplayedMetadata package) {
         var conflicts = FindConflicts().Where(conflict => conflict.Package == package || conflict.Other == package).ToList();
         if (_dialogService == null || conflicts.Count == 0) return;
         var fixable = conflicts.Where(conflict => conflict.CanLeaveOut).ToList();

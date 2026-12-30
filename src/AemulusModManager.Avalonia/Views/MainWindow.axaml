@@ -35,6 +35,7 @@
                     <SolidColorBrush x:Key="AppBorder" Color="#404040"/>
                     <SolidColorBrush x:Key="AppFg" Color="#f2f2f2"/>
                     <SolidColorBrush x:Key="AppMuted" Color="#9c9c9c"/>
+                    <SolidColorBrush x:Key="AppWarning" Color="Orange"/>
                     <SolidColorBrush x:Key="AppConsoleBg" Color="#101010"/>
                     <SolidColorBrush x:Key="AppFeedBg" Color="#1a1a1a"/>
                     <SolidColorBrush x:Key="AppFeedCard" Color="#252525"/>
@@ -46,6 +47,7 @@
                     <SolidColorBrush x:Key="AppBorder" Color="#cccccc"/>
                     <SolidColorBrush x:Key="AppFg" Color="#1a1a1a"/>
                     <SolidColorBrush x:Key="AppMuted" Color="#666666"/>
+                    <SolidColorBrush x:Key="AppWarning" Color="#b35900"/>
                     <SolidColorBrush x:Key="AppConsoleBg" Color="#f8f8f8"/>
                     <SolidColorBrush x:Key="AppFeedBg" Color="#f5f5f5"/>
                     <SolidColorBrush x:Key="AppFeedCard" Color="#ffffff"/>
@@ -137,20 +139,29 @@
         <Style Selector="DataGridRow.needsLoader:not(:selected) TextBlock">
             <Setter Property="Foreground" Value="Gray" />
         </Style>
-        <Style Selector="Button.IrxWarning, Button.OptionalHint">
-            <Setter Property="Padding" Value="0" />
+        <Style Selector="TextBlock.Problems">
             <Setter Property="FontSize" Value="10" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <Border Background="Transparent">
-                        <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis" />
-                    </Border>
-                </ControlTemplate>
-            </Setter>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
-        <Style Selector="Button.IrxWarning TextBlock, Button.IrxWarning /template/ TextBlock">
-            <Setter Property="Foreground" Value="Orange" />
+        <Style Selector="DataGridRow:not(:selected) TextBlock.Problems">
+            <Setter Property="Foreground" Value="{DynamicResource AppWarning}" />
+        </Style>
+
+        <Style Selector="Border.ModBox">
+            <Setter Property="BorderBrush" Value="{DynamicResource GameAccentIndicator}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8" />
+        </Style>
+        <Style Selector="Border.ModBox TextBlock.Title">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource AppFg}" />
+        </Style>
+        <Style Selector="Border.ModBox.Problem">
+            <Setter Property="BorderBrush" Value="{DynamicResource AppWarning}" />
+        </Style>
+        <Style Selector="Border.ModBox.Problem TextBlock.Title">
+            <Setter Property="Foreground" Value="{DynamicResource AppWarning}" />
         </Style>
 
         <!-- Active tab indicator matches game accent color -->
@@ -468,14 +479,7 @@
                                                 <DataTemplate>
                                                     <StackPanel VerticalAlignment="Center" Margin="12,0">
                                                         <TextBlock Text="{Binding name}" />
-                                                        <Button Content="No IRX Patch Present" Classes="IrxWarning" IsVisible="{Binding needsLoader}"
-                                                                ToolTip.Tip="Click to install the IRX patch" Click="IrxWarning_Click" />
-                                                        <Button Content="{Binding dependencyWarning}" Classes="IrxWarning" IsVisible="{Binding dependencyWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                                ToolTip.Tip="Click to fix" Click="DependencyWarning_Click" />
-                                                        <Button Content="{Binding conflictWarning}" Classes="IrxWarning" IsVisible="{Binding conflictWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                                ToolTip.Tip="Click to fix" Click="ConflictWarning_Click" />
-                                                        <Button Content="{Binding irxWarning}" Classes="IrxWarning" IsVisible="{Binding irxWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                                ToolTip.Tip="Click to fix" Click="IrxProblem_Click" />
+                                                        <TextBlock Text="{Binding problems}" Classes="Problems" IsVisible="{Binding problems, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
@@ -619,11 +623,45 @@
                                     Background="Transparent"
                                     Margin="5,5,0,5"
                                     Padding="10">
-                                <ScrollViewer>
-                                    <TextBlock Text="{Binding Description}"
-                                               Foreground="{DynamicResource AppFg}"
-                                               TextWrapping="Wrap"
-                                               FontSize="14" />
+                                <ScrollViewer x:Name="DescriptionScroll">
+                                    <StackPanel Spacing="10" Margin="0,0,10,0">
+                                        <ItemsControl ItemsSource="{Binding ModBoxes}" IsVisible="{Binding ModBoxes.Count}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Spacing="10" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Classes="ModBox" Classes.Problem="{Binding IsProblem}">
+                                                        <StackPanel Spacing="6">
+                                                            <Grid ColumnDefinitions="*,Auto">
+                                                                <TextBlock Text="{Binding Title}" Classes="Title" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="1" Content="Fix all" IsVisible="{Binding CanRunAll}" Click="ModBox_Click" />
+                                                            </Grid>
+                                                            <ItemsControl ItemsSource="{Binding Entries}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2">
+                                                                            <StackPanel VerticalAlignment="Center">
+                                                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource AppFg}" TextWrapping="Wrap" />
+                                                                                <TextBlock Text="{Binding Detail}" IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Foreground="{DynamicResource AppMuted}" FontSize="12" TextWrapping="Wrap" />
+                                                                            </StackPanel>
+                                                                            <Button Grid.Column="1" Content="{Binding Label}" IsVisible="{Binding Label, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Click="ModEntry_Click" />
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding Description}"
+                                                   Foreground="{DynamicResource AppFg}"
+                                                   TextWrapping="Wrap"
+                                                   FontSize="14" />
+                                    </StackPanel>
                                 </ScrollViewer>
                             </Border>
 

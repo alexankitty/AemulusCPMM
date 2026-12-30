@@ -13,7 +13,7 @@ public record DependencyCheck(Dependency Dependency, DisplayedMetadata? Package,
     private static string FirstOf(params string?[] names) => names.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name))?.Trim() ?? "another mod";
 }
 
-public record Need(DisplayedMetadata Owner, DependencyCheck Check, bool IsOptional) {
+public record Need(DisplayedMetadata Owner, DependencyCheck Check) {
     public const string Install = "install";
     public const string Update = "update";
     public const string TurnOn = "turn on";
@@ -30,12 +30,16 @@ public record Need(DisplayedMetadata Owner, DependencyCheck Check, bool IsOption
         _ => TurnOn
     };
 
+    public string Label => Action == "" ? "" : $"{char.ToUpper(Action[0])}{Action[1..]}";
+    public string Reason => Check.Dependency.reason?.Trim() ?? "";
+    public string Problem => $"{char.ToUpper(Check.Problem[0])}{Check.Problem[1..]}";
+
     private static bool IsInstallable(string link) => UrlConverter.ConvertUrl(link) is "GameBanana" or "GitHub";
 
     public static bool IsWebLink(string? link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 }
 
-public record Conflict(DisplayedMetadata Package, DisplayedMetadata Other, string Reason, string? File, string Fix = "") {
+public record Conflict(DisplayedMetadata Package, DisplayedMetadata Other, string Reason, string? File, string Fix = "", Dependency? Entry = null) {
     public const string Disable = "disable";
     public const string None = "none";
 
@@ -55,15 +59,13 @@ public static class Dependencies {
 
     public static string KeyOf(Dependency dependency) => string.Join(',', (NamesIn(dependency.id) is { Count: > 0 } ids ? ids : NamesIn(dependency.link)).Order(StringComparer.OrdinalIgnoreCase)).ToLowerInvariant();
 
-    public static List<Need> FindNeeds(IEnumerable<DisplayedMetadata> roots, IReadOnlyCollection<DisplayedMetadata> packages, bool optional) {
+    public static List<Need> FindNeeds(IEnumerable<DisplayedMetadata> roots, IReadOnlyCollection<DisplayedMetadata> packages) {
         var needs = new List<Need>();
         var isUsed = roots.ToDictionary(package => package, package => package.enabled && !package.hidden);
         var waiting = new Queue<DisplayedMetadata>(isUsed.Keys);
-        var rootCount = waiting.Count;
-        for (var index = 0; waiting.TryDequeue(out var package); index++) {
-            var isOptional = optional && index < rootCount;
-            foreach (var check in Check(isOptional ? package.optdepends : package.depends, package, packages)) {
-                if (!check.IsMet && (isUsed[package] || check.Package == null || check.IsOutdated)) needs.Add(new Need(package, check, isOptional));
+        while (waiting.TryDequeue(out var package)) {
+            foreach (var check in Check(package.depends, package, packages)) {
+                if (!check.IsMet && (isUsed[package] || check.Package == null || check.IsOutdated)) needs.Add(new Need(package, check));
                 if (check.Package != null && isUsed.TryAdd(check.Package, isUsed[package])) waiting.Enqueue(check.Package);
             }
         }
@@ -79,7 +81,7 @@ public static class Dependencies {
             foreach (var other in packages.Where(other => other != package && !conflicts.Any(conflict => conflict.Package == other && conflict.Other == package && !conflict.CanLeaveOut))) {
                 List<Conflict> Match(Func<Dependency, bool> isMeant) => entries.Where(isMeant)
                     .Select(entry => (Entry: entry, Found: string.IsNullOrWhiteSpace(entry.file) ? (Exists: true, File: null) : LeftOutFiles.Find(folderOf(other), entry.file)))
-                    .Where(match => match.Found.Exists).Select(match => new Conflict(package, other, match.Entry.reason?.Trim() ?? "", match.Found.File, match.Entry.fix?.Trim().ToLowerInvariant() ?? "")).ToList();
+                    .Where(match => match.Found.Exists).Select(match => new Conflict(package, other, match.Entry.reason?.Trim() ?? "", match.Found.File, match.Entry.fix?.Trim().ToLowerInvariant() ?? "", match.Entry)).ToList();
                 var named = Match(entry => NamesIn($"{entry.id},{entry.link}") is var names && (names.Contains(Simplify(other.id)) || names.Contains(Simplify(other.link))));
                 var unnamed = KeyOf(other) == KeyOf(package) ? [] : Match(entry => NamesOnlyFile(entry) && LeftOutFiles.IsInPackage(entry.file)).Where(conflict => !named.Any(match => match.File == null || match.Covers(conflict)));
                 var matches = named.Concat(unnamed).Where(conflict => conflict.Fix != Conflict.None).ToList();
