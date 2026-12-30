@@ -79,6 +79,7 @@ public class PackageDownloader {
                 if (yes) {
                     await DownloadFile(URL_TO_ARCHIVE!, fileName!, new Progress<DownloadProgress>(ReportUpdateProgress),
                         CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
+                    if (cancelled) return;
                     var gameName = response.Game?.Name ?? "";
                     gameName = gameName switch {
                         "Persona 4 Golden PC (32 Bit)" => "Persona 4 Golden",
@@ -137,6 +138,7 @@ public class PackageDownloader {
     }
 
     private async Task DownloadFile(string uri, string downloadFileName, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
+        cancelled = false;
         try {
             var downloadsDir = Path.Combine(dataLocation, "Downloads");
             Directory.CreateDirectory(downloadsDir);
