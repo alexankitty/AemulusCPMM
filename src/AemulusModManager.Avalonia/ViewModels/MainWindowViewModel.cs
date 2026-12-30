@@ -84,6 +84,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _loadoutChanging;
     private bool _starting = true;
     private int _statsRequest;
+    private string _neutrinoVersion = "";
     private bool _askedForLoader;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
@@ -799,6 +800,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
             }
             WarnAboutDependencies();
+            _neutrinoVersion = "";
             var consoleReport = BuildsForConsole ? LeaveOutPcsx2Mods(packages) : "";
             if (!BottomUpPriority)
                 packages.Reverse();
@@ -835,7 +837,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     IsoFolder.Clear(BuildDir!);
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
-                    await _dialogService.ShowNotification($"Finished emptying output folder!{consoleReport}");
+                    await _dialogService.ShowNotification($"Finished emptying output folder!{NeutrinoReport}{consoleReport}");
                 return;
             }
 
@@ -982,7 +984,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
 
             if (BuildFinished && _dialogService != null)
-                await _dialogService.ShowNotification($"Finished Building!{consoleReport}");
+                await _dialogService.ShowNotification($"Finished Building!{NeutrinoReport}{consoleReport}");
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] Build failed: {ex}");
@@ -1214,6 +1216,8 @@ public partial class MainWindowViewModel : ObservableObject {
             await InstallIrxLoader(false);
     }
 
+    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nIt has Neutrino {_neutrinoVersion}, which starts the game.";
+
     private async Task<bool> PrepareConsoleBuild() {
         if (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath)) {
             AppendConsole("[ERROR] PS2 Folder not set or doesn't exist. Please pick it in config first.");
@@ -1289,8 +1293,8 @@ public partial class MainWindowViewModel : ObservableObject {
         await Task.Run(() => {
             if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
             IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole);
-            if (BuildsForConsole) ConsoleFolder.InstallNeutrino(release!, ConsolePath!);
         });
+        if (BuildsForConsole) _neutrinoVersion = await Task.Run(() => Neutrino.Install(release!, ConsolePath!));
         return release;
     }
 

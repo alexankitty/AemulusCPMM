@@ -26,20 +26,6 @@ public static class ConsoleFolder {
 
     public static bool HasOtherParts(string package) => Directory.GetDirectories(package).Any(folder => !Pcsx2Folders.ContainsKey(Path.GetFileName(folder).ToLowerInvariant()) && HasFiles(folder));
 
-    public static void InstallNeutrino(IrxRelease release, string folder) {
-        if (!Directory.Exists(release.NeutrinoDir)) {
-            ParallelLogger.Log("[WARNING] The IRX loader you added has no files for Neutrino, which starts the game on a PS2. If they aren't on the PS2 yet, click Install/Update IRX Loader in config and pick a release that has a neutrino folder.");
-            return;
-        }
-        foreach (var source in Directory.GetFiles(release.NeutrinoDir, "*", SearchOption.AllDirectories)) {
-            var target = Path.Combine(folder, IrxRelease.NeutrinoName, Path.GetRelativePath(release.NeutrinoDir, source));
-            if (File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source))) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target, true);
-            ParallelLogger.Log($"[INFO] Copied {Path.GetFileName(target)} to {Path.GetDirectoryName(target)}");
-        }
-    }
-
     public static void Check(string hostDir) {
         if (!Directory.Exists(hostDir)) return;
         var files = Directory.GetFiles(hostDir, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(hostDir, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();

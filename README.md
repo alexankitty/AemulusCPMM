@@ -69,7 +69,7 @@ The `Type` column shows what a package holds:
 
 Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and clicking that text installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
 
-A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The build then warns if both are enabled.
+A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The list and the build then warn if both are on.
 
 PCSX2 has to be started once before, so its settings exist.
 
@@ -112,13 +112,15 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 ## Building for a PS2
 This is experimental, and parts of it are still being developed. Tick `Console Build` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
 
-The game is started by [Neutrino](https://github.com/rickgaiser/neutrino) 1.9.0-beta6 or later, which isn't included. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
+The game is started by [Neutrino](https://github.com/ps2max32/neutrino). Each build looks for its newest version, betas included, and downloads it when you don't have it yet. Without internet it uses the last one it downloaded. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
 
 ```
 PS2 Folder/
     mods/p3fes/     goes to the top of the drive, so it's mods/p3fes there
-    neutrino/       goes into your Neutrino folder
+    neutrino/       all of Neutrino with the loader's files in it, goes anywhere your PS2 can start neutrino.elf from
 ```
+
+Files you changed or added in `neutrino`, like your own configs, are kept. The build says which ones it kept.
 
 | Drive | Where the ISO and `mods` go | Neutrino's options |
 |---|---|---|
@@ -144,12 +146,22 @@ A package for any game can name the mods it needs, and the ones it works better 
 <optdepends>
   <package id="author.biggerfont" name="Bigger Font">Letters that are easier to read</package>
 </optdepends>
+<conflicts>
+  <package id="author.oldwidescreen" name="Old Widescreen Fix" link="https://gamebanana.com/mods/2">Both change the picture's width</package>
+</conflicts>
 ```
 
 * `id` is the other package's `<id>`. With several, separated by commas, any one of them is enough. For a mod without a fixed id, leave `id` out and use its `link`.
 * `name` and `link` tell people what to get when it's missing. `version` is the lowest one that works. The text says what an optional mod adds. All of these can be left out.
 * A package that `<replaces>` the needed one counts as well.
 * When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns. Click the text to turn the mod on or open its page. Optional mods only show in the description.
+
+## Mods that don't work together
+`<conflicts>` names the mods this one can't be used with. Only one of the two has to name the other, so a new mod can name older ones that know nothing about it.
+
+* A mod matches when its `<id>` or its link is the same, so give both when you know them. Several can be separated by commas. The text says why, and can be left out.
+* When both are turned on, each shows the conflict in orange under its name, and the build warns. Click the text to turn off the named one. The build still goes on.
+* A package that `<replaces>` another shows the same way when both are on. Use `<replaces>` when yours does the same job, because it then also counts for mods that need the other one. Use `<conflicts>` when they only get in each other's way.
 
 # PCSX2 (Persona 3 FES)
 Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak and for a portable PCSX2. You can also pick it in config. Its cheats, patches and textures folders are used from there, also when you moved them in PCSX2. To use other folders, tick `Advanced` in config.
