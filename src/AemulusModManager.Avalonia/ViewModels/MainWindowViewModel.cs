@@ -85,6 +85,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _starting = true;
     private int _statsRequest;
     private string _neutrinoVersion = "";
+    private const int MaxNamesInQuestion = 5;
     private bool _askedForLoader;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
@@ -789,6 +790,7 @@ public partial class MainWindowViewModel : ObservableObject {
         try {
             UpdateLoaderState();
             if (BuildsForConsole && !await PrepareConsoleBuild()) return;
+            if (BuildsForConsole) await AskForPnachPlugin();
             if (_hasIrxLoader && BuildDir == null) {
                 AppendConsole("[ERROR] ISO path not set or doesn't exist. With the IRX patch, mods are built beside the ISO.");
                 if (_dialogService != null)
@@ -1053,7 +1055,11 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private void InstallPcsx2Files(List<string> packages, IrxRelease? irxLoader) {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
-        if (gameId == null || BuildsForConsole) return;
+        if (gameId == null) return;
+        if (BuildsForConsole) {
+            PnachPlugin.Install(packages, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, gameId, HostDir!, irxLoader);
+            return;
+        }
         var pcsx2 = FindPcsx2();
         var cheatsDir = FolderOr(CheatsPath, pcsx2?.Cheats);
         var patchesDir = FolderOr(PatchesPath, pcsx2?.Patches);
@@ -1254,6 +1260,32 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nIt has Neutrino {_neutrinoVersion}, which starts the game.";
 
+    private async Task AskForPnachPlugin() {
+        var gameId = IrxRelease.GameIdOf(SelectedGame)!;
+        var used = _packageList.Where(package => package.enabled && !package.hidden && !NeedsLoader(package)).Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
+        var mods = PnachPlugin.FindMods(used, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, gameId, FindLoader());
+        if (mods.Count == 0) return;
+        var plugin = _allPackages.Where(package => package.id == PnachPlugin.PackageId && !PackageInstaller.IsOldCopy(package.path ?? "")).OrderByDescending(package => package.enabled).FirstOrDefault();
+        if (plugin == null || !IsInUse(plugin)) {
+            if (_dialogService == null || Config.p3fConfig?.pnachPluginDeclined == true) return;
+            var names = mods.Select(mod => _allPackages.FirstOrDefault(package => PackageDirOf(package) == mod)?.name ?? Path.GetFileName(mod)).ToList();
+            if (names.Count > MaxNamesInQuestion) names = names.Take(MaxNamesInQuestion).Append($"{names.Count - MaxNamesInQuestion} more").ToList();
+            var question = $"{(names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}")} {(names.Count == 1 ? "has a pnach, which a PS2 only applies" : "have a pnach, which a PS2 only applies")} with {PnachPlugin.PackageName}. {(plugin == null ? "Install it now?" : "Turn it on now?")}\n\nIf you say no, the build goes on without those pnach files. To be asked again, untick Console Build in config and tick it again.";
+            var isWanted = await _dialogService.ShowNotification(question, false);
+            Config.p3fConfig ??= new ConfigP3F();
+            Config.p3fConfig.pnachPluginDeclined = !isWanted;
+            UpdateConfig();
+            if (!isWanted) return;
+        }
+        if (PackageInstaller.InstallBundled(SelectedGame, PnachPlugin.PackageName, plugin?.path)) RefreshPackageList();
+        if (_allPackages.FirstOrDefault(package => package.path == plugin?.path || plugin == null && package.id == PnachPlugin.PackageId) is not { } installed) return;
+        if (installed.hidden) {
+            SelectedPackage = installed;
+            UnhidePackage();
+        }
+        TogglePackageEnabled(installed, true);
+    }
+
     private async Task<bool> PrepareConsoleBuild() {
         if (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath)) {
             AppendConsole("[ERROR] PS2 Folder not set or doesn't exist. Please pick it in config first.");
@@ -1268,11 +1300,15 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private string LeaveOutPcsx2Mods(List<string> packages) {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
-        var parts = packages.ToDictionary(package => package, package => ConsoleFolder.NeedsPcsx2(package, gameId) ? new List<string>() : ConsoleFolder.FindPcsx2Parts(package));
-        var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || parts[package].Count > 0 && !ConsoleFolder.HasOtherParts(package)).ToList();
+        var usesPnach = PnachPlugin.IsIn(packages, gameId);
+        var pnachMods = PnachPlugin.FindMods(packages, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, gameId, FindLoader());
+        var needsPnach = usesPnach ? new List<string>() : pnachMods;
+        var parts = packages.ToDictionary(package => package, package => ConsoleFolder.NeedsPcsx2(package, gameId) ? new List<string>() : ConsoleFolder.FindPcsx2Parts(package, pnachMods.Contains(package)));
+        var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || (parts[package].Count > 0 || needsPnach.Contains(package)) && !ConsoleFolder.HasOtherParts(package, usesPnach && pnachMods.Contains(package))).ToList();
         var partial = packages.Except(unused).Where(package => parts[package].Count > 0).ToList();
         string NameOf(string package) => _allPackages.FirstOrDefault(other => PackageDirOf(other) == package)?.name ?? Path.GetFileName(package);
-        var lines = unused.Select(package => $"{NameOf(package)} only works in PCSX2, so it's left out").Concat(partial.Select(package => $"{NameOf(package)}: its {string.Join(" and ", parts[package])} only work in PCSX2, so they're left out")).ToList();
+        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} only works in PCSX2, so it's left out").Concat(partial.Select(package => $"{NameOf(package)}: its {string.Join(" and ", parts[package])} only work in PCSX2, so they're left out"))
+            .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} needs {PnachPlugin.PackageName}, so it's left out" : $"{NameOf(package)}: its pnach files need {PnachPlugin.PackageName}, so they're left out")).ToList();
         foreach (var line in lines)
             ParallelLogger.Log($"[WARNING] {line}");
         packages.RemoveAll(unused.Contains);
@@ -1788,6 +1824,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 Config.p3fConfig.pcsx2Path = Pcsx2Path;
                 Config.p3fConfig.texturesPath = TexturesPath;
                 Config.p3fConfig.consolePath = ConsolePath ?? "";
+                if (BuildsForConsole && !Config.p3fConfig.consoleBuild) Config.p3fConfig.pnachPluginDeclined = false;
                 Config.p3fConfig.consoleBuild = BuildsForConsole;
                 Config.p3fConfig.advancedLaunchOptions = AdvancedLaunchOptions;
                 Config.p3fConfig.buildFinished = BuildFinished;

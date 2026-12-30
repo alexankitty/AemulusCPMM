@@ -169,7 +169,7 @@ public static class IrxPlugins {
             order.Add(files.Keys.First(name => name.Equals(plugin, StringComparison.OrdinalIgnoreCase)));
         }
 
-        foreach (var plugin in plugins)
+        foreach (var plugin in plugins.OrderBy(name => !name.Equals(PnachPlugin.FileName, StringComparison.OrdinalIgnoreCase)))
             Visit(plugin);
         return order.Where(plugin => !userPlugins.Contains(plugin)).ToList();
     }

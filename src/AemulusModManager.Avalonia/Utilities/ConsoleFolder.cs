@@ -22,9 +22,9 @@ public static class ConsoleFolder {
 
     public static bool NeedsPcsx2(string package, string gameId) => File.Exists(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId, "movies", MovieOverlay.LayerName));
 
-    public static List<string> FindPcsx2Parts(string package) => Pcsx2Folders.Where(entry => HasFiles(FileManagement.ResolveCase(package, entry.Key))).Select(entry => entry.Value).Distinct().ToList();
+    public static List<string> FindPcsx2Parts(string package, bool usesPnach) => Pcsx2Folders.Where(entry => !(usesPnach && IsPnachFolder(entry.Key)) && HasFiles(FileManagement.ResolveCase(package, entry.Key))).Select(entry => entry.Value).Distinct().ToList();
 
-    public static bool HasOtherParts(string package) => Directory.GetDirectories(package).Any(folder => !Pcsx2Folders.ContainsKey(Path.GetFileName(folder).ToLowerInvariant()) && HasFiles(folder));
+    public static bool HasOtherParts(string package, bool usesPnach) => Directory.GetDirectories(package).Any(folder => (!Pcsx2Folders.ContainsKey(Path.GetFileName(folder).ToLowerInvariant()) || usesPnach && IsPnachFolder(Path.GetFileName(folder))) && HasFiles(folder));
 
     public static void Check(string hostDir) {
         if (!Directory.Exists(hostDir)) return;
@@ -41,6 +41,8 @@ public static class ConsoleFolder {
         if (names.Count > 0)
             ParallelLogger.Log($"[ERROR] {string.Join(", ", names.Take(MaxNamesInLog))}{(names.Count > MaxNamesInLog ? $" and {names.Count - MaxNamesInLog} more" : "")} won't work, because {reason}");
     }
+
+    private static bool IsPnachFolder(string name) => !name.Equals("texture_override", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasFiles(string folder) => Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any();
 }

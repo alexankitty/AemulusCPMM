@@ -117,6 +117,7 @@ public class ConfigP3F {
     public string patchesPath { get; set; } = "";
     public string texturesPath { get; set; } = "";
     public bool irxLoaderDeclined { get; set; }
+    public bool pnachPluginDeclined { get; set; }
     public string irxLoaderUrl { get; set; } = "";
     public bool buildWarning { get; set; } = true;
     public bool buildFinished { get; set; } = true;

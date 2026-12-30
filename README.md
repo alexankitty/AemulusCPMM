@@ -130,7 +130,8 @@ Files you changed or added in `neutrino`, like your own configs, are kept. The b
 
 * PS2-IRX-ME has only been tried on a real PS2 with USB. The PS2 format needs a release newer than 0.10.0. The network and memory card adapters like the MemCard PRO aren't supported.
 * Drives need an MBR, not GPT, and an ISO over 4 GB needs exFAT.
-* Cheats, patches, textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
+* Textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
+* Mods with a pnach need the package `Pnach Mods on PS2 IRX`, which comes with Aemulus. The build asks to install it or turn it on. After a no, it builds without those files, says which mods that affects and doesn't ask again until you untick `Console Build` and tick it again. With the package, their files go to `mods/p3fes/irxme/p3fes/pnach`, and `pnach.txt` lists them. When two change the same thing, the mod with the higher priority wins. A pnach that comes with an IRX plugin is for PCSX2 only and stays out. A build for PCSX2 writes no `pnach.txt`, so nothing is applied twice.
 * A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
 * When you copy a new build over an older one, delete `mods/p3fes` on the drive first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
 

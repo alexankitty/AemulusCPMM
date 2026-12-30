@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Metadata>
+  <name>Pnach Mods on PS2 IRX</name>
+  <id>alexankitty.pnach.irx</id>
+  <author>Alexankitty</author>
+  <version>1.0</version>
+  <link></link>
+  <description>Applies pnach mods on a real PS2, where PCSX2's cheats and patches don't exist. In PCSX2 it does nothing, because PCSX2 applies them itself.</description>
+</Metadata>

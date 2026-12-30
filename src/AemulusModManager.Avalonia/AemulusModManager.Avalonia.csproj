@@ -99,6 +99,7 @@
   <ItemGroup>
     <!-- Content/data files -->
     <None Include="Libraries/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="BundledPackages/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Dependencies/FilteredCpkCsv/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

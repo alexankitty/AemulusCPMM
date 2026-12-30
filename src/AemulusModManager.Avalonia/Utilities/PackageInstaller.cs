@@ -52,6 +52,26 @@ public static class PackageInstaller {
         }
     }
 
+    public static bool InstallBundled(string game, string name, string? installedPath) {
+        var source = Path.Combine(AppPaths.ExeDir, "BundledPackages", game, name);
+        if (!Directory.Exists(source)) return false;
+        if (installedPath != null && !PackageVersion.IsNewer(VersionOf(source), VersionOf(FolderOf(game, installedPath)))) return false;
+        var target = FolderOf(game, installedPath ?? FindFreePath(game, name, index => $" ({index})"));
+        try {
+            foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) {
+                var copy = Path.Combine(target, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy, true);
+            }
+            ParallelLogger.Log($"[INFO] {(installedPath == null ? "Added" : "Updated")} {name}, which comes with Aemulus");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't add {name} ({ex.Message})");
+            return false;
+        }
+    }
+
     public static void ReplaceOld(string game, string oldPath, string oldId, List<InstalledPackage> installed, bool deleteOld) {
         if (installed.Count == 0) return;
         bool HasOldId(InstalledPackage package) => package.Id != "" && package.Id == oldId;
@@ -89,15 +109,19 @@ public static class PackageInstaller {
 
     private static bool IsPackage(string folder) => File.Exists(FileManagement.ResolveCase(folder, "Package.xml")) || File.Exists(FileManagement.ResolveCase(folder, "Mod.xml"));
 
-    private static string IdOf(string folder) {
+    private static string IdOf(string folder) => ReadMetadata(folder)?.id?.Trim() ?? "";
+
+    private static string VersionOf(string folder) => ReadMetadata(folder)?.version?.Trim() ?? "";
+
+    private static Metadata? ReadMetadata(string folder) {
         var file = FileManagement.ResolveCase(folder, "Package.xml");
-        if (!File.Exists(file)) return "";
+        if (!File.Exists(file)) return null;
         try {
             using var stream = File.OpenRead(file);
-            return ((Metadata?)MetadataSerializer.Deserialize(stream))?.id.Trim() ?? "";
+            return (Metadata?)MetadataSerializer.Deserialize(stream);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) {
-            return "";
+            return null;
         }
     }
 
