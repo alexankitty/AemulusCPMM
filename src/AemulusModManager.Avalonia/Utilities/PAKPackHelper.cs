@@ -12,7 +12,15 @@ public static class PAKPackHelper {
 
     public static void Unpack(string archive, string? outputDir = null) => ExternalTools.Run(ExternalTools.PAKPack, outputDir == null ? new[] { "unpack", archive } : new[] { "unpack", archive, outputDir });
 
-    public static void Replace(string archive, string entry, string file) => ExternalTools.Run(ExternalTools.PAKPack, new[] { "replace", archive, entry, file, archive });
+    public static void Replace(string archive, string entry, string file) {
+        var output = $"{archive}.aemtmp";
+        if (ExternalTools.Run(ExternalTools.PAKPack, new[] { "replace", archive, entry, file, output }) == 0 && File.Exists(output))
+            File.Move(output, archive, true);
+        else {
+            ParallelLogger.Log($"[ERROR] Couldn't replace {entry} in {archive}");
+            File.Delete(output);
+        }
+    }
 
     public static List<string> GetFileContents(string path) {
         var contents = new List<string>();
