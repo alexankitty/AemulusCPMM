@@ -181,7 +181,9 @@ A package for any game can name the mods it needs, and the ones it works better 
 * `id` is the other package's `<id>`. With several, separated by commas, any one of them is enough. For a mod without a fixed id, leave `id` out and use its `link`.
 * `name` and `link` tell people what to get when it's missing. `version` is the lowest one that works. The text says what an optional mod adds. All of these can be left out.
 * A package that `<replaces>` the needed one counts as well.
-* When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns. Click the text to turn the mod on or open its page. Optional mods only show in the description.
+* When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns.
+* Aemulus offers to install, update or turn on needed mods when a package is added or turned on, and before a build. What those mods need themselves is included. After a no it doesn't ask again, but a click on the orange text does.
+* Installing works with a GameBanana or GitHub `link`. For other links, or when there's no file for Aemulus, it offers to open the page. The download has to have the `id` you named.
 
 ## Mods that don't work together
 `<conflicts>` names the mods this one can't be used with. Only one of the two has to name the other, so a new mod can name older ones that know nothing about it.

@@ -2,14 +2,37 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using AemulusModManager.Avalonia.Converters;
 
 namespace AemulusModManager.Utilities;
 
-public record DependencyCheck(Dependency Dependency, DisplayedMetadata? Package, string Problem) {
+public record DependencyCheck(Dependency Dependency, DisplayedMetadata? Package, string Problem, bool IsOutdated = false) {
     public bool IsMet => Problem == "";
     public string Name => FirstOf(Dependency.name, Package?.name, Dependency.id, Dependency.link);
 
     private static string FirstOf(params string?[] names) => names.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name))?.Trim() ?? "another mod";
+}
+
+public record Need(DisplayedMetadata Owner, DependencyCheck Check, bool IsOptional) {
+    public const string Install = "install";
+    public const string Update = "update";
+    public const string TurnOn = "turn on";
+    public const string OpenPage = "open page";
+
+    public string Key => Dependencies.KeyOf(Check.Dependency);
+    public string FullKey => $"{Owner.path}|{Key}";
+    public string Link => (Check.Dependency.link ?? "").Split(',', StringSplitOptions.TrimEntries).FirstOrDefault(IsWebLink) ?? "";
+    public string UpdateLink => IsWebLink(Check.Package?.link) ? Check.Package!.link : Link;
+    public string Action => Check switch {
+        { Package: null } => IsInstallable(Link) ? Install : Link != "" ? OpenPage : "",
+        { IsOutdated: true } => IsInstallable(UpdateLink) ? Update : UpdateLink != "" ? OpenPage : "",
+        { Package.needsLoader: true } => "",
+        _ => TurnOn
+    };
+
+    private static bool IsInstallable(string link) => UrlConverter.ConvertUrl(link) is "GameBanana" or "GitHub";
+
+    public static bool IsWebLink(string? link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 }
 
 public record Conflict(DisplayedMetadata Package, DisplayedMetadata Other, string Reason, string? File, string Fix = "") {
@@ -24,11 +47,28 @@ public static class Dependencies {
     public static List<DependencyCheck> Check(IEnumerable<Dependency>? dependencies, DisplayedMetadata owner, IReadOnlyCollection<DisplayedMetadata> packages) =>
         (dependencies ?? []).Where(dependency => NamesIn(dependency.id).Count + NamesIn(dependency.link).Count > 0).Select(dependency => Check(dependency, packages.Where(package => package != owner))).ToList();
 
-    public static HashSet<string> NamesIn(string? list) => (list ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(Simplify).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    public static HashSet<string> NamesIn(string? list) => (list ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Append(list).Select(Simplify).Where(name => name != "").ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static string Simplify(string? name) => Regex.Replace((name ?? "").Trim().TrimEnd('/'), @"^https?://(www\.)?", "", RegexOptions.IgnoreCase);
 
     public static string KeyOf(DisplayedMetadata package) => ((Simplify(package.id), Simplify(package.link)) switch { ("", "") => package.path, ("", var link) => $"{link}|{package.name}", var (id, _) => id }).ToLowerInvariant();
+
+    public static string KeyOf(Dependency dependency) => string.Join(',', (NamesIn(dependency.id) is { Count: > 0 } ids ? ids : NamesIn(dependency.link)).Order(StringComparer.OrdinalIgnoreCase)).ToLowerInvariant();
+
+    public static List<Need> FindNeeds(IEnumerable<DisplayedMetadata> roots, IReadOnlyCollection<DisplayedMetadata> packages, bool optional) {
+        var needs = new List<Need>();
+        var isUsed = roots.ToDictionary(package => package, package => package.enabled && !package.hidden);
+        var waiting = new Queue<DisplayedMetadata>(isUsed.Keys);
+        var rootCount = waiting.Count;
+        for (var index = 0; waiting.TryDequeue(out var package); index++) {
+            var isOptional = optional && index < rootCount;
+            foreach (var check in Check(isOptional ? package.optdepends : package.depends, package, packages)) {
+                if (!check.IsMet && (isUsed[package] || check.Package == null || check.IsOutdated)) needs.Add(new Need(package, check, isOptional));
+                if (check.Package != null && isUsed.TryAdd(check.Package, isUsed[package])) waiting.Enqueue(check.Package);
+            }
+        }
+        return needs;
+    }
 
     public static bool NamesOnlyFile(Dependency entry) => !string.IsNullOrWhiteSpace(entry.file) && string.IsNullOrWhiteSpace($"{entry.id}{entry.name}{entry.link}");
 
@@ -49,12 +89,12 @@ public static class Dependencies {
         return conflicts;
     }
 
-    private static DependencyCheck Check(Dependency dependency, IEnumerable<DisplayedMetadata> packages) {
+    public static DependencyCheck Check(Dependency dependency, IEnumerable<DisplayedMetadata> packages) {
         var ids = NamesIn(dependency.id);
         var names = ids.Count > 0 ? ids : NamesIn(dependency.link);
         bool IsNamed(DisplayedMetadata package) => names.Contains(Simplify(ids.Count > 0 ? package.id : package.link));
         return packages.Where(package => IsNamed(package) || NamesIn(package.replaces).Overlaps(names))
-            .Select(package => new DependencyCheck(dependency, package, FindProblem(package, IsNamed(package) ? dependency.version : null)))
+            .Select(package => new DependencyCheck(dependency, package, FindProblem(package, IsNamed(package) ? dependency.version : null), IsNamed(package) && PackageVersion.IsNewer(dependency.version, package.version)))
             .OrderBy(check => !check.IsMet).FirstOrDefault() ?? new DependencyCheck(dependency, null, "not installed");
     }
 

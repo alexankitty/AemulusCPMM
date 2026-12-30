@@ -17,6 +17,8 @@ using System.Threading.Tasks;
 
 namespace AemulusModManager.Avalonia;
 
+public record ModFile(string Url, string Name, string? Md5 = null, bool WasPicked = false);
+
 public class PackageUpdater {
     private readonly HttpClient client;
     private readonly GitHubClient gitHubClient;
@@ -26,6 +28,9 @@ public class PackageUpdater {
 
     public bool DeleteOldVersions { get; init; }
     public bool ShowNotes { get; init; } = true;
+    public bool IsConfirmed { get; init; }
+    public bool HasAnswered { get; private set; }
+    public bool HasNoFile { get; private set; }
 
     public PackageUpdater(DialogService dialogService) {
         client = new HttpClient();
@@ -164,12 +169,9 @@ public class PackageUpdater {
         var version = UpdateNotes.NewestVersion(notes);
         if (!await Confirm(row, game, version, notes, $"{(item.IsObsolete == true ? $"\n\n{(GameBananaRecord.ConvertHtmlToText(item.ObsolescenceNotice ?? "") is { Length: > 0 } notice ? notice : "This mod is obsolete.")}" : "")}{problem}")) return false;
 
-        var files = item.Files.Where(file => file.ID != null && file.DownloadUrl != null && file.FileName != null && item.ModManagerIntegrations?.ContainsKey(file.ID) == true).ToList();
-        if (files.Count == 0) return await OfferPage(row, version);
-        var url = files[0].DownloadUrl;
-        if (files.Count > 1) (url, _) = await _dialogService.ShowFileSelector(files, row.name);
-        if (files.Find(file => file.DownloadUrl == url) is not { } chosen) return Cancel(row);
-        return await Download(chosen.DownloadUrl!, chosen.FileName!, chosen.Md5, files.Count > 1, row, game, version, cancellationToken);
+        var files = FilesOf(item);
+        if (files.Count == 0) return await OfferPage($"{row.name} {version}", row.link, "Manual Update");
+        return await Pick(files, row.name) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
     }
 
     private async Task<bool> OfferGitHubUpdate(DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
@@ -184,11 +186,59 @@ public class PackageUpdater {
         var notes = ShowNotes ? await UpdateNotes.FromGitHub(gitHubClient, owner, repository, VersionOf(row, game)) : [];
         if (!await Confirm(row, game, version, notes, "")) return false;
 
-        if (release.Assets.Count == 0) return await OfferPage(row, version);
-        var url = release.Assets[0].BrowserDownloadUrl;
-        if (release.Assets.Count > 1) (url, _) = await _dialogService.ShowFileSelector(release.Assets, row.name);
-        if (release.Assets.FirstOrDefault(asset => asset.BrowserDownloadUrl == url) is not { } chosen) return Cancel(row);
-        return await Download(chosen.BrowserDownloadUrl, chosen.Name, null, release.Assets.Count > 1, row, game, version, cancellationToken);
+        if (release.Assets.Count == 0) return await OfferPage($"{row.name} {version}", row.link, "Manual Update");
+        return await Pick(release.Assets, row.name) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
+    }
+
+    private static List<GameBananaItemFile> FilesOf(GameBananaAPIV4 item) => (item.Files ?? []).Where(file => file.ID != null && file.DownloadUrl != null && file.FileName != null && item.ModManagerIntegrations?.ContainsKey(file.ID) == true).ToList();
+
+    private async Task<ModFile?> Pick(List<GameBananaItemFile> files, string name) {
+        var url = files[0].DownloadUrl;
+        if (files.Count > 1) (url, _) = await _dialogService.ShowFileSelector(files, name);
+        return files.Find(file => file.DownloadUrl == url) is { } chosen ? new ModFile(chosen.DownloadUrl!, chosen.FileName!, chosen.Md5, files.Count > 1) : null;
+    }
+
+    private async Task<ModFile?> Pick(IReadOnlyList<ReleaseAsset> assets, string name) {
+        var url = assets[0].BrowserDownloadUrl;
+        if (assets.Count > 1) (url, _) = await _dialogService.ShowFileSelector(assets, name);
+        return assets.FirstOrDefault(asset => asset.BrowserDownloadUrl == url) is { } chosen ? new ModFile(chosen.BrowserDownloadUrl, chosen.Name, WasPicked: assets.Count > 1) : null;
+    }
+
+    public async Task<List<InstalledPackage>> Install(string link, string name, string game, CancellationTokenSource cancellationToken) {
+        const string title = "Missing Mods";
+        ParallelLogger.Log($"[INFO] Looking for {name} at {link}");
+        try {
+            List<GameBananaItemFile> files = [];
+            IReadOnlyList<ReleaseAsset> assets = [];
+            if (Converters.UrlConverter.ConvertUrl(link) == "GitHub") {
+                if (Regex.Match(CreateUri(link)?.AbsolutePath ?? "", "^/([^/]+)/([^/]+)") is { Success: true } repository)
+                    assets = await FindAssets(repository.Groups[1].Value, repository.Groups[2].Value);
+            }
+            else if (ReadGameBananaLink(link) is { Id: not "" } page && (await FetchGameBananaItems(page.Type, [page.Id])).TryGetValue(page.Id, out var item) && item.IsTrashed != true && item.IsPrivate != true)
+                files = FilesOf(item);
+            if (files.Count + assets.Count > 0) {
+                if (await (files.Count > 0 ? Pick(files, name) : Pick(assets, name)) is not { } file) {
+                    ParallelLogger.Log($"[INFO] Cancelled {name}");
+                    return [];
+                }
+                if (await Fetch(file, name, $"Installing {name}", title, "installed", path => PackageInstaller.Install(path, game), cancellationToken) is not { } installed) return [];
+                if (installed.Count > 0) return installed;
+            }
+            await OfferPage(name, link, title);
+        }
+        catch (Exception e) {
+            await ShowFailure(name, title, "installed", e);
+        }
+        return [];
+    }
+
+    private async Task<IReadOnlyList<ReleaseAsset>> FindAssets(string owner, string repository) {
+        try {
+            return (await gitHubClient.Repository.Release.GetLatest(owner, repository)).Assets;
+        }
+        catch (NotFoundException) {
+            return [];
+        }
     }
 
     private static string VersionOf(DisplayedMetadata row, string game) => PackageInstaller.InstalledVersion(game, row.path) is { Length: > 0 } version ? version : row.version ?? "";
@@ -213,54 +263,69 @@ public class PackageUpdater {
     }
 
     private async Task<bool> Confirm(DisplayedMetadata row, string game, string version, List<UpdateNote> notes, string remark) {
+        if (IsConfirmed) return true;
         var installed = VersionOf(row, game);
         var isUnknown = PackageVersion.Find(installed) == null;
         var question = isUnknown ? $"Update {row.name} to {version}? Your version is unknown." : $"Update {row.name} from {installed} to {version}?";
         var answer = await _dialogService.ShowChangelog(row.name, question + remark, ShowNotes ? UpdateNotes.Since(notes, installed) : []);
         if (answer == UpdateAnswer.Yes) return true;
         if (answer == UpdateAnswer.Skip) PackageInstaller.SetElement(game, row.path, "skippedVersion", version);
-        return Cancel(row);
+        return Cancel(row.name);
     }
 
-    private async Task<bool> OfferPage(DisplayedMetadata row, string version) {
-        ParallelLogger.Log($"[INFO] {row.name} {version} has no installable file");
-        if (await _dialogService.ShowNotification($"{row.name} {version} has no installable file.\n\nOpen its page?", false, "Manual Update"))
-            Process.Start(new ProcessStartInfo(row.link) { UseShellExecute = true });
+    private async Task<bool> OfferPage(string name, string link, string title) {
+        HasAnswered = HasNoFile = true;
+        ParallelLogger.Log($"[INFO] {name} has no installable file");
+        if (await _dialogService.ShowNotification($"{name} has no installable file.\n\nOpen its page?", false, title))
+            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
         return false;
     }
 
-    private static bool Cancel(DisplayedMetadata row) {
-        ParallelLogger.Log($"[INFO] Cancelled update for {row.name}");
+    private bool Cancel(string name) {
+        HasAnswered = true;
+        ParallelLogger.Log($"[INFO] Cancelled update for {name}");
         return false;
     }
 
-    private async Task<bool> Download(string url, string serverFileName, string? md5, bool wasPicked, DisplayedMetadata row, string game, string version, CancellationTokenSource cancellationToken) {
-        var fileName = Path.GetFileName(serverFileName);
+    private async Task ShowFailure(string name, string title, string action, Exception e) {
+        HasAnswered = true;
+        ParallelLogger.Log($"[ERROR] {name} couldn't be {action}: {e.Message}");
+        await _dialogService.ShowNotification($"{name} couldn't be {action}. Check log for details", true, title);
+    }
+
+    private async Task<bool> Update(ModFile file, DisplayedMetadata row, string game, string version, CancellationTokenSource cancellationToken) {
+        const string title = "Mod Update";
+        if (await Fetch(file, row.name, $"{row.name} Update Progress", title, "updated", path => PackageInstaller.Update(path, game, row.path, row.id, version, file.WasPicked, DeleteOldVersions), cancellationToken) is not { } problem) return false;
+        if (problem != "") await _dialogService.ShowNotification(problem, true, title);
+        return true;
+    }
+
+    private async Task<T?> Fetch<T>(ModFile file, string name, string progressTitle, string title, string action, Func<string, T> install, CancellationTokenSource cancellationToken) where T : class {
+        var fileName = Path.GetFileName(file.Name);
         var filePath = Path.Combine(dataLocation, "Downloads", fileName);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token);
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
             _progressBox = _dialogService.CreateProgressBox(cancellation);
             await _dialogService.UpdateProgress(_progressBox, 0, $"Downloading {fileName}", "");
-            _progressBox.Title = $"{row.name} Update Progress";
+            _progressBox.Title = progressTitle;
             await _dialogService.ShowProgressBox(_progressBox);
             ParallelLogger.Log($"[INFO] Downloading {fileName}");
             using (var stream = new FileStream(filePath, System.IO.FileMode.Create, FileAccess.Write, FileShare.None))
-                await client.DownloadAsync(url, stream, fileName, new Progress<DownloadProgress>(ReportUpdateProgress), cancellation.Token, md5);
+                await client.DownloadAsync(file.Url, stream, fileName, new Progress<DownloadProgress>(ReportUpdateProgress), cancellation.Token, file.Md5);
             ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
             await CloseProgress();
-            if (await Task.Run(() => PackageInstaller.Update(filePath, game, row.path, row.id, version, wasPicked, DeleteOldVersions)) is { Length: > 0 } problem)
-                await _dialogService.ShowNotification(problem, true, "Mod Update");
-            return true;
+            return await Task.Run(() => install(filePath));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
-            return Cancel(row);
+            HasAnswered = true;
+            ParallelLogger.Log($"[INFO] Cancelled {name}");
+            return null;
         }
         catch (Exception e) {
             await CloseProgress();
-            ParallelLogger.Log($"[ERROR] Couldn't update {row.name}: {e.Message}");
-            await _dialogService.ShowNotification($"{row.name} couldn't be updated. Check log for details", true, "Mod Update");
-            return false;
+            await ShowFailure(name, title, action, e);
+            return null;
         }
         finally {
             await CloseProgress();

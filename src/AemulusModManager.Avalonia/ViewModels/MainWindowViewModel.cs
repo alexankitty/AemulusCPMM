@@ -120,6 +120,8 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private global::Avalonia.Media.IBrush _gameAccentColor = global::Avalonia.Media.SolidColorBrush.Parse("#F5E63D");
     private DialogService? _dialogService;
     private FileSystemWatcher? _fileSystemWatcher;
+    private readonly HashSet<string> _newPaths = new();
+    private bool _isAskingForMods;
     private CancellationTokenSource _cancellationToken = new();
     private bool _updating;
     [ObservableProperty] private bool _darkMode = true;
@@ -209,7 +211,7 @@ public partial class MainWindowViewModel : ObservableObject {
             File.Delete(refreshPath);
 
             await Task.Run(() => ReplacePackagesXML(game));
-            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshPackageList);
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshAfterAdding);
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] FileSystemWatcher handler: {ex.Message}");
@@ -659,6 +661,7 @@ public partial class MainWindowViewModel : ObservableObject {
         foreach (var p in changed)
             p.enabled = enabled;
         UpdatePackages();
+        if (enabled) AskForNeededMods(changed.Select(package => package.path));
     }
 
     public void MovePackages(IReadOnlyList<DisplayedMetadata> packages, DisplayedMetadata target, bool after) {
@@ -823,6 +826,7 @@ public partial class MainWindowViewModel : ObservableObject {
         try {
             UpdateLoaderState();
             if (BuildsForConsole && !await PrepareConsoleBuild()) return;
+            await GetNeededMods(_allPackages.Where(IsInUse).Select(package => package.path).ToList(), false);
             await AskAboutConflicts();
             using var leftOut = LeaveOutFiles();
             if (BuildsForConsole) await AskForPnachPlugin();
@@ -1458,7 +1462,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private void WarnAboutDependencies() {
         foreach (var package in _allPackages.Where(IsInUse))
             foreach (var check in FindUnmetDependencies(package))
-                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name} ({check.Problem}){(check.Package == null && IsWebLink(check.Dependency.link) ? $": {check.Dependency.link}" : "")}");
+                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name} ({check.Problem}){(check.Package == null && Need.IsWebLink(check.Dependency.link) ? $": {check.Dependency.link}" : "")}");
         foreach (var conflict in FindConflicts())
             ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.File == null ? "" : $" in {conflict.File}")}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}");
     }
@@ -1483,33 +1487,124 @@ public partial class MainWindowViewModel : ObservableObject {
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
     }
 
-    private static bool IsWebLink(string? link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+    public Task ResolveDependencies(DisplayedMetadata package) => GetNeededMods([package.path], true);
 
-    public async Task ResolveDependencies(DisplayedMetadata package) {
+    private void AskForNeededMods(IEnumerable<string> paths) {
+        if (_dialogService == null || !IsUiEnabled) return;
+        _newPaths.UnionWith(paths);
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(async () => {
+            if (_isAskingForMods) return;
+            _isAskingForMods = true;
+            try {
+                while (_newPaths.Count > 0) {
+                    var added = _newPaths.ToList();
+                    _newPaths.Clear();
+                    await GetNeededMods(added, false);
+                }
+            }
+            finally {
+                _isAskingForMods = false;
+            }
+        });
+    }
+
+    private void RefreshAfterAdding() {
+        var known = _packageList.Select(package => package.path).ToHashSet();
+        RefreshPackageList();
+        AskForNeededMods(_packageList.Select(package => package.path).Where(path => !known.Contains(path)));
+    }
+
+    private async Task GetNeededMods(IReadOnlyCollection<string> paths, bool isChosen, bool optional = false) {
         if (_dialogService == null) return;
-        var unmet = FindUnmetDependencies(package);
-        if (unmet.Count == 0) return;
-        var unused = unmet.Where(check => check.Package != null && !IsInUse(check.Package) && !check.Package.needsLoader).Select(check => check.Package!).Distinct().ToList();
-        var links = unmet.Where(check => (check.Package == null || !unused.Contains(check.Package)) && IsWebLink(check.Dependency.link)).Select(check => check.Dependency.link!).Distinct().ToList();
-        var question = (unused.Count, links.Count) switch { (0, 0) => "", (1, 0) => "Turn it on?", (_, 0) => "Turn them on?", (0, 1) => "Open its page?", (0, _) => "Open their pages?", _ => "Turn on the installed ones and open the other pages?" };
-        var message = $"{package.name} needs:\n{string.Join('\n', unmet.Select(check => $"- {check.Name} ({check.Problem})"))}\n\n{question}".Trim();
-        if (!await _dialogService.ShowNotification(message, question == "", "Missing Mods") || question == "") return;
-        foreach (var other in unused) {
-            other.hidden = false;
-            other.enabled = true;
-            foreach (var entry in _packageList.Where(entry => entry.path == other.path))
-                (entry.hidden, entry.enabled) = (false, true);
+        var asked = new HashSet<string>();
+        while (true) {
+            var open = Dependencies.FindNeeds(_allPackages.Where(package => paths.Contains(package.path)), _allPackages, optional)
+                .Where(need => (isChosen || need.Action != "" && !IsDeclined(need)) && !asked.Contains(need.FullKey)).ToLookup(need => need.IsOptional);
+            var needs = open[false].Any() ? open[false].ToList() : open[true].Take(1).ToList();
+            if (needs.Count == 0) return;
+            asked.UnionWith(needs.Select(need => need.FullKey));
+            var isOptional = needs[0].IsOptional;
+            var fixable = needs.Where(need => need.Action != "").ToList();
+            var isWanted = await _dialogService.ShowNotification($"{ListNeeds(needs)}\n\n{QuestionFor(fixable)}".Trim(), fixable.Count == 0, isOptional ? "Optional Mods" : "Missing Mods");
+            if (!isWanted && !isChosen) Decline(needs);
+            if ((!isWanted || fixable.Count == 0) && isOptional) continue;
+            if (!isWanted || fixable.Count == 0) return;
+            var wasEnabled = IsUiEnabled;
+            IsUiEnabled = IsBuildEnabled = false;
+            try {
+                foreach (var same in fixable.GroupBy(need => need.Key).ToList())
+                    if (!await GetMod(same.First(), same.Select(need => need.Owner.path).ToHashSet())) Decline(same);
+            }
+            finally {
+                IsUiEnabled = wasEnabled;
+                UpdateLoaderState();
+            }
         }
-        SavePackages();
-        ApplySearch();
-        foreach (var link in links) {
+    }
+
+    private static string ListNeeds(List<Need> needs) => string.Join("\n\n", needs.GroupBy(need => (need.Owner, need.IsOptional)).Select(group => $"{group.Key.Owner.name} {(group.Key.IsOptional ? "works better with" : "needs")}:\n{string.Join('\n', group.Select(need => $"- {need.Check.Name}{(need.IsOptional && !string.IsNullOrWhiteSpace(need.Check.Dependency.reason) ? $": {need.Check.Dependency.reason.Trim()}" : "")} ({need.Check.Problem})"))}"));
+
+    private static string QuestionFor(List<Need> needs) {
+        var actions = needs.Select(need => need.Action).Distinct().ToList();
+        if (actions.Count == 0) return "";
+        var isSingle = needs.DistinctBy(need => need.Key).Count() == 1;
+        var question = actions is [Need.OpenPage] ? isSingle ? "open its page" : "open their pages" : actions.Count > 1 ? JoinNames(actions) : actions[0] == Need.TurnOn ? isSingle ? "turn it on" : "turn them on" : $"{actions[0]} {(isSingle ? "it" : "them")}";
+        return $"{char.ToUpper(question[0])}{question[1..]}?";
+    }
+
+    private async Task<bool> GetMod(Need need, HashSet<string> owners) {
+        if (need.Action == Need.OpenPage) {
+            var link = need.Check.Package == null ? need.Link : need.UpdateLink;
             try {
                 Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
             }
             catch (Exception ex) {
                 AppendConsole($"[ERROR] Couldn't open {link}: {ex.Message}");
             }
+            return false;
         }
+        var updater = new PackageUpdater(_dialogService!) { DeleteOldVersions = DeleteOldVersions, ShowNotes = false, IsConfirmed = true };
+        using var cancellation = new CancellationTokenSource();
+        var added = new List<InstalledPackage>();
+        if (need.Action == Need.Install) {
+            added = await updater.Install(need.Link, need.Check.Name, SelectedGame, cancellation);
+            if (added.Count == 0) return !updater.HasNoFile;
+            PackageInstaller.RemoveCopies(SelectedGame, added);
+        }
+        else if (need.Action == Need.Update && need.Check.Package is { } old)
+            await updater.CheckForUpdate([new DisplayedMetadata { name = old.name, id = old.id, path = old.path, version = old.version, link = need.UpdateLink }], SelectedGame, cancellation, true);
+        if (need.Action != Need.TurnOn) {
+            ReplacePackagesXML();
+            RefreshPackageList();
+        }
+        var owner = _allPackages.FirstOrDefault(package => package.path == need.Owner.path);
+        var check = Dependencies.Check(need.Check.Dependency, _allPackages.Where(package => package != owner));
+        var problem = check switch {
+            { Package: null } => $"The download was {JoinNames(added.Select(package => package.ArchiveName).ToList())}, not {need.Check.Name}.",
+            { IsOutdated: true } when !updater.HasAnswered || added.Count > 0 => $"{check.Name} is {check.Problem}.",
+            _ => ""
+        };
+        if (problem != "") {
+            AppendConsole($"[WARNING] {problem}");
+            await _dialogService!.ShowNotification(problem, true, "Missing Mods");
+        }
+        if (check.Package is { } found && !found.needsLoader && _allPackages.Any(package => package.enabled && owners.Contains(package.path))) {
+            found.hidden = false;
+            found.enabled = true;
+            foreach (var entry in _packageList.Where(entry => entry.path == found.path))
+                (entry.hidden, entry.enabled) = (false, true);
+            SavePackages();
+            ApplySearch();
+        }
+        return problem == "";
+    }
+
+    private bool IsDeclined(Need need) => Config.declinedMods.Any(declined => (declined.game, declined.package, declined.needs) == (SelectedGame, Dependencies.KeyOf(need.Owner), need.Key));
+
+    private void Decline(IEnumerable<Need> needs) {
+        foreach (var need in needs.Where(need => !need.IsOptional && !IsDeclined(need)).ToList())
+            Config.declinedMods.Add(new DeclinedMod { game = SelectedGame, package = Dependencies.KeyOf(need.Owner), needs = need.Key });
+        UpdateConfig();
     }
 
     public async Task ResolveConflicts(DisplayedMetadata package) {
@@ -2676,7 +2771,7 @@ public partial class MainWindowViewModel : ObservableObject {
             UpdateConfig();
         }
         else if (dropped)
-            RefreshPackageList();
+            RefreshAfterAdding();
     }
 
     private async Task<string?> FetchRemoteFile(string url, string folder, List<string> problems) {

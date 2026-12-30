@@ -27,6 +27,7 @@ public class AemulusConfig {
     public bool showHiddenPackages { get; set; } = false;
     public bool skipProtocolPrompt { get; set; }
     public List<ConflictAnswer> conflictAnswers { get; set; } = new();
+    public List<DeclinedMod> declinedMods { get; set; } = new();
     public ConfigP3F? p3fConfig { get; set; }
     public ConfigP3P? p3pConfig { get; set; }
     public ConfigP4G? p4gConfig { get; set; }
@@ -47,6 +48,12 @@ public class AemulusConfig {
     public double? Height { get; set; }
     public double? Width { get; set; }
     public bool Maximized { get; set; }
+}
+
+public class DeclinedMod {
+    [XmlAttribute] public string game { get; set; } = "";
+    [XmlAttribute] public string package { get; set; } = "";
+    [XmlAttribute] public string needs { get; set; } = "";
 }
 
 public class ConflictAnswer {

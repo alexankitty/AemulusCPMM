@@ -137,14 +137,14 @@
         <Style Selector="DataGridRow.needsLoader:not(:selected) TextBlock">
             <Setter Property="Foreground" Value="Gray" />
         </Style>
-        <Style Selector="Button.IrxWarning">
+        <Style Selector="Button.IrxWarning, Button.OptionalHint">
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Background="Transparent">
-                        <TextBlock Text="{TemplateBinding Content}" />
+                        <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis" />
                     </Border>
                 </ControlTemplate>
             </Setter>

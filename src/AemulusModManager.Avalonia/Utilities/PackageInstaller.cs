@@ -114,6 +114,12 @@ public static class PackageInstaller {
         return update == null && added.Count > 0 ? $"{problem}\n{oldPath} wasn't updated. Added {string.Join(", ", added)}".Trim() : problem;
     }
 
+    public static void RemoveCopies(string game, List<InstalledPackage> added) {
+        var others = Directory.GetDirectories(FolderOf(game, "")).Where(folder => !IsOldCopy(folder) && added.All(package => package.Path != Path.GetFileName(folder))).Select(IdOf).ToHashSet();
+        foreach (var package in added.Where(package => package.Id != "" && others.Contains(package.Id)))
+            Directory.Delete(FolderOf(game, package.Path), true);
+    }
+
     public static string InstalledVersion(string game, string? path) => string.IsNullOrEmpty(path) ? "" : VersionOf(FolderOf(game, path));
 
     public static void SetElement(string game, string path, string name, string value) {
