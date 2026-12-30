@@ -25,6 +25,7 @@ public static class Neutrino {
         if (!Directory.Exists(loader.NeutrinoDir))
             ParallelLogger.Log("[WARNING] The IRX loader you added has no files for Neutrino. Click Install/Update IRX Loader in config and pick a release that has a neutrino folder.");
         Copy(new[] { version == null ? null : Path.Combine(CacheDir, version), loader.NeutrinoDir }.OfType<string>().Where(Directory.Exists).ToList(), loader.NeutrinoDir, Path.Combine(folder, IrxRelease.NeutrinoName));
+        if (version != null) ParallelLogger.Log($"[INFO] Neutrino version: {version} installed.");
         return version ?? "";
     }
 
@@ -43,7 +44,7 @@ public static class Neutrino {
                 .Select(release => (Version: release["tag_name"]!.GetValue<string>(), Url: release["assets"]!.AsArray().Select(asset => asset!["browser_download_url"]!.GetValue<string>()).LastOrDefault(url => url.EndsWith(".7z"))))
                 .Where(release => release.Url != null).ToDictionary(release => release.Version, release => release.Url!);
             var newest = FindNewest(addresses.Keys);
-            if (newest == null || newest == last) return UseVersion(last);
+            if (newest == null || newest == last) return last;
 
             ParallelLogger.Log($"[INFO] Downloading Neutrino {newest}");
             var archive = Path.Combine(CacheDir, "neutrino.7z");
@@ -55,17 +56,12 @@ public static class Neutrino {
             foreach (var folder in Directory.GetDirectories(CacheDir).Where(folder => folder != (isExtracted ? target : Path.Combine(CacheDir, last ?? ""))))
                 Directory.Delete(folder, true);
             if (!isExtracted) ParallelLogger.Log($"[WARNING] Neutrino {newest} isn't packed as expected");
-            return UseVersion(isExtracted ? newest : last);
+            return isExtracted ? newest : last;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException) {
             ParallelLogger.Log($"[WARNING] Couldn't look for a newer Neutrino ({ex.Message})");
-            return UseVersion(last);
+            return last;
         }
-    }
-
-    private static string? UseVersion(string? version) {
-        if (version != null) ParallelLogger.Log($"[INFO] Using Neutrino {version}");
-        return version;
     }
 
     private static void Copy(List<string> sources, string loaderDir, string target) {

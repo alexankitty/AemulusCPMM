@@ -11,20 +11,15 @@ public static class ConsoleFolder {
     private const int MaxFolders = 7;
     private const int MaxNamesInLog = 5;
 
-    private static readonly Dictionary<string, string> Pcsx2Folders = new() {
-        ["cheats"] = "cheats",
-        ["cheats_ws"] = "patches",
-        ["patches"] = "patches",
-        ["texture_override"] = "textures",
-    };
+    private static readonly string[] Pcsx2Folders = ["cheats", "cheats_ws", "patches", "texture_override"];
 
     public static string HostDir(string folder, string gameId) => Path.Combine(folder, "mods", gameId);
 
     public static bool NeedsPcsx2(string package, string gameId) => File.Exists(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId, "movies", MovieOverlay.LayerName));
 
-    public static List<string> FindPcsx2Parts(string package, bool usesPnach) => Pcsx2Folders.Where(entry => !(usesPnach && IsPnachFolder(entry.Key)) && HasFiles(FileManagement.ResolveCase(package, entry.Key))).Select(entry => entry.Value).Distinct().ToList();
+    public static List<string> FindPcsx2Parts(string package, bool usesPnach) => Pcsx2Folders.Where(folder => !(usesPnach && IsPnachFolder(folder)) && HasFiles(FileManagement.ResolveCase(package, folder))).ToList();
 
-    public static bool HasOtherParts(string package, bool usesPnach) => Directory.GetDirectories(package).Any(folder => (!Pcsx2Folders.ContainsKey(Path.GetFileName(folder).ToLowerInvariant()) || usesPnach && IsPnachFolder(Path.GetFileName(folder))) && HasFiles(folder));
+    public static bool HasOtherParts(string package, bool usesPnach) => Directory.GetDirectories(package).Any(folder => (!Pcsx2Folders.Contains(Path.GetFileName(folder).ToLowerInvariant()) || usesPnach && IsPnachFolder(Path.GetFileName(folder))) && HasFiles(folder));
 
     public static void Check(string hostDir) {
         if (!Directory.Exists(hostDir)) return;

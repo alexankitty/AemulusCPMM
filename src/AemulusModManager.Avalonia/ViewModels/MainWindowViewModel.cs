@@ -1525,7 +1525,7 @@ public partial class MainWindowViewModel : ObservableObject {
             await InstallIrxLoader(false);
     }
 
-    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nIt has Neutrino {_neutrinoVersion}, which starts the game.";
+    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
 
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
@@ -1574,8 +1574,8 @@ public partial class MainWindowViewModel : ObservableObject {
         var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || (parts[package].Count > 0 || needsPnach.Contains(package)) && !ConsoleFolder.HasOtherParts(package, usesPnach && pnachMods.Contains(package))).ToList();
         var partial = packages.Except(unused).Where(package => parts[package].Count > 0).ToList();
         string NameOf(string package) => _allPackages.FirstOrDefault(other => PackageDirOf(other) == package)?.name ?? Path.GetFileName(package);
-        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} only works in PCSX2, so it's left out").Concat(partial.Select(package => $"{NameOf(package)}: its {string.Join(" and ", parts[package])} only work in PCSX2, so they're left out"))
-            .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} needs {PnachPlugin.PackageName}, so it's left out" : $"{NameOf(package)}: its pnach files need {PnachPlugin.PackageName}, so they're left out")).ToList();
+        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} was skipped as {(parts[package].Count == 0 ? "it only works in PCSX2" : $"it only has a {string.Join(" and a ", parts[package])} folder, which isn't compatible with a PS2")}").Concat(partial.Select(package => $"{NameOf(package)}: included {string.Join(" and ", parts[package])} {(parts[package].Count == 1 ? "folder was skipped as it's" : "folders were skipped as they're")} not compatible with a PS2"))
+            .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} was skipped as its pnach files need {PnachPlugin.PackageName}" : $"{NameOf(package)}: included pnach files were skipped as they need {PnachPlugin.PackageName}")).ToList();
         foreach (var line in lines)
             ParallelLogger.Log($"[WARNING] {line}");
         packages.RemoveAll(unused.Contains);
