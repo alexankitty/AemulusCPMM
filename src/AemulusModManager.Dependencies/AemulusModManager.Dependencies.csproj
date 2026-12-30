@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
@@ -13,6 +13,7 @@
     <ExecutableSuffix Condition="'$(TargetsWindows)' == 'true'">.exe</ExecutableSuffix>
     <NativeCompiler>gcc</NativeCompiler>
     <NativeCompiler Condition="'$(TargetsWindows)' == 'true' And !$([MSBuild]::IsOSPlatform('Windows'))">x86_64-w64-mingw32-gcc</NativeCompiler>
+    <FrameworkFlag>&quot;-p:BeforeTargetFrameworkInferenceTargets=$(MSBuildThisFileDirectory)ToolFramework.targets&quot;</FrameworkFlag>
     <RidFlag Condition="'$(ToolRuntimeIdentifier)' != ''">-r $(ToolRuntimeIdentifier) --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true</RidFlag>
   </PropertyGroup>
 
@@ -47,7 +48,7 @@
 
   <Target Name="BuildDotnetTools">
     <Error Condition="!Exists('$(ModulesFolder)/%(DotnetTool.Project)')" Text="%(DotnetTool.Project) is missing. Run git submodule update --init --recursive first." />
-    <Exec Command="dotnet publish &quot;$(ModulesFolder)/%(DotnetTool.Project)&quot; -c Release $(RidFlag) &quot;--property:PublishDir=$(DependenciesFolder)/%(DotnetTool.Identity)/&quot;" />
+    <Exec Command="dotnet publish &quot;$(ModulesFolder)/%(DotnetTool.Project)&quot; -c Release $(FrameworkFlag) $(RidFlag) &quot;--property:PublishDir=$(DependenciesFolder)/%(DotnetTool.Identity)/&quot;" />
   </Target>
 
   <Target Name="BuildRdbTool">

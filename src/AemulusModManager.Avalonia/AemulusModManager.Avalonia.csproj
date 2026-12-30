@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputType>WinExe</OutputType>
     <Nullable>enable</Nullable>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
@@ -93,11 +93,7 @@
     <PackageReference Include="Octokit" Version="0.49.0" />
     <PackageReference Include="NVorbis" Version="0.10.3" />
     <PackageReference Include="CriFsV2Lib" Version="2.1.0" />
-    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
-    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="7.0.0" />
     <PackageReference Include="Optris.Icons.Avalonia.FontAwesome" Version="12.2.1" />
-    <PackageReference Include="System.Text.Encodings.Web" Version="9.0.4" />
-    <PackageReference Include="System.Text.Json" Version="9.0.4" />
   </ItemGroup>
 
   <ItemGroup>
