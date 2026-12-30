@@ -24,7 +24,6 @@ public class IrxRelease {
     public string PatchLabel { get; }
     public string Serial { get; }
     public string Crc { get; }
-    public string DiscElfName => Regex.Replace(Serial, @"^(\w+)-(\d{3})(\d{2})$", "$1_$2.$3");
 
     private IrxRelease(string folder) {
         PluginDir = Path.Combine(folder, FolderName);

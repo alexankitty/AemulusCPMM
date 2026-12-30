@@ -107,8 +107,10 @@ public class ConfigP3F {
     public string isoPath { get; set; } = "";
     public string elfPath { get; set; } = "";
     public string launcherPath { get; set; } = "";
+    public string pcsx2Path { get; set; } = "";
     public string cheatsPath { get; set; } = "";
     public string cheatsWSPath { get; set; } = "";
+    public string patchesPath { get; set; } = "";
     public string texturesPath { get; set; } = "";
     public bool irxLoaderDeclined { get; set; }
     public string irxLoaderUrl { get; set; } = "";

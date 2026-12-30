@@ -73,6 +73,19 @@ A plugin that does the same as an older package can name it in its `Package.xml`
 
 PCSX2 has to be started once before, so its settings exist. The loader also replaces files from `DATA`, `BTL` and `BGM`, like the HostFS patch did.
 
+# PCSX2 (Persona 3 FES)
+Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak and for a portable PCSX2. You can also pick it in config. Its cheats, patches and textures folders are used from there, also when you moved them in PCSX2. To use other folders, tick `Advanced` in config.
+
+| Folder in a package | Goes to | What Aemulus turns on in PCSX2 |
+|---|---|---|
+| `cheats` | PCSX2's cheats folder | Enable Cheats, and every named cheat in the files |
+| `patches` | PCSX2's patches folder | Every named patch in the files, and Aspect Ratio on Auto so 16:9 patches work |
+| `cheats_ws` | PCSX2's patches folder | The same as `patches`. Old files get a name and 16:9, because PCSX2 no longer has a folder for them |
+| `texture_override` | `textures/SLUS-21621/replacements` | Nothing. Turn on Load Textures in PCSX2 yourself |
+
+* File names have to start with the game's CRC, such as `94A82AAA.MyPatch.pnach`.
+* Everything is set for this game only. A build without the package puts it back, except for what you changed in PCSX2 yourself.
+
 # Installation
 I don't want to deal with packaging, so if you want to run an AUR package or something let me know.
 

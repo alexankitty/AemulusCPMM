@@ -640,7 +640,7 @@ public static class binMerge {
         }
     }
 
-    public static void Restart(string modDir, bool emptySND, string game, string cpkLang, string? cheats, string? cheatsWS, bool empty = false) {
+    public static void Restart(string modDir, bool emptySND, string game, string cpkLang, bool empty = false) {
         ParallelLogger.Log("[INFO] Deleting current mod build...");
 
         // Revert appended cpks for P4G
@@ -690,27 +690,6 @@ public static class binMerge {
             File.Create(Path.Combine(modDir, "dummy.txt")).Dispose();
             MakeCpk(modDir);
         }
-
-        // Delete Aemulus pnaches
-        if (game == "Persona 3 FES" && cheats != null && Directory.Exists(cheats)) {
-            var aemPnaches = Directory.GetFiles(cheats, "*_aem.pnach", SearchOption.TopDirectoryOnly);
-            ParallelLogger.Log($"[INFO] Cleaning {aemPnaches.Length} _aem.pnach file(s) from {cheats}");
-            foreach (var pnach in aemPnaches) {
-                File.Delete(pnach);
-                ParallelLogger.Log($"[INFO] Deleted {Path.GetFileName(pnach)}");
-            }
-        }
-        else if (game == "Persona 3 FES") {
-            ParallelLogger.Log($"[WARNING] Cheats path not set or doesn't exist (cheats={cheats}), skipping _aem.pnach cleanup");
-        }
-        if (game == "Persona 3 FES" && cheatsWS != null && Directory.Exists(cheatsWS)) {
-            var aemPnaches = Directory.GetFiles(cheatsWS, "*_aem.pnach", SearchOption.TopDirectoryOnly);
-            ParallelLogger.Log($"[INFO] Cleaning {aemPnaches.Length} _aem.pnach file(s) from {cheatsWS}");
-            foreach (var pnach in aemPnaches) {
-                File.Delete(pnach);
-                ParallelLogger.Log($"[INFO] Deleted {Path.GetFileName(pnach)}");
-            }
-        }
     }
 
     public static string GetChecksumString(string filePath) {
@@ -731,40 +710,6 @@ public static class binMerge {
         catch (Exception ex) {
             ParallelLogger.Log($"[ERROR] Failed to build {cpkPath}! ({ex.Message})");
             return false;
-        }
-    }
-
-    public static void LoadCheats(List<string> mods, string cheatsDir, IrxRelease? irxLoader) {
-        foreach (var dir in mods) {
-            ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
-            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
-            if (!Directory.Exists(cheatsFolder)) {
-                ParallelLogger.Log($"[INFO] No cheats folder found in {dir}");
-                continue;
-            }
-            foreach (var cheat in FileManagement.FindFiles(cheatsFolder, "*.pnach")) {
-                if (irxLoader != null && IrxLoader.ConflictsWith(irxLoader, cheat)) {
-                    ParallelLogger.Log($"[INFO] Skipping {Path.GetFileName(cheat)}, because it uses the same memory as the IRX loader");
-                    continue;
-                }
-                File.Copy(cheat, Path.Combine(cheatsDir, $"{Path.GetFileNameWithoutExtension(cheat)}_aem.pnach"), true);
-                ParallelLogger.Log($"[INFO] Copied over {Path.GetFileNameWithoutExtension(cheat)}_aem.pnach to {cheatsDir}");
-            }
-        }
-    }
-
-    public static void LoadCheatsWS(List<string> mods, string cheatsDir) {
-        foreach (var dir in mods) {
-            ParallelLogger.Log($"[INFO] Searching for cheats_ws in {dir}...");
-            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats_ws");
-            if (!Directory.Exists(cheatsFolder)) {
-                ParallelLogger.Log($"[INFO] No cheats_ws folder found in {dir}");
-                continue;
-            }
-            foreach (var cheat in FileManagement.FindFiles(cheatsFolder, "*.pnach")) {
-                File.Copy(cheat, Path.Combine(cheatsDir, $"{Path.GetFileNameWithoutExtension(cheat)}_aem.pnach"), true);
-                ParallelLogger.Log($"[INFO] Copied over {Path.GetFileNameWithoutExtension(cheat)}_aem.pnach to {cheatsDir}");
-            }
         }
     }
 

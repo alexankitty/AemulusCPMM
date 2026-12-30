@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Media;
 using AemulusModManager.Avalonia.ViewModels;
+using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia.Views;
 
@@ -80,10 +82,20 @@ public partial class ConfigWindow : Window {
             vm.CheatsPath = result;
     }
 
-    private async void BrowseCheatsWSClick(object? sender, RoutedEventArgs e) {
-        var result = await BrowseFolder("Select Cheats WS Folder");
+    private async void BrowsePatchesClick(object? sender, RoutedEventArgs e) {
+        var result = await BrowseFolder("Select Patches Folder");
         if (result != null && DataContext is ConfigWindowViewModel vm)
-            vm.CheatsWSPath = result;
+            vm.PatchesPath = result;
+    }
+
+    private async void BrowsePcsx2Click(object? sender, RoutedEventArgs e) {
+        var result = await BrowseFolder("Select PCSX2 Config Folder");
+        if (result == null || DataContext is not ConfigWindowViewModel vm) return;
+        var pcsx2 = Pcsx2Folder.Open(result) ?? Pcsx2Folder.Open(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(result)));
+        if (pcsx2 != null)
+            vm.Pcsx2Path = pcsx2.Root;
+        else
+            await new NotificationBox(new DialogWindowViewModel(vm.GameTitle), "There are no PCSX2 settings in this folder. Pick the folder that has inis/PCSX2.ini in it. PCSX2 makes it when you start it for the first time.").ShowDialog(this);
     }
 
     private async void BrowseTexturesClick(object? sender, RoutedEventArgs e) {

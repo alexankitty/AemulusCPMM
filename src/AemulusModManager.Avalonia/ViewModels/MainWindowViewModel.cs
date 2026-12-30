@@ -47,7 +47,8 @@ public partial class MainWindowViewModel : ObservableObject {
     public string? CpkLang { get; set; }
     public string? CpkPath { get; set; }
     public string? CheatsPath { get; set; }
-    public string? CheatsWSPath { get; set; }
+    public string? PatchesPath { get; set; }
+    public string? Pcsx2Path { get; set; }
     public string? TexturesPath { get; set; }
     public string? CpkName { get; set; }
     public string? GameVersion { get; set; }
@@ -261,7 +262,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private void LoadGameConfig() {
         // Reset optional fields
-        CheatsPath = null; CheatsWSPath = null; TexturesPath = null;
+        CheatsPath = null; PatchesPath = null; Pcsx2Path = null; TexturesPath = null;
         ElfPath = null; CpkName = null; GameVersion = null;
         EmptySND = false; UseCpk = false; CreateIso = false; AdvancedLaunchOptions = false;
 
@@ -284,12 +285,14 @@ public partial class MainWindowViewModel : ObservableObject {
                 break;
             case "Persona 3 FES":
                 Config.p3fConfig ??= new ConfigP3F();
+                MovePcsx2Paths(Config.p3fConfig);
                 ModPath = Config.p3fConfig.modDir;
                 GamePath = Config.p3fConfig.isoPath;
                 ElfPath = Config.p3fConfig.elfPath;
                 LauncherPath = Config.p3fConfig.launcherPath;
                 CheatsPath = Config.p3fConfig.cheatsPath;
-                CheatsWSPath = Config.p3fConfig.cheatsWSPath;
+                PatchesPath = Config.p3fConfig.patchesPath;
+                Pcsx2Path = Config.p3fConfig.pcsx2Path;
                 TexturesPath = Config.p3fConfig.texturesPath;
                 AdvancedLaunchOptions = Config.p3fConfig.advancedLaunchOptions;
                 BuildFinished = Config.p3fConfig.buildFinished;
@@ -791,10 +794,10 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (game == "Persona 5 Strikers")
                     global::AemulusModManager.Utilities.KT.Merger.Restart(emptyPath);
                 else if (game == "Persona Q2" || game == "Persona Q")
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath, true);
+                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", true);
                 else
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath);
-                await InstallIrxPlugins(packages);
+                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
+                InstallPcsx2Files(packages, await InstallIrxPlugins(packages));
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
                     await _dialogService.ShowNotification("Finished emptying output folder!");
@@ -832,7 +835,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await Task.Run(() => {
                     var path = Path.Combine(ModPath, "Persona 1 (PSP)", "PSP_GAME");
                     Directory.CreateDirectory(path);
-                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "", null, null);
+                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
                     binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
                     // Copy unchanged files from Original
                     var origDir = Path.Combine(assemblyLocation, "Original", "Persona 1 (PSP)");
@@ -891,7 +894,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 });
 
                 await Task.Run(() => {
-                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath);
+                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
                     AwbMerger.Merge(packages, game, path);
                     binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
 
@@ -921,26 +924,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
                 // Game-specific post-processing
                 var irxLoader = await InstallIrxPlugins(packages);
-                if (game == "Persona 3 FES") {
-                    if (HasFolder(packages, "cheats")) {
-                        if (CheatsPath != null && Directory.Exists(CheatsPath))
-                            binMerge.LoadCheats(packages, CheatsPath, irxLoader);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Cheats Path in config to copy over cheats");
-                    }
-                    if (HasFolder(packages, "cheats_ws")) {
-                        if (CheatsWSPath != null && Directory.Exists(CheatsWSPath))
-                            binMerge.LoadCheatsWS(packages, CheatsWSPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Cheats WS Path in config to copy over cheats_ws");
-                    }
-                    if (HasFolder(packages, "texture_override")) {
-                        if (TexturesPath != null && Directory.Exists(TexturesPath))
-                            binMerge.LoadTextures(packages, TexturesPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
-                    }
-                }
+                InstallPcsx2Files(packages, irxLoader);
 
                 if (game == "Persona 3 Portable") {
                     if (HasFolder(packages, "texture_override")) {
@@ -1006,13 +990,51 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    private string? FindPcsx2Dir() => IrxLoader.FindDataDir(LauncherPath, CheatsPath);
+    private Pcsx2Folder? FindPcsx2() => Pcsx2Folder.Open(Pcsx2Path) ?? Pcsx2Folder.Find(LauncherPath, CheatsPath);
+
+    private static string FolderOr(string? path, string? defaultPath) => (string.IsNullOrEmpty(path) ? defaultPath : path) ?? "";
+
+    private static void MovePcsx2Paths(ConfigP3F config) {
+        var pcsx2 = string.IsNullOrEmpty(config.pcsx2Path) ? Pcsx2Folder.Find(config.launcherPath, config.cheatsPath) : null;
+        if (pcsx2 == null) return;
+        string DropDefault(string path, string defaultPath) => string.IsNullOrEmpty(path) || Path.GetFullPath(Path.TrimEndingDirectorySeparator(path)) == Path.GetFullPath(defaultPath) ? "" : path;
+        config.pcsx2Path = pcsx2.Root;
+        config.cheatsPath = DropDefault(config.cheatsPath, pcsx2.Cheats);
+        config.texturesPath = DropDefault(config.texturesPath, pcsx2.TexturesOf(Pcsx2Game.Persona3Fes));
+        if (Path.GetFileName(Path.TrimEndingDirectorySeparator(config.cheatsWSPath)) is not ("" or "cheats_ws") && DropDefault(config.cheatsWSPath, pcsx2.Cheats) != "")
+            config.patchesPath = DropDefault(config.cheatsWSPath, pcsx2.Patches);
+    }
+
+    private void InstallPcsx2Files(List<string> packages, IrxRelease? irxLoader) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null) return;
+        var pcsx2 = FindPcsx2();
+        var cheatsDir = FolderOr(CheatsPath, pcsx2?.Cheats);
+        var patchesDir = FolderOr(PatchesPath, pcsx2?.Patches);
+        PnachFiles.Clean(new[] { cheatsDir, patchesDir, Config.p3fConfig?.cheatsWSPath });
+        if (cheatsDir == "" || patchesDir == "") {
+            if (packages.Any(package => PnachFiles.HasAny(package) || HasFolder(package, "texture_override")))
+                ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so cheats, patches and textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+            return;
+        }
+
+        var pcsx2Game = Pcsx2Game.Read(ElfPath, GamePath) ?? Pcsx2Game.Persona3Fes;
+        var pnaches = new PnachFiles();
+        pnaches.Install(packages, pcsx2Game, cheatsDir, patchesDir, irxLoader);
+        var settings = new List<Pcsx2Setting>();
+        if (pnaches.HasCheats) settings.Add(Pcsx2GameSettings.Cheats);
+        if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
+        if (pcsx2 != null)
+            Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
+        if (HasFolder(packages, "texture_override"))
+            binMerge.LoadTextures(packages, FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game)));
+    }
 
     private IrxRelease? FindInstalledLoader() {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
         var release = gameId == null ? null : IrxRelease.Load(gameId);
-        var dataDir = FindPcsx2Dir();
-        return release != null && dataDir != null && IrxLoader.IsInstalled(release, dataDir) ? release : null;
+        var pcsx2 = FindPcsx2();
+        return release != null && pcsx2 != null && IrxLoader.IsInstalled(release, pcsx2) ? release : null;
     }
 
     private async Task<string?> GetLoaderArchive() {
@@ -1029,9 +1051,9 @@ public partial class MainWindowViewModel : ObservableObject {
     public async Task<bool> InstallIrxLoader(bool replace) {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
         if (gameId == null) return false;
-        var dataDir = FindPcsx2Dir();
-        if (dataDir == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's settings. Start PCSX2 once, or set the Cheats Folder in config.");
+        var pcsx2 = FindPcsx2();
+        if (pcsx2 == null) {
+            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config.");
             return false;
         }
         try {
@@ -1041,7 +1063,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (archive == null) return false;
                 release = IrxRelease.Import(archive, gameId);
             }
-            if (release == null || !IrxLoader.Install(release, dataDir)) return false;
+            if (release == null || !IrxLoader.Install(release, pcsx2)) return false;
         }
         catch (HttpRequestException ex) {
             ParallelLogger.Log($"[ERROR] Couldn't download the IRX loader ({ex.Message})");
@@ -1054,15 +1076,15 @@ public partial class MainWindowViewModel : ObservableObject {
     public void RemoveIrxLoader() {
         var release = FindInstalledLoader();
         if (release != null)
-            IrxLoader.Uninstall(release, FindPcsx2Dir()!);
+            IrxLoader.Uninstall(release, FindPcsx2()!);
         SetLoaderDeclined(true);
     }
 
     private bool HasIrxLoader() {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
-        var dataDir = FindPcsx2Dir();
+        var pcsx2 = FindPcsx2();
         var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
-        return FindInstalledLoader() != null || gameId != null && dataDir != null && !string.IsNullOrEmpty(hostDir) && IrxLoader.IsSetUpByHand(dataDir, Path.Combine(hostDir, IrxRelease.FolderName, gameId));
+        return FindInstalledLoader() != null || gameId != null && pcsx2 != null && !string.IsNullOrEmpty(hostDir) && IrxLoader.IsSetUpByHand(pcsx2, Path.Combine(hostDir, IrxRelease.FolderName, gameId));
     }
 
     private bool NeedsLoader(Package package) => _allPackages.Any(other => other.path == package.path && other.needsLoader);
@@ -1084,8 +1106,8 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public async Task SetUpIrxLoader() {
-        if (FindPcsx2Dir() == null && _dialogService != null)
-            await _dialogService.ShowNotification("Couldn't find PCSX2's settings. Start PCSX2 once, or set the Cheats Folder in config, then click the warning on the package.");
+        if (FindPcsx2() == null && _dialogService != null)
+            await _dialogService.ShowNotification("Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config, then click the warning on the package.");
         else
             await InstallIrxLoader(false);
     }
@@ -1106,7 +1128,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
         if (hostDir == null) return release;
         await Task.Run(() => {
-            if (hasPlugins && release != null) IrxLoader.CheckGame(release, ElfPath, GamePath);
+            if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(ElfPath, GamePath));
             IrxPlugins.Install(packages, gameId, hostDir, release);
         });
         return release;
@@ -1123,7 +1145,9 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => Directory.Exists(FileManagement.ResolveCase(package, folder)));
+    private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => HasFolder(package, folder));
+
+    private static bool HasFolder(string package, string folder) => Directory.Exists(FileManagement.ResolveCase(package, folder));
 
     private static string? FindCheatIni(string modDir, params string[] names) {
         var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(modDir));
@@ -1352,7 +1376,8 @@ public partial class MainWindowViewModel : ObservableObject {
             LauncherPath = LauncherPath ?? "",
             ElfPath = ElfPath ?? "",
             CheatsPath = CheatsPath ?? "",
-            CheatsWSPath = CheatsWSPath ?? "",
+            PatchesPath = PatchesPath ?? "",
+            Pcsx2Path = FindPcsx2()?.Root ?? "",
             TexturesPath = TexturesPath ?? "",
             CpkName = CpkName ?? "",
             EmptySND = EmptySND,
@@ -1389,12 +1414,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 vm.ElfLabel = "P3F ELF Path";
                 vm.ShowLauncherPath = true;
                 vm.LauncherLabel = "PCSX2 Path";
-                vm.ShowCheatsPath = true;
-                vm.CheatsLabel = "Cheats Folder";
-                vm.ShowCheatsWSPath = true;
-                vm.CheatsWSLabel = "Cheats WS Folder";
-                vm.ShowTexturesPath = true;
-                vm.TexturesLabel = "Textures Folder";
+                vm.ShowPcsx2 = true;
+                vm.SeparateFolders = new[] { CheatsPath, PatchesPath, TexturesPath }.Any(path => !string.IsNullOrEmpty(path));
                 vm.ShowAdvancedLaunch = true;
                 break;
             case "Persona 3 Portable":
@@ -1529,8 +1550,11 @@ public partial class MainWindowViewModel : ObservableObject {
         LauncherPath = configVm.LauncherPath;
         ElfPath = configVm.ElfPath;
         CheatsPath = configVm.CheatsPath;
-        CheatsWSPath = configVm.CheatsWSPath;
+        PatchesPath = configVm.PatchesPath;
+        Pcsx2Path = configVm.Pcsx2Path;
         TexturesPath = configVm.TexturesPath;
+        if (configVm.ShowPcsx2 && !configVm.SeparateFolders)
+            CheatsPath = PatchesPath = TexturesPath = "";
         EmptySND = configVm.EmptySND;
         UseCpk = configVm.UseCpk;
         CreateIso = configVm.CreateIso;
@@ -1561,7 +1585,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 Config.p3fConfig.elfPath = ElfPath;
                 Config.p3fConfig.launcherPath = LauncherPath;
                 Config.p3fConfig.cheatsPath = CheatsPath;
-                Config.p3fConfig.cheatsWSPath = CheatsWSPath;
+                Config.p3fConfig.patchesPath = PatchesPath;
+                Config.p3fConfig.pcsx2Path = Pcsx2Path;
                 Config.p3fConfig.texturesPath = TexturesPath;
                 Config.p3fConfig.advancedLaunchOptions = AdvancedLaunchOptions;
                 Config.p3fConfig.buildFinished = BuildFinished;
