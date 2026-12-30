@@ -16,6 +16,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private string _defaultPatches = "";
     [ObservableProperty] private string _defaultTextures = "";
     [ObservableProperty] private bool _separateFolders;
+    [ObservableProperty] private Pcsx2Resolution? _resolution;
+    [ObservableProperty] private int _resolutionIndex;
     [ObservableProperty] private string _texturesPath = "";
     [ObservableProperty] private string _elfPath = "";
     [ObservableProperty] private string _cpkName = "";
@@ -53,11 +55,14 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showAdvancedLaunch;
     [ObservableProperty] private bool _showIrxLoader;
 
+    private string? _resolutionRoot;
+
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";
     public string CheatsLabel { get; set; } = "Cheats Folder";
     public string TexturesLabel { get; set; } = "Textures Folder";
     public string ElfLabel { get; set; } = "ELF Path";
+    public Pcsx2Game Pcsx2Game { get; set; } = Pcsx2Game.Persona3Fes;
     public List<string> Languages { get; set; } = new();
     public List<string> CpkFormats { get; set; } = new();
     public List<string> Versions { get; set; } = new();
@@ -68,12 +73,17 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     partial void OnPcsx2PathChanged(string value) => ShowPcsx2Folders();
 
+    partial void OnResolutionChanged(Pcsx2Resolution? value) => ResolutionIndex = value?.Selected ?? -1;
+
     private void ShowPcsx2Folders() {
         if (!ShowPcsx2) return;
         ShowCheatsPath = ShowPatchesPath = ShowTexturesPath = SeparateFolders;
         var pcsx2 = Pcsx2Folder.Open(Pcsx2Path);
+        if (pcsx2 == null || Resolution == null || pcsx2.Root != _resolutionRoot)
+            Resolution = pcsx2 == null ? null : new Pcsx2Resolution(pcsx2, Pcsx2Game);
+        _resolutionRoot = pcsx2?.Root;
         DefaultCheats = pcsx2?.Cheats ?? "";
         DefaultPatches = pcsx2?.Patches ?? "";
-        DefaultTextures = pcsx2?.TexturesOf(Pcsx2Game.Persona3Fes) ?? "";
+        DefaultTextures = pcsx2?.TexturesOf(Pcsx2Game) ?? "";
     }
 }

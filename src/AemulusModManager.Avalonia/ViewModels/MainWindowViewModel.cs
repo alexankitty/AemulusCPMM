@@ -1414,6 +1414,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 vm.ElfLabel = "P3F ELF Path";
                 vm.ShowLauncherPath = true;
                 vm.LauncherLabel = "PCSX2 Path";
+                vm.Pcsx2Game = Pcsx2Game.Read(ElfPath, GamePath) ?? Pcsx2Game.Persona3Fes;
                 vm.ShowPcsx2 = true;
                 vm.SeparateFolders = new[] { CheatsPath, PatchesPath, TexturesPath }.Any(path => !string.IsNullOrEmpty(path));
                 vm.ShowAdvancedLaunch = true;
@@ -1555,6 +1556,7 @@ public partial class MainWindowViewModel : ObservableObject {
         TexturesPath = configVm.TexturesPath;
         if (configVm.ShowPcsx2 && !configVm.SeparateFolders)
             CheatsPath = PatchesPath = TexturesPath = "";
+        configVm.Resolution?.Select(configVm.ResolutionIndex);
         EmptySND = configVm.EmptySND;
         UseCpk = configVm.UseCpk;
         CreateIso = configVm.CreateIso;

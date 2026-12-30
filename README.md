@@ -83,6 +83,7 @@ Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak
 | `cheats_ws` | PCSX2's patches folder | The same as `patches`. Old files get a name and 16:9, because PCSX2 no longer has a folder for them |
 | `texture_override` | `textures/SLUS-21621/replacements` | Nothing. Turn on Load Textures in PCSX2 yourself |
 
+* `Render Resolution` in config sets PCSX2's internal resolution for this game. It starts at what PCSX2 already uses.
 * File names have to start with the game's CRC, such as `94A82AAA.MyPatch.pnach`.
 * Everything is set for this game only. A build without the package puts it back, except for what you changed in PCSX2 yourself.
 
