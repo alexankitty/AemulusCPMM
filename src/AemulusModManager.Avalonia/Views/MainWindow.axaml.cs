@@ -309,6 +309,15 @@ public partial class MainWindow : Window {
         e.Handled = true;
 
         var paths = GetDroppedPaths(e.DataTransfer);
+        var mayBeClipboard = OperatingSystem.IsLinux() && X11Drop.MayBeClipboard();
+        if (mayBeClipboard && ViewModel.IsUiEnabled && _dialogService != null) {
+            const string advice = "To drop another file, copy it in your file manager first and then drop it, or add it with the + button.";
+            if (paths.Length == 0) {
+                await _dialogService.ShowNotification($"Hyprland gave Aemulus what you last copied instead of what you dropped, so nothing was added.\n\n{advice}");
+                return;
+            }
+            if (!await _dialogService.ShowNotification($"Hyprland can mix up what you drop with what you last copied. Did you drop {(paths.Length == 1 ? "this" : "these")}?\n\n{string.Join("\n", paths.Select(path => Uri.UnescapeDataString(Path.GetFileName(path.TrimEnd('/')))))}\n\n{advice}", false)) return;
+        }
         if (paths.Length == 0 || !ViewModel.IsUiEnabled) {
             if (_dialogService != null) await _dialogService.ShowNotification(paths.Length == 0 ? "Aemulus couldn't find a file in what you dropped. Drop a package's folder, .zip, .7z or .rar, or a loadout's .xml." : "Aemulus is still busy. Drop it again once that's done.");
             return;

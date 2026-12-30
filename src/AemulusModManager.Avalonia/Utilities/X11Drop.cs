@@ -26,7 +26,11 @@ public static class X11Drop {
     [DllImport(Library)] private static extern int XGetWindowProperty(nint display, nint window, nint property, nint offset, nint length, int delete, nint type, out nint actualType, out int format, out nint count, out nint rest, out nint data);
     [DllImport(Library)] private static extern int XFree(nint data);
 
-    public static string ReadUriList() {
+    public static bool IsHyprland => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE"));
+
+    public static bool MayBeClipboard() => IsHyprland && ReadUriList() is { Length: > 0 } dropped && dropped == ReadUriList("CLIPBOARD");
+
+    public static string ReadUriList(string selection = "XdndSelection") {
         nint display;
         try {
             display = XOpenDisplay(0);
@@ -39,7 +43,7 @@ public static class X11Drop {
         try {
             var window = XCreateSimpleWindow(display, XDefaultRootWindow(display), 0, 0, 1, 1, 0, 0, 0);
             var target = XInternAtom(display, "text/uri-list", 0);
-            XConvertSelection(display, XInternAtom(display, "XdndSelection", 0), target, target, window, 0);
+            XConvertSelection(display, XInternAtom(display, selection, 0), target, target, window, 0);
             XFlush(display);
             var watch = Stopwatch.StartNew();
             while (XCheckTypedWindowEvent(display, window, SelectionNotify, result) == 0) {
