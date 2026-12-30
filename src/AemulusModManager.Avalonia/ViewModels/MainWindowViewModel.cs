@@ -87,6 +87,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private int _statsRequest;
     private string _neutrinoVersion = "";
     private const int MaxNamesInQuestion = 5;
+    private const int MaxNamesInDelete = 20;
     private bool _askedForLoader;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
@@ -101,6 +102,9 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _hasIrxSource;
     [ObservableProperty] private bool _hasRebuiltIrx;
     [ObservableProperty] private bool _hasLeftOutFiles;
+    [ObservableProperty] private PackageMenu _menu = new([], "");
+    public IReadOnlyList<DisplayedMetadata> SelectedPackages { get; set; } = [];
+    public Action<IReadOnlyList<DisplayedMetadata>>? SelectPackages;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
@@ -642,35 +646,57 @@ public partial class MainWindowViewModel : ObservableObject {
         SavePackages();
     }
 
-    public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) {
-        package.enabled = enabled;
-        var changed = _packageList.Where(p => p.path == package.path && p.enabled != enabled).ToList();
+    public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) => TogglePackages([package], enabled);
+
+    public void TogglePackages(IReadOnlyList<DisplayedMetadata> packages, bool enabled) {
+        packages = packages.Where(package => !enabled || !package.needsLoader).ToList();
+        foreach (var package in packages)
+            package.enabled = enabled;
+        var paths = packages.Select(package => package.path).ToHashSet();
+        var changed = _packageList.Where(p => paths.Contains(p.path) && p.enabled != enabled).ToList();
         if (changed.Count == 0) return;
         foreach (var p in changed)
             p.enabled = enabled;
         UpdatePackages();
     }
 
-    public void MovePackage(int oldIndex, int newIndex) {
-        if (oldIndex < 0 || newIndex < 0 ||
-            oldIndex >= DisplayedPackages.Count || newIndex >= DisplayedPackages.Count)
-            return;
+    public void MovePackages(IReadOnlyList<DisplayedMetadata> packages, DisplayedMetadata target, bool after) {
+        var moved = DisplayedPackages.Where(packages.Contains).ToList();
+        if (moved.Count == 0 || moved.Contains(target)) return;
 
         // Avalonia DataGrid does not handle ObservableCollection.Move correctly -
         // use Remove + Insert so it gets separate Remove/Add CollectionChanged events.
-        var item = DisplayedPackages[oldIndex];
-        var target = DisplayedPackages[newIndex];
-        if (item == target) return;
-        DisplayedPackages.RemoveAt(oldIndex);
-        DisplayedPackages.Insert(newIndex, item);
-        _allPackages.Remove(item);
-        _allPackages.Insert(_allPackages.IndexOf(target) + (newIndex > oldIndex ? 1 : 0), item);
+        foreach (var list in new IList<DisplayedMetadata>[] { DisplayedPackages, _allPackages }) {
+            foreach (var package in moved)
+                list.Remove(package);
+            var index = list.IndexOf(target) + (after ? 1 : 0);
+            foreach (var package in moved)
+                list.Insert(index++, package);
+        }
 
         // Rebuild package list order
         var order = _allPackages.Select(p => p.path).ToList();
         _packageList = new ObservableCollection<Package>(_packageList.OrderBy(p => (uint)order.IndexOf(p.path)));
         SavePackages();
+        SelectPackages?.Invoke(moved);
     }
+
+    private void MoveSelection(bool toEnd) {
+        var others = DisplayedPackages.Except(SelectedPackages).ToList();
+        if (others.Count > 0) MovePackages(SelectedPackages, toEnd ? others[^1] : others[0], toEnd);
+    }
+
+    [RelayCommand]
+    private void MoveToTop() => MoveSelection(false);
+
+    [RelayCommand]
+    private void MoveToBottom() => MoveSelection(true);
+
+    [RelayCommand]
+    private void TurnOn() => TogglePackages(SelectedPackages, true);
+
+    [RelayCommand]
+    private void TurnOff() => TogglePackages(SelectedPackages, false);
 
     #endregion
 
@@ -2301,13 +2327,22 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     [RelayCommand]
-    private void OpenPackageFolder() {
-        if (SelectedPackage == null || string.IsNullOrEmpty(SelectedPackage.path)) return;
-        var path = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path);
-        if (!Directory.Exists(path)) return;
+    private void OpenPackageFolder() => OpenFolder(SelectedPackage?.path);
+
+    [RelayCommand]
+    private void OpenPackagesFolder() => OpenFolder("");
+
+    public void UpdateMenu(bool isForPackages) {
+        var isSingle = isForPackages && SelectedPackages.Count == 1;
+        Menu = new PackageMenu(isForPackages ? SelectedPackages : [], SelectedGame) { CanConfigure = isSingle && HasPackageSettings, CanRebuildIrx = isSingle && HasIrxSource, CanUseOriginalIrx = isSingle && HasRebuiltIrx, CanUseLeftOutFiles = isSingle && HasLeftOutFiles };
+    }
+
+    private void OpenFolder(string? package) {
+        var path = Path.Combine(_dataDir, "Packages", SelectedGame, package ?? "");
+        if (package == null || !Directory.Exists(path)) return;
         try {
             Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-            AppendConsole($"[INFO] Opened Packages/{SelectedGame}/{SelectedPackage.path}");
+            AppendConsole($"[INFO] Opened Packages/{SelectedGame}{(package == "" ? "" : $"/{package}")}");
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] Couldn't open folder: {ex.Message}");
@@ -2382,18 +2417,22 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private async Task DeletePackage() {
-        if (SelectedPackage == null || string.IsNullOrEmpty(SelectedPackage.path)) return;
-        if (_dialogService == null) return;
+        var packages = SelectedPackages.Where(package => !string.IsNullOrEmpty(package.path)).ToList();
+        if (packages.Count == 0 || _dialogService == null) return;
 
-        var confirmed = await _dialogService.ShowConfirmation(
-            $"Are you sure you want to delete Packages/{SelectedGame}/{SelectedPackage.path}?");
+        var names = packages.Take(MaxNamesInDelete).Select(package => $"- {package.name}{(package.name == package.path ? "" : $" ({package.path})")}").ToList();
+        if (packages.Count > names.Count) names.Add($"- {packages.Count - names.Count} more");
+        var confirmed = await _dialogService.ShowConfirmation(packages.Count == 1
+            ? $"Are you sure you want to delete Packages/{SelectedGame}/{packages[0].path}?"
+            : $"Are you sure you want to delete these {packages.Count} packages from Packages/{SelectedGame}?\n\n{string.Join('\n', names)}");
         if (!confirmed) return;
 
-        var path = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path);
-        if (Directory.Exists(path)) {
+        foreach (var package in packages) {
+            var path = PackageDirOf(package);
+            if (!Directory.Exists(path)) continue;
             try {
                 Directory.Delete(path, true);
-                AppendConsole($"[INFO] Deleted Packages/{SelectedGame}/{SelectedPackage.path}");
+                AppendConsole($"[INFO] Deleted Packages/{SelectedGame}/{package.path}");
             }
             catch (Exception ex) {
                 AppendConsole($"[ERROR] Couldn't delete package: {ex.Message}");
@@ -2466,38 +2505,36 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     [RelayCommand]
-    private void HidePackage() {
-        if (SelectedPackage == null) return;
-        SelectedPackage.hidden = true;
-        foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
-            p.hidden = true;
-        AppendConsole($"[INFO] Hid {SelectedPackage.name}. It won't be built until you unhide it");
-        SavePackages();
-        ApplySearch();
-    }
+    private void HidePackage() => SetHidden(true);
 
     [RelayCommand]
-    private void UnhidePackage() {
-        if (SelectedPackage == null) return;
-        SelectedPackage.hidden = false;
-        foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
-            p.hidden = false;
-        AppendConsole($"[INFO] Unhid {SelectedPackage.name}");
+    private void UnhidePackage() => SetHidden(false);
+
+    private void SetHidden(bool hidden) {
+        var packages = SelectedPackages;
+        foreach (var package in packages.Where(package => package.hidden != hidden)) {
+            package.hidden = hidden;
+            foreach (var p in _packageList.Where(p => p.path == package.path))
+                p.hidden = hidden;
+            AppendConsole(hidden ? $"[INFO] Hid {package.name}. It won't be built until you unhide it" : $"[INFO] Unhid {package.name}");
+        }
         SavePackages();
         ApplySearch();
+        SelectPackages?.Invoke(packages);
     }
 
     [RelayCommand]
     private async Task UpdateSelectedPackage() {
-        if (SelectedPackage == null || !UpdatesEnabled || _dialogService == null) return;
+        var packages = SelectedPackages.ToArray();
+        if (packages.Length == 0 || !UpdatesEnabled || _dialogService == null) return;
 
         IsUiEnabled = false;
         try {
             _cancellationToken = new CancellationTokenSource();
             _updating = true;
-            AppendConsole($"[INFO] Checking for updates for {SelectedPackage.name}...");
+            AppendConsole($"[INFO] Checking for updates for {JoinNames(packages.Select(package => package.name).ToList())}...");
             var updater = new PackageUpdater(_dialogService) { DeleteOldVersions = DeleteOldVersions };
-            await updater.CheckForUpdate(new[] { SelectedPackage }, SelectedGame, _cancellationToken);
+            await updater.CheckForUpdate(packages, SelectedGame, _cancellationToken);
             _updating = false;
 
             var configTemp = Path.Combine(_configPath, "temp");
@@ -2740,11 +2777,7 @@ public partial class MainWindowViewModel : ObservableObject {
         AppendConsole(DarkMode ? "[INFO] Switched to dark mode." : "[INFO] Switched to light mode.");
     }
 
-    public void ToggleSelectedPackageEnabled() {
-        if (SelectedPackage == null || SelectedPackage.needsLoader) return;
-        var newState = !SelectedPackage.enabled;
-        TogglePackageEnabled(SelectedPackage, newState);
-    }
+    public void ToggleSelectedPackageEnabled() => TogglePackages(SelectedPackages, SelectedPackages.Any(package => !package.enabled && !package.needsLoader));
 
     #endregion
 

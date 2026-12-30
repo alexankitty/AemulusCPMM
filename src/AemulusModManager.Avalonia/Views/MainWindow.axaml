@@ -377,49 +377,75 @@
                                           CanUserReorderColumns="False"
                                           CanUserResizeColumns="True"
                                           CanUserSortColumns="False"
-                                          SelectionMode="Single"
+                                          SelectionMode="Extended"
                                           IsReadOnly="False"
                                           DragDrop.AllowDrop="True"
                                           KeyDown="PackageGrid_KeyDown">
                                     <DataGrid.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="Open Package Folder" Command="{Binding OpenPackageFolderCommand}">
+                                            <MenuItem Header="Add Packages" Click="AddPackage_Click" IsVisible="{Binding Menu.IsEmpty}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-plus" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Create New Package" Click="CreatePackage_Click" IsVisible="{Binding Menu.IsEmpty}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-file-circle-plus" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Open Packages Folder" Command="{Binding OpenPackagesFolderCommand}" IsVisible="{Binding Menu.IsEmpty}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-folder-open" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Configure" Command="{Binding ConfigurePackageCommand}" IsVisible="{Binding HasPackageSettings}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-sliders" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Edit Metadata" Command="{Binding EditPackageMetadataCommand}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-pen" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Zip Package" Command="{Binding ZipPackageCommand}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-file-zipper" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Convert to CPK Structure" Command="{Binding ConvertCPKCommand}"
-                                                      IsVisible="{Binding SelectedGame, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-right-left" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Check For Updates" Command="{Binding UpdateSelectedPackageCommand}">
+                                            <MenuItem Header="Check All For Updates" Command="{Binding UpdateAllPackagesCommand}" IsVisible="{Binding Menu.IsEmpty}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-download" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Rebuild IRX" Command="{Binding RebuildIrxCommand}" IsVisible="{Binding HasIrxSource}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-hammer" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Use Original IRX" Command="{Binding UseOriginalIrxCommand}" IsVisible="{Binding HasRebuiltIrx}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Use Left Out Files" Command="{Binding UseLeftOutFilesCommand}" IsVisible="{Binding HasLeftOutFiles}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <Separator/>
-                                            <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}" IsVisible="{Binding !SelectedPackage.hidden, FallbackValue=False}">
-                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-eye-slash" FontSize="14"/></MenuItem.Icon>
-                                            </MenuItem>
-                                            <MenuItem Header="Unhide Package" Command="{Binding UnhidePackageCommand}" IsVisible="{Binding SelectedPackage.hidden, FallbackValue=False}">
+                                            <MenuItem Header="{Binding ShowHiddenPackages, Converter={StaticResource HiddenTextConverter}}" Command="{Binding ToggleShowHiddenCommand}" IsVisible="{Binding Menu.IsEmpty}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
-                                            <Separator/>
-                                            <MenuItem Header="Delete Package" Command="{Binding DeletePackageCommand}">
+                                            <MenuItem Header="Open Package Folder" Command="{Binding OpenPackageFolderCommand}" IsVisible="{Binding Menu.IsSingle}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-folder-open" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Configure" Command="{Binding ConfigurePackageCommand}" IsVisible="{Binding Menu.CanConfigure}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-sliders" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Edit Metadata" Command="{Binding EditPackageMetadataCommand}" IsVisible="{Binding Menu.IsSingle}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-pen" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Zip Package" Command="{Binding ZipPackageCommand}" IsVisible="{Binding Menu.IsSingle}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-file-zipper" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Convert to CPK Structure" Command="{Binding ConvertCPKCommand}" IsVisible="{Binding Menu.CanConvertCpk}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-right-left" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Turn On" Command="{Binding TurnOnCommand}" IsVisible="{Binding Menu.IsSeveral}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-square-check" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Turn Off" Command="{Binding TurnOffCommand}" IsVisible="{Binding Menu.IsSeveral}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-square" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Check For Updates" Command="{Binding UpdateSelectedPackageCommand}" IsVisible="{Binding !Menu.IsEmpty}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-download" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Rebuild IRX" Command="{Binding RebuildIrxCommand}" IsVisible="{Binding Menu.CanRebuildIrx}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-hammer" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Use Original IRX" Command="{Binding UseOriginalIrxCommand}" IsVisible="{Binding Menu.CanUseOriginalIrx}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Use Left Out Files" Command="{Binding UseLeftOutFilesCommand}" IsVisible="{Binding Menu.CanUseLeftOutFiles}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator IsVisible="{Binding !Menu.IsEmpty}"/>
+                                            <MenuItem Header="Move to Top" Command="{Binding MoveToTopCommand}" IsVisible="{Binding !Menu.IsEmpty}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-angles-up" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Move to Bottom" Command="{Binding MoveToBottomCommand}" IsVisible="{Binding !Menu.IsEmpty}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-angles-down" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="{Binding Menu.Name, StringFormat='Hide {0}'}" Command="{Binding HidePackageCommand}" IsVisible="{Binding Menu.HasVisible}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-eye-slash" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="{Binding Menu.Name, StringFormat='Unhide {0}'}" Command="{Binding UnhidePackageCommand}" IsVisible="{Binding Menu.HasHidden}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-eye" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator IsVisible="{Binding !Menu.IsEmpty}"/>
+                                            <MenuItem Header="{Binding Menu.Name, StringFormat='Delete {0}'}" Command="{Binding DeletePackageCommand}" IsVisible="{Binding !Menu.IsEmpty}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-trash" FontSize="14" Foreground="#ff4444"/></MenuItem.Icon>
                                             </MenuItem>
                                         </ContextMenu>
@@ -431,7 +457,7 @@
                                                 <DataTemplate>
                                                     <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !needsLoader}"
                                                               HorizontalAlignment="Center"
-                                                              IsCheckedChanged="OnPackageCheckedChanged"/>
+                                                              Click="PackageCheckBox_Click" IsCheckedChanged="OnPackageCheckedChanged"/>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>

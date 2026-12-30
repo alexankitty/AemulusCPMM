@@ -49,6 +49,7 @@ public partial class MainWindow : Window {
     private PointerPressedEventArgs? _triggerEvent;
     private bool _dragLock;
     private bool _dragCaptured;
+    private DataGridRow? _pressedInSelection;
     public string[]? Args;
 
     public MainWindow() : this(null) { }
@@ -89,7 +90,19 @@ public partial class MainWindow : Window {
         PackageGrid.UnloadingRow += OnPackageGridRowUnloading;
         PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
         PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, RoutingStrategies.Bubble, handledEventsToo: true);
+        PackageGrid.AddHandler(ContextRequestedEvent, OnPackageGridContextRequested, RoutingStrategies.Tunnel);
+        PackageGrid.SelectionChanged += (_, _) => ViewModel.SelectedPackages = PackageGrid.SelectedItems.OfType<DisplayedMetadata>().ToList();
+        ViewModel.SelectPackages = packages => {
+            PackageGrid.SelectedItems.Clear();
+            foreach (var package in packages.Where(ViewModel.DisplayedPackages.Contains))
+                PackageGrid.SelectedItems.Add(package);
+        };
     }
+
+    private void OnPackageGridContextRequested(object? sender, ContextRequestedEventArgs e) =>
+        ViewModel.UpdateMenu(ViewModel.SelectedPackages.Count > 0 && (!e.TryGetPosition(PackageGrid, out _) || IsInRow(e.Source)));
+
+    private static bool IsInRow(object? source) => (source as Visual)?.FindAncestorOfType<DataGridRow>(true) != null;
 
     private void ShowTypeColumn() => PackageGrid.Columns.Single(column => column.Header is "Type").IsVisible = IrxRelease.GameIdOf(ViewModel.SelectedGame) != null;
 
@@ -136,6 +149,11 @@ public partial class MainWindow : Window {
         _triggerEvent = e;
         _dragLock = true;
         _dragCaptured = true;
+        _pressedInSelection = null;
+        if (e.KeyModifiers == KeyModifiers.None && ViewModel.SelectedPackages.Count > 1 && row.DataContext is DisplayedMetadata package && ViewModel.SelectedPackages.Contains(package) && (e.Source as Visual)?.FindAncestorOfType<Button>(true) == null) {
+            _pressedInSelection = row;
+            e.Handled = true;
+        }
     }
 
     private async void OnRowPointerMoved(object? sender, PointerEventArgs e) {
@@ -152,6 +170,7 @@ public partial class MainWindow : Window {
 
         var triggerEvent = _triggerEvent;
         _triggerEvent = null;
+        _pressedInSelection = null;
         _dropFromIndex = _dragRowIndex;
 
         var data = new DataTransfer();
@@ -165,6 +184,8 @@ public partial class MainWindow : Window {
     }
 
     private void OnRowPointerReleased(object? sender, PointerReleasedEventArgs e) {
+        if (_pressedInSelection?.DataContext is DisplayedMetadata package) PackageGrid.SelectedItem = package;
+        _pressedInSelection = null;
         if (!_dragCaptured) return;
         _triggerEvent = null;
         _dragLock = false;
@@ -198,8 +219,13 @@ public partial class MainWindow : Window {
         var toIndex = -1;
         for (int i = 0; i < list.Count; i++)
             if (ReferenceEquals(list[i], destItem)) { toIndex = i; break; }
-        if (toIndex >= 0 && fromIndex != toIndex)
-            ViewModel.MovePackage(fromIndex, toIndex);
+        MoveDragged(fromIndex, toIndex);
+    }
+
+    private void MoveDragged(int fromIndex, int toIndex) {
+        var list = ViewModel.DisplayedPackages;
+        if (fromIndex < 0 || toIndex < 0 || fromIndex >= list.Count || toIndex >= list.Count || fromIndex == toIndex) return;
+        ViewModel.MovePackages(ViewModel.SelectedPackages.Contains(list[fromIndex]) ? ViewModel.SelectedPackages : [list[fromIndex]], list[toIndex], toIndex > fromIndex);
     }
 
     private void OnPackageGridDragOver(object? sender, DragEventArgs e) {
@@ -216,9 +242,7 @@ public partial class MainWindow : Window {
         e.Handled = true;
 
         var pos = e.GetPosition(PackageGrid);
-        var toIndex = GetRowIndexAtY(pos.Y);
-        if (toIndex >= 0 && fromIndex != toIndex)
-            ViewModel.MovePackage(fromIndex, toIndex);
+        MoveDragged(fromIndex, GetRowIndexAtY(pos.Y));
     }
 
     private int GetRowIndexAtY(double yInGrid) {
@@ -421,6 +445,11 @@ public partial class MainWindow : Window {
     private async void IrxProblem_Click(object? sender, RoutedEventArgs e) {
         if (sender is Button { DataContext: DisplayedMetadata package })
             await ViewModel.ResolveIrxProblem(package);
+    }
+
+    private void PackageCheckBox_Click(object? sender, RoutedEventArgs e) {
+        if (sender is CheckBox { DataContext: DisplayedMetadata package } checkBox && ViewModel.SelectedPackages.Contains(package))
+            ViewModel.TogglePackages(ViewModel.SelectedPackages, checkBox.IsChecked == true);
     }
 
     private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
