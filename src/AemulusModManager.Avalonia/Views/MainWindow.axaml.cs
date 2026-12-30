@@ -383,10 +383,9 @@ public partial class MainWindow : Window {
         };
         configWindow.IrxLoaderRequested += async install => {
             ViewModel.ApplyConfigChanges(configVm);
-            if (install)
-                return await ViewModel.InstallIrxLoader(true) || configVm.HasIrxLoader;
-            ViewModel.RemoveIrxLoader();
-            return false;
+            if (install) await ViewModel.InstallIrxLoader(true);
+            else ViewModel.RemoveIrxLoader();
+            return ViewModel.IsLoaderInPcsx2;
         };
         configWindow.RegisterProtocolRequested += async () => {
             if (_dialogService != null)

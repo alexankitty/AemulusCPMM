@@ -30,6 +30,8 @@ public static class IrxLoader {
         return File.Exists(Path.Combine(pcsx2.Patches, release.PatchName)) && settings.GetAll("Patches", "Enable").Contains(release.PatchLabel);
     }
 
+    public static bool IsOutdated(IrxRelease release, Pcsx2Folder pcsx2) => !File.ReadAllBytes(Path.Combine(pcsx2.Patches, release.PatchName)).AsSpan().SequenceEqual(File.ReadAllBytes(release.PatchPath));
+
     public static bool IsSetUpByHand(Pcsx2Folder pcsx2, string pluginDir) {
         if (!File.Exists(FileManagement.ResolveCase(pluginDir, IrxRelease.CoreName)) || !Directory.Exists(pcsx2.Patches)) return false;
         return FileManagement.FindFiles(pcsx2.Patches, "*.IrxLoader*.pnach", false).Select(IrxRelease.ReadPatch).Any(patch => new IniFile(pcsx2.GameSettingsPath(new Pcsx2Game(patch.Serial, patch.Crc))).GetAll("Patches", "Enable").Contains(patch.Label));

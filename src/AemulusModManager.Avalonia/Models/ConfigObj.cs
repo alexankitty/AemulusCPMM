@@ -107,6 +107,8 @@ public class ConfigP3F {
     public string modDir { get; set; } = "";
     public string isoPath { get; set; } = "";
     public string isoBuildPath { get; set; } = "";
+    public bool consoleBuild { get; set; }
+    public string consolePath { get; set; } = "";
     public string elfPath { get; set; } = "";
     public string launcherPath { get; set; } = "";
     public string pcsx2Path { get; set; } = "";

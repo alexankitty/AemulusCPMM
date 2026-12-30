@@ -303,7 +303,7 @@
                                 <!-- Launch -->
                                 <Button Grid.Column="7" Classes="darkBtn iconBtn"
                                         Command="{Binding LaunchGameCommand}"
-                                        IsEnabled="{Binding IsUiEnabled}"
+                                        IsEnabled="{Binding CanLaunch}"
                                         ToolTip.Tip="Launch Game"
                                         Margin="0,0,2,0">
                                     <i:Icon Value="fa-solid fa-rocket" FontSize="32" Foreground="{Binding GameAccentColor}"/>

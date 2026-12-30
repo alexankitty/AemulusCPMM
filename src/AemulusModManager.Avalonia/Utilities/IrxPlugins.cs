@@ -31,7 +31,7 @@ public static class IrxPlugins {
 
     public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => PackageType.Find(package, gameId).HasPlugins);
 
-    public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release) {
+    public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release, bool hasCore = true) {
         var targetDir = PrepareFolder(PrepareFolder(hostDir, IrxRelease.FolderName), gameId);
         var manifest = ReadManifest(Path.Combine(targetDir, ManifestName));
         var hasPlugins = HasPlugins(packages, gameId);
@@ -58,6 +58,7 @@ public static class IrxPlugins {
         settings.Save();
 
         var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir);
+        if (!hasCore) files.Remove(IrxRelease.CoreName);
         CopyFiles(files, targetDir, manifest, loaderFiles, settings);
         WriteList(listPath, before, order, after, block, lines, manifest);
 

@@ -7,6 +7,7 @@ namespace AemulusModManager.Avalonia.ViewModels;
 public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private string _gameTitle = "";
     [ObservableProperty] private string _outputFolder = "";
+    [ObservableProperty] private string _consoleFolder = "";
     [ObservableProperty] private string _exePath = "";
     [ObservableProperty] private string _launcherPath = "";
     [ObservableProperty] private string _cheatsPath = "";
@@ -24,7 +25,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _createIso;
     [ObservableProperty] private bool _advancedLaunchOptions;
     [ObservableProperty] private bool _hasIrxLoader;
-    [ObservableProperty] private bool _buildsBesideIso;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder))] private bool _buildsBesideIso;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint))] private bool _buildsForConsole;
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;
@@ -43,7 +45,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showLauncherPath;
     [ObservableProperty] private bool _showUnpack;
     [ObservableProperty] private bool _showCheatsPath;
-    [ObservableProperty] private bool _showPcsx2;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowPcsx2Settings), nameof(ExeHint))] private bool _showPcsx2;
     [ObservableProperty] private bool _showPatchesPath;
     [ObservableProperty] private bool _showTexturesPath;
     [ObservableProperty] private bool _showElfPath;
@@ -52,9 +54,12 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showVersion;
     [ObservableProperty] private bool _showCreateIso;
     [ObservableProperty] private bool _showAdvancedLaunch;
-    [ObservableProperty] private bool _showIrxLoader;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowPcsx2Loader))] private bool _showIrxLoader;
 
-    public string ExeHint => ShowPcsx2 ? "With the IRX patch, mods are built in the ISO's folder" : "";
+    public bool ShowOutputFolder => !BuildsBesideIso && !BuildsForConsole;
+    public bool ShowPcsx2Settings => ShowPcsx2 && !BuildsForConsole;
+    public bool ShowPcsx2Loader => ShowIrxLoader && !BuildsForConsole;
+    public string ExeHint => ShowPcsx2Settings ? "With the IRX patch, mods are built in the ISO's folder" : ShowPcsx2 ? "Only needed for Unpack Base Files" : "";
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";
     public string CheatsLabel { get; set; } = "Cheats Folder";
@@ -67,7 +72,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     partial void OnHasIrxLoaderChanged(bool value) => BuildsBesideIso = value;
 
-    partial void OnBuildsBesideIsoChanged(bool value) => ShowElfPath = ShowPcsx2 && !value;
+    partial void OnBuildsBesideIsoChanged(bool value) => ShowPcsx2Folders();
+
+    partial void OnBuildsForConsoleChanged(bool value) => ShowPcsx2Folders();
 
     partial void OnShowPcsx2Changed(bool value) => ShowPcsx2Folders();
 
@@ -77,8 +84,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     private void ShowPcsx2Folders() {
         if (!ShowPcsx2) return;
-        ShowElfPath = !BuildsBesideIso;
-        ShowCheatsPath = ShowPatchesPath = ShowTexturesPath = SeparateFolders;
+        ShowElfPath = ShowOutputFolder;
+        ShowLauncherPath = ShowAdvancedLaunch = ShowPcsx2Settings;
+        ShowCheatsPath = ShowPatchesPath = ShowTexturesPath = ShowPcsx2Settings && SeparateFolders;
         var pcsx2 = Pcsx2Folder.Open(Pcsx2Path);
         DefaultCheats = pcsx2?.Cheats ?? "";
         DefaultPatches = pcsx2?.Patches ?? "";

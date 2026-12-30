@@ -31,6 +31,8 @@ public class MovieOverlay {
         _manifest = manifest;
     }
 
+    public const string LayerName = "movie_layer.json";
+
     public static void Update(string? hostDir, string gameId, string? launcherPath, Pcsx2Folder? pcsx2, Pcsx2Game game) {
         try {
             var overlay = Find(hostDir, gameId);
@@ -45,7 +47,7 @@ public class MovieOverlay {
     private static MovieOverlay? Find(string? hostDir, string gameId) {
         if (string.IsNullOrEmpty(hostDir)) return null;
         var folder = Path.GetFullPath(FileManagement.ResolveCase(hostDir, IrxRelease.FolderName, gameId, "movies"));
-        var layerPath = Path.Combine(folder, "movie_layer.json");
+        var layerPath = Path.Combine(folder, LayerName);
         if (!File.Exists(layerPath)) return null;
         try {
             var manifest = JsonNode.Parse(File.ReadAllText(layerPath));

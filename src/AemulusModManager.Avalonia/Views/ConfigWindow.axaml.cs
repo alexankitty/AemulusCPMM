@@ -58,6 +58,12 @@ public partial class ConfigWindow : Window {
             vm.OutputFolder = result;
     }
 
+    private async void BrowseConsoleClick(object? sender, RoutedEventArgs e) {
+        var result = await BrowseFolder("Select PS2 Folder");
+        if (result != null && DataContext is ConfigWindowViewModel vm)
+            vm.ConsoleFolder = result;
+    }
+
     private async void BrowseExeClick(object? sender, RoutedEventArgs e) {
         var result = await BrowseFile("Select File");
         if (result != null && DataContext is ConfigWindowViewModel vm)

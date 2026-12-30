@@ -110,6 +110,31 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 * An older build in a separate output folder stays where it is, but the game doesn't use it anymore.
 * Without the loader, Output Folder and ELF Path come back with the values they had.
 
+## Building for a PS2
+Tick `Build for a PS2 instead of PCSX2` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
+
+The game is started by [Neutrino](https://github.com/rickgaiser/neutrino) 1.9.0-beta6 or later, which isn't included. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
+
+```
+PS2 Folder/
+    mods/p3fes/     goes to the top of the drive, so it's mods/p3fes there
+    neutrino/       goes into your Neutrino folder
+```
+
+| Drive | Where the ISO and `mods` go | Neutrino's options |
+|---|---|---|
+| USB, FAT32 or exFAT | The top of the drive | `-bsd=usb -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
+| Internal hard disk, PS2 format (APA) | The game is installed as for OPL, and `mods` goes into a normal partition like `+OPL` | `-bsd=ata -bsdfs=hdl "-dvd=hdl:Persona 3 FES" -cfg=irxme-p3fes` |
+| Internal hard disk, FAT32 or exFAT | The top of the drive | `-bsd=ata -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
+| MX4SIO or iLink | The top of the drive | The same as USB, with `-bsd=mx4sio` or `-bsd=ilink` |
+| The original disc, with `mods` on USB | The top of the USB drive | `-bsd=usb -cfg=irxme-p3fes-disc` |
+
+* PS2-IRX-ME has only been tried on a real PS2 with USB. The PS2 format needs a release newer than 0.10.0. The network and memory card adapters like the MemCard PRO aren't supported.
+* Drives need an MBR, not GPT, and an ISO over 4 GB needs exFAT.
+* Cheats, patches, textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
+* A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
+* When you copy a new build over an older one, delete `mods/p3fes` on the drive first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
+
 # Mods that need other mods
 A package for any game can name the mods it needs, and the ones it works better with, in its `Package.xml`:
 
