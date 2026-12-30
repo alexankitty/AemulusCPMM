@@ -40,6 +40,10 @@
     <DotnetTool Include="P5-SPD-Patcher" Project="P5-SPD-Patcher/src/SPDPatcher/SPDPatcher.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="ScriptFunctions/**" />
+  </ItemGroup>
+
   <!-- Individual build targets (no BeforeTargets — driven by BuildDependencies) -->
 
   <Target Name="CleanModulePublishFolders">
@@ -49,6 +53,10 @@
   <Target Name="BuildDotnetTools">
     <Error Condition="!Exists('$(ModulesFolder)/%(DotnetTool.Project)')" Text="%(DotnetTool.Project) is missing. Run git submodule update --init --recursive first." />
     <Exec Command="dotnet publish &quot;$(ModulesFolder)/%(DotnetTool.Project)&quot; -c Release $(FrameworkFlag) $(RidFlag) &quot;--property:PublishDir=$(DependenciesFolder)/%(DotnetTool.Identity)/&quot;" />
+  </Target>
+
+  <Target Name="AddScriptFunctions">
+    <Exec Command="dotnet run --file &quot;$(MSBuildThisFileDirectory)ScriptFunctions/AddScriptFunctions.cs&quot; -- &quot;$(MSBuildThisFileDirectory)ScriptFunctions&quot; &quot;$(DependenciesFolder)/AtlusScriptCompiler/Libraries&quot;" />
   </Target>
 
   <Target Name="BuildRdbTool">
@@ -74,6 +82,7 @@
   <Target Name="BuildDependencies" BeforeTargets="BeforeBuild" Condition="'$(SkipDependencies)' != 'true'"
           DependsOnTargets="CleanModulePublishFolders;
                             BuildDotnetTools;
+                            AddScriptFunctions;
                             BuildRdbTool;
                             BuildAWBTools;
                             BuildDeceboot" />
