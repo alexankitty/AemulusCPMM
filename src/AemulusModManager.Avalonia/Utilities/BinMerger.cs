@@ -49,7 +49,7 @@ public static class binMerge {
 
     private static void CopyToOutput(string file, string target) {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(file, target, true);
+        BuildProgress.Copy(file, target, true);
         ParallelLogger.Log($"[INFO] Copying over {file} to {target}");
     }
 
@@ -129,6 +129,27 @@ public static class binMerge {
         }
     }
 
+    private static bool IsSkipped(string relFromMod, string game, bool hasPlugins) {
+        if (SkipExtensions.Contains(Path.GetExtension(relFromMod))) return true;
+        if (FileManagement.IsVersionControl(relFromMod)) return true;
+        if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) return true;
+        if (Path.GetFileNameWithoutExtension(relFromMod).Equals("preview", StringComparison.OrdinalIgnoreCase)) return true;
+        if (hasPlugins && !relFromMod.Contains(Path.DirectorySeparatorChar)) return true;
+        if (IrxPlugins.IsPluginFolder(relFromMod.Split(Path.DirectorySeparatorChar)[0], game)) return true;
+        if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) return true;
+        if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) return true;
+        return (game == "Persona 3 Portable" || game == "Persona 1 (PSP)") && relFromMod.Contains("cheats", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static long WorkOf(FileInfo file, bool hasModList) => BuildProgress.WorkOf(file) + (hasModList && IsArchiveExtension(file.Extension) ? BuildProgress.ToolWork : 0);
+
+    public static long WorkOf(string mod, string game) {
+        if (!Directory.Exists(mod)) return 0;
+        var hasModList = getModList(mod).Count > 0;
+        var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId).HasPlugins;
+        return ExternalTools.PrebuildWorkOf(mod) + new DirectoryInfo(mod).EnumerateFiles("*", SearchOption.AllDirectories).Where(file => !IsSkipped(Path.GetRelativePath(mod, file.FullName), game, hasPlugins)).Sum(file => WorkOf(file, hasModList));
+    }
+
     public static void Unpack(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game, MergedScripts? merged = null) {
         var pakPackAvailable = PAKPackHelper.IsAvailable();
         if (!pakPackAvailable) {
@@ -136,17 +157,21 @@ public static class binMerge {
         }
         ParallelLogger.Log("[INFO] Beginning to unpack...");
 
+        var srcMov = Path.Combine(DataDir, "Original", game, "PATCH1", "MOVIE", "MOV000.USM");
+        BuildProgress.Begin(BuildSteps.Copying, ModList.Sum(mod => WorkOf(mod, game)) + (game == "Persona 5 Royal (Switch)" ? BuildProgress.WorkOf(new FileInfo(srcMov)) : 0));
+        long finished = 0;
+
         // Copy over base PATCH1 file for P5R Switch
         if (game == "Persona 5 Royal (Switch)") {
-            var srcMov = Path.Combine(DataDir, "Original", game, "PATCH1", "MOVIE", "MOV000.USM");
             if (File.Exists(srcMov)) {
                 ParallelLogger.Log("[INFO] Copying over base PATCH1 file");
                 var destMov = Path.Combine(modDir, "PATCH1", "MOVIE", "MOV000.USM");
                 Directory.CreateDirectory(Path.GetDirectoryName(destMov)!);
-                File.Copy(srcMov, destMov, true);
+                BuildProgress.Copy(srcMov, destMov, true);
             }
             else
                 ParallelLogger.Log($"[WARNING] {srcMov} not found, try unpacking base files again");
+            finished += BuildProgress.WorkOf(new FileInfo(srcMov));
         }
 
         foreach (var mod in ModList) {
@@ -157,6 +182,7 @@ public static class binMerge {
 
             // Run prebuild script
             ExternalTools.RunPrebuild(mod);
+            finished += ExternalTools.PrebuildWorkOf(mod);
 
             var modList = getModList(mod);
             var aemIgnore = FileManagement.ReadIgnoreList(mod);
@@ -170,19 +196,12 @@ public static class binMerge {
 
             foreach (var file in Directory.GetFiles(mod, "*", SearchOption.AllDirectories).Concat(merged?.FindNew(mod) ?? [])) {
                 var ext = Path.GetExtension(file).ToLower();
-                var fileName = Path.GetFileNameWithoutExtension(file).ToLower();
                 var relFromMod = Path.GetRelativePath(mod, file);
 
                 // Skip metadata/excluded files
-                if (SkipExtensions.Contains(ext)) continue;
-                if (FileManagement.IsVersionControl(relFromMod)) continue;
-                if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) continue;
-                if (fileName == "preview") continue;
-                if (hasPlugins && !relFromMod.Contains(Path.DirectorySeparatorChar)) continue;
-                if (IrxPlugins.IsPluginFolder(relFromMod.Split(Path.DirectorySeparatorChar)[0], game)) continue;
-                if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) continue;
-                if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) continue;
-                if ((game == "Persona 3 Portable" || game == "Persona 1 (PSP)") && relFromMod.Contains("cheats", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsSkipped(relFromMod, game, hasPlugins)) continue;
+                BuildProgress.Reach(finished);
+                finished += WorkOf(new FileInfo(file), modList.Count > 0);
 
                 var ogBinPath = FileManagement.ResolveCase(originalDir, relFromMod);
 
@@ -229,6 +248,39 @@ public static class binMerge {
             if (Directory.Exists(unpackedDir)) Directory.Delete(unpackedDir, true);
         }
         ParallelLogger.Log("[INFO] Finished unpacking!");
+    }
+
+    public static (long Sounds, long Archives) FindMergeWork(List<string> mods, string game) {
+        var originalDir = Path.Combine(DataDir, "Original", game);
+        if (!Directory.Exists(originalDir)) return (0, 0);
+        var archives = new Dictionary<string, FileInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in new DirectoryInfo(originalDir).EnumerateFiles("*", SearchOption.AllDirectories).Where(file => IsArchiveExtension(file.Extension) || file.Extension.ToLowerInvariant() is ".acb" or ".awb" or ".spd" or ".spr"))
+            archives[Path.ChangeExtension(Path.GetRelativePath(originalDir, file.FullName), null)] = file;
+        var found = new HashSet<FileInfo>();
+        long sounds = 0;
+        long merges = 0;
+        foreach (var (mod, file) in mods.Where(Directory.Exists).SelectMany(mod => new DirectoryInfo(mod).EnumerateFiles("*", SearchOption.AllDirectories).Select(file => (mod, file)))) {
+            var relPath = Path.GetRelativePath(mod, file.FullName);
+            if (IsSkipped(relPath, game, false)) continue;
+            FileInfo? archive = null;
+            for (var folder = Path.GetDirectoryName(relPath); !string.IsNullOrEmpty(folder) && archive == null; folder = Path.GetDirectoryName(folder))
+                archive = archives.GetValueOrDefault(folder);
+            if (archive == null) continue;
+            var isSound = archive.Extension.ToLowerInvariant() is ".acb" or ".awb";
+            var isNew = found.Add(archive);
+            if (isSound) sounds += BuildProgress.WorkOf(file) + (isNew ? 2 * (BuildProgress.ToolWork + archive.Length) : 0);
+            else merges += BuildProgress.ToolWork * (isNew ? 3 : 1);
+        }
+        return (sounds, merges);
+    }
+
+    private static long MergeWorkOf(string file, string game) {
+        var ext = Path.GetExtension(file).ToLower();
+        if (!IsArchiveExtension(ext) && ext != ".spd" && (ext != ".spr" || game == "Persona Q2")) return 0;
+        var folder = FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
+        if (!Directory.Exists(folder)) return 0;
+        var count = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count();
+        return IsArchiveExtension(ext) ? BuildProgress.ToolWork * (count + 2) : BuildProgress.WorkOf(new FileInfo(file)) * count;
     }
 
     public static void Merge(string modDir, string game) {
@@ -294,9 +346,15 @@ public static class binMerge {
             }
         }
 
+        var files = Directory.GetFiles(modDir, "*", SearchOption.AllDirectories);
+        BuildProgress.Begin(BuildSteps.Archives, files.Sum(file => MergeWorkOf(file, game)));
+        long finished = 0;
+
         // Merge files into archives
-        foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories)) {
+        foreach (var file in files) {
             var ext = Path.GetExtension(file).ToLower();
+            BuildProgress.Reach(finished);
+            finished += MergeWorkOf(file, game);
             if (IsArchiveExtension(ext)) {
                 var binFolder = FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
                 if (Directory.Exists(binFolder)) {
@@ -447,8 +505,10 @@ public static class binMerge {
         // Unpack archive to temp for nested operations
         var temp = $"{binFolder}_temp";
         PAKPackHelper.Unpack(bin, temp);
+        BuildProgress.Add(BuildProgress.ToolWork);
 
         foreach (var f in Directory.GetFiles(binFolder, "*", SearchOption.AllDirectories)) {
+            BuildProgress.Add(BuildProgress.ToolWork);
             // Get relative path from the archive folder, using forward slashes for PAKPack
             var relPath = Path.GetRelativePath(binFolder, f).Replace(Path.DirectorySeparatorChar, '/');
 
@@ -593,8 +653,11 @@ public static class binMerge {
         }
     }
 
+    public static long RestartWorkOf(string modDir, string game, string cpkLang) => BuildProgress.FileWork + (game == "Persona 4 Golden" ? new[] { cpkLang, "movie.cpk" }.Sum(cpk => 2 * BuildProgress.WorkOf(new FileInfo(Path.Combine(DataDir, "Original", game, cpk)))) : 0);
+
     public static void Restart(string modDir, bool emptySND, string game, string cpkLang, bool empty = false) {
         ParallelLogger.Log("[INFO] Deleting current mod build...");
+        BuildProgress.Begin(BuildSteps.Removing, RestartWorkOf(modDir, game, cpkLang));
 
         // Revert appended cpks for P4G
         if (game == "Persona 4 Golden") {
@@ -604,13 +667,13 @@ public static class binMerge {
                 var gameCpk = Path.Combine(path, cpkLang);
                 if (File.Exists(origCpk) && File.Exists(gameCpk) && GetChecksumString(origCpk) != GetChecksumString(gameCpk)) {
                     ParallelLogger.Log($"[INFO] Reverting {cpkLang} back to original");
-                    File.Copy(origCpk, gameCpk, true);
+                    BuildProgress.Copy(origCpk, gameCpk, true);
                 }
                 var origMovie = Path.Combine(DataDir, "Original", "Persona 4 Golden", "movie.cpk");
                 var gameMovie = Path.Combine(path, "movie.cpk");
                 if (File.Exists(origMovie) && File.Exists(gameMovie) && GetChecksumString(origMovie) != GetChecksumString(gameMovie)) {
                     ParallelLogger.Log("[INFO] Reverting movie.cpk back to original");
-                    File.Copy(origMovie, gameMovie, true);
+                    BuildProgress.Copy(origMovie, gameMovie, true);
                 }
                 var data7 = Path.Combine(path, "data00007.pac");
                 if (File.Exists(data7)) { ParallelLogger.Log("[INFO] Deleting data00007.pac"); File.Delete(data7); }
@@ -652,12 +715,7 @@ public static class binMerge {
 
     public static void RecordSoundFiles(string modDir, string game, Dictionary<string, InstalledFiles.Stamp> before) => InstalledFiles.Record($"{game} SND", modDir, FindSoundFiles(modDir).Where(file => before.GetValueOrDefault(file) != InstalledFiles.StampOf(file)));
 
-    public static string GetChecksumString(string filePath) {
-        using var md5 = MD5.Create();
-        using var stream = File.OpenRead(filePath);
-        byte[] hash = md5.ComputeHash(stream);
-        return BitConverter.ToString(hash).Replace("-", "");
-    }
+    public static string GetChecksumString(string filePath) => BuildProgress.HashOf(filePath, HashAlgorithmName.MD5);
 
     public static bool MakeCpk(string modDir) {
         var extension = Path.GetFileName(modDir) == "PATCH1" ? "CPK" : "cpk";
@@ -673,9 +731,12 @@ public static class binMerge {
         }
     }
 
+    public static long TextureWorkOf(List<string> mods) => mods.Sum(mod => BuildProgress.WorkOf(FileManagement.ResolveCase(mod, "texture_override")));
+
     public static void LoadTextures(List<string> mods, string texturesDir, string game) {
         var copied = new List<string>();
         InstalledFiles.Remove($"{game} textures");
+        BuildProgress.Begin(BuildSteps.Textures, TextureWorkOf(mods));
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for textures in {dir}...");
             var texFolder = FileManagement.ResolveCase(dir, "texture_override");
@@ -687,7 +748,8 @@ public static class binMerge {
                 var relPath = Path.GetRelativePath(texFolder, texture);
                 var destPath = Path.Combine(texturesDir, relPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                File.Copy(texture, destPath, true);
+                BuildProgress.Copy(texture, destPath, true);
+                BuildProgress.Add(BuildProgress.FileWork);
                 copied.Add(destPath);
                 ParallelLogger.Log($"[INFO] Copied over {Path.GetFileName(texture)} to {destPath}");
             }
@@ -695,8 +757,11 @@ public static class binMerge {
         if (copied.Count > 0) InstalledFiles.Record($"{game} textures", texturesDir, copied);
     }
 
+    public static long FmvWorkOf(List<string> mods) => mods.Sum(mod => BuildProgress.WorkOf(FileManagement.ResolveCase(mod, "FMV")));
+
     public static void LoadFMVs(List<string> mods, string modDir) {
         var copiedFmvs = new List<string>();
+        BuildProgress.Begin(BuildSteps.Movies, FmvWorkOf(mods));
         foreach (var dir in mods) {
             var fmvDir = FileManagement.ResolveCase(dir, "FMV");
             if (!Directory.Exists(fmvDir)) continue;
@@ -707,7 +772,8 @@ public static class binMerge {
                 copiedFmvs.Add(Path.GetFileName(fmv));
                 var destFmv = Path.Combine(destFmvDir, Path.GetFileName(fmv));
                 try {
-                    File.Copy(fmv, destFmv, true);
+                    BuildProgress.Copy(fmv, destFmv, true);
+                    BuildProgress.Add(BuildProgress.FileWork);
                     ParallelLogger.Log($"[INFO] Copying {fmv} over {destFmv}");
                 }
                 catch (Exception ex) {

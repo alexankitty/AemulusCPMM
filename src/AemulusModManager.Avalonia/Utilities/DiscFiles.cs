@@ -27,14 +27,16 @@ public static class DiscFiles {
     private static int Extract(Stream stream, string outputDir, Func<string, bool> isWanted) {
         using var disc = new CDReader(stream, true);
         var count = 0;
-        foreach (var file in disc.GetFiles(@"\", "*.*", SearchOption.AllDirectories)) {
+        var files = disc.GetFiles(@"\", "*.*", SearchOption.AllDirectories).Where(file => isWanted(ToRelativePath(file))).ToList();
+        BuildProgress.Begin(BuildSteps.Unpacking, BuildProgress.IsRunning ? files.Sum(file => disc.GetFileLength(file) + BuildProgress.FileWork) : 0);
+        foreach (var file in files) {
             var relativePath = ToRelativePath(file);
-            if (!isWanted(relativePath)) continue;
             var target = Path.Combine(outputDir, relativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             using var input = disc.OpenFile(file, FileMode.Open, FileAccess.Read);
             using var output = File.Create(target);
-            input.CopyTo(output);
+            BuildProgress.CopyTo(input, output);
+            BuildProgress.Add(BuildProgress.FileWork);
             count++;
         }
         return count;

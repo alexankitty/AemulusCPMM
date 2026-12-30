@@ -55,12 +55,18 @@ public static class tblPatch {
     private static readonly string[] p5Tables = { "AICALC", "ELSAI", "ENCOUNT", "EXIST", "ITEM", "NAME", "PERSONA", "PLAYER", "SKILL", "TALKINFO", "UNIT", "VISUAL" };
     private static readonly string[] pqNameTbls = { "battle/table/personanametable.tbl", "battle/table/enemynametable.tbl", "battle/table/skillnametable.tbl" };
 
+    private static readonly string[] patchTypes = { "*.tblpatch", "*.tbp" };
+    private const int tableRuns = 12;
+
+    public static long WorkOf(List<string> ModList) => (ModList.Select(dir => FileManagement.ResolveCase(dir, "tblpatches")).Where(Directory.Exists).Sum(dir => patchTypes.Sum(type => FileManagement.FindFiles(dir, type).Length)) + 2 * tableRuns) * BuildProgress.ToolWork;
+
     public static void Patch(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game) {
         if (!PAKPackHelper.IsAvailable()) {
             ParallelLogger.Log("[ERROR] PAKPack not available. TBL patching requires it.");
             return;
         }
         ParallelLogger.Log("[INFO] Patching TBLs...");
+        BuildProgress.Begin(BuildSteps.Tables, WorkOf(ModList));
 
         // Determine archive path
         string? archive = null;
@@ -103,6 +109,7 @@ public static class tblPatch {
             ParallelLogger.Log($"[INFO] Unpacking TBLs from {archive}...");
             unpackTbls(archiveFull, game);
         }
+        BuildProgress.Reach(tableRuns * BuildProgress.ToolWork);
 
         var editedTables = new List<string>();
         List<NameSection>? sections = null;
@@ -117,6 +124,7 @@ public static class tblPatch {
 
             // Apply .tblpatch files
             foreach (var t in FileManagement.FindFiles(tblpatchesDir, "*.tblpatch")) {
+                BuildProgress.Add(BuildProgress.ToolWork);
                 byte[] file = File.ReadAllBytes(t);
                 string fileName = Path.GetFileName(t);
                 ParallelLogger.Log($"[INFO] Loading {fileName}");
@@ -167,6 +175,7 @@ public static class tblPatch {
             // Apply .tbp (JSON) patches
             var tables = new List<Table>();
             foreach (var t in FileManagement.FindFiles(tblpatchesDir, "*.tbp")) {
+                BuildProgress.Add(BuildProgress.ToolWork);
                 TablePatches? tablePatches = null;
                 try {
                     tablePatches = JsonConvert.DeserializeObject<TablePatches>(File.ReadAllText(t));
@@ -234,6 +243,7 @@ public static class tblPatch {
 
         if (game != "Persona 3 FES" && game != "Persona 5 Royal (Switch)" && game != "Persona Q" && game != "Persona Q2") {
             foreach (string u in editedTables) {
+                BuildProgress.Add(BuildProgress.ToolWork);
                 if (u == "ITEMTBL.TBL")
                     ParallelLogger.Log($"[INFO] Replacing itemtbl.bin in {archive}");
                 else

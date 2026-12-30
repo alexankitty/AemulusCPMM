@@ -19,9 +19,13 @@ public static class FlowMerger {
 
     private static readonly Regex ImportPattern = new(@"(\bimport\s*\(\s*"")([^""]+)(""\s*\))");
 
+    public static long WorkOf(List<string> ModList) => ModList.Sum(dir => FileManagement.FindFiles(dir, "*.flow").Length) * BuildProgress.ScriptWork;
+
     public static void Merge(List<string> ModList, string game, string? language, MergedScripts merged) {
 
         var compiledFiles = new List<string[]>();
+        BuildProgress.Begin(BuildSteps.Scripts, WorkOf(ModList));
+        long finished = 0;
 
         foreach (string dir in ModList) {
             Regex pattern = new Regex(@"^.*\.(flow|bf)$", RegexOptions.IgnoreCase);
@@ -48,6 +52,8 @@ public static class FlowMerger {
             }
 
             foreach (string file in flowFiles) {
+                BuildProgress.Reach(finished);
+                if (Path.GetExtension(file).Equals(".flow", StringComparison.OrdinalIgnoreCase)) finished += BuildProgress.ScriptWork;
                 if (importedFiles.Contains(file)) {
                     ParallelLogger.Log($"[DEBUG] Skipping {file} since it's imported by another flow file.");
                     continue;

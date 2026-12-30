@@ -97,6 +97,8 @@ public static class ExternalTools {
 
     public static List<string> FindModsWithoutWine(IEnumerable<string> mods) => Wine != null ? new() : mods.Where(mod => FindPrebuild(mod) is { } script && NeedsWine(script)).ToList();
 
+    public static long PrebuildWorkOf(string mod) => FindPrebuild(mod) == null ? 0 : BuildProgress.ScriptWork;
+
     public static void RunPrebuild(string mod) {
         if (FindPrebuild(mod) is not { } script) return;
 

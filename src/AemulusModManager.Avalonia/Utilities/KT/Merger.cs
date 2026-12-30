@@ -74,14 +74,19 @@ namespace AemulusModManager.Utilities.KT {
 
             return checksumString;
         }
+        private static bool IsSame(string file, string original) => File.Exists(file) && new FileInfo(file).Length == new FileInfo(original).Length && File.GetLastWriteTime(file) == File.GetLastWriteTime(original);
+
         public static void Restart(string modPath) {
             ParallelLogger.Log($"[INFO] Restoring directory to original state...");
             var dataDir = FileManagement.ResolveCase(modPath, "data");
             // Just in case its missing for some reason
             Directory.CreateDirectory(dataDir);
+            var backup = new DirectoryInfo(Path.Combine(BackupDir, "data"));
+            BuildProgress.Begin(BuildSteps.Restoring, Directory.GetFiles(dataDir).Length * BuildProgress.FileWork + (backup.Exists ? backup.GetFiles().Where(file => !IsSame(file.FullName, Path.Combine(dataDir, file.Name))).Sum(file => file.Length) : 0));
             // Clear data directory
             Parallel.ForEach(Directory.GetFiles(dataDir), file => {
                 var original = Path.Combine(BackupDir, "data", Path.GetFileName(file));
+                BuildProgress.Add(BuildProgress.FileWork);
                 // Delete if not found in Original
                 if (!File.Exists(original)) {
                     ParallelLogger.Log($@"[INFO] Deleting {file}...");
@@ -93,11 +98,10 @@ namespace AemulusModManager.Utilities.KT {
                     }
                 }
                 // Overwrite if file size/date modified are different
-                else if (new FileInfo(file).Length != new FileInfo(original).Length
-                    || File.GetLastWriteTime(file) != File.GetLastWriteTime(original)) {
+                else if (!IsSame(file, original)) {
                     ParallelLogger.Log($@"[INFO] Reverting {file} to original...");
                     try {
-                        File.Copy(original, file, true);
+                        BuildProgress.Copy(original, file, true);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't overwrite {file} ({e.Message})");
@@ -111,7 +115,7 @@ namespace AemulusModManager.Utilities.KT {
                 if (!File.Exists(Path.Combine(dataDir, file)) && File.Exists(original)) {
                     ParallelLogger.Log($"[INFO] Restoring {file}...");
                     try {
-                        File.Copy(original, Path.Combine(dataDir, file), true);
+                        BuildProgress.Copy(original, Path.Combine(dataDir, file), true);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't copy over {file} ({e.Message})");
@@ -131,8 +135,11 @@ namespace AemulusModManager.Utilities.KT {
             }
 
         }
+        public static long WorkOf(List<string> ModList) => ModList.Where(Directory.Exists).Sum(mod => ExternalTools.PrebuildWorkOf(mod) + BuildProgress.WorkOf(FileManagement.ResolveCase(mod, "data"), file => !FileManagement.IsVersionControl(Path.GetRelativePath(mod, file))));
+
         public static void Merge(List<string> ModList, string modDir) {
             var outputDir = FileManagement.ResolveCase(modDir, "data");
+            BuildProgress.Begin(BuildSteps.Copying, WorkOf(ModList));
             foreach (var mod in ModList) {
                 if (!Directory.Exists(mod)) {
                     ParallelLogger.Log($"[ERROR] Cannot find {mod}");
@@ -140,6 +147,7 @@ namespace AemulusModManager.Utilities.KT {
                 }
 
                 ExternalTools.RunPrebuild(mod);
+                BuildProgress.Add(ExternalTools.PrebuildWorkOf(mod));
 
                 var dataDir = FileManagement.ResolveCase(mod, "data");
                 if (!Directory.Exists(dataDir)) {
@@ -155,7 +163,8 @@ namespace AemulusModManager.Utilities.KT {
                     var target = Path.Combine(outputDir, fileName.ToLower());
                     ParallelLogger.Log($"[INFO] Copying over {file} to {target}");
                     try {
-                        File.Copy(file, target, true);
+                        BuildProgress.Copy(file, target, true);
+                        BuildProgress.Add(BuildProgress.FileWork);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't copy over {file} ({e.Message})");
@@ -167,9 +176,12 @@ namespace AemulusModManager.Utilities.KT {
 
         public static void Patch(string modDir) {
             var dataDir = FileManagement.ResolveCase(modDir, "data");
-            foreach (var rdb in FileManagement.FindFiles(modDir, "*.rdb", false)) {
+            var rdbs = FileManagement.FindFiles(modDir, "*.rdb", false);
+            BuildProgress.Begin(BuildSteps.FileLists, rdbs.Length * BuildProgress.ScriptWork);
+            foreach (var rdb in rdbs) {
                 ParallelLogger.Log($"[INFO] Patching {rdb}...");
                 ExternalTools.Run(ExternalTools.RdbTool, new[] { "patch", rdb, rdb, dataDir }, text => ParallelLogger.Log($"[INFO] {text}"), modDir);
+                BuildProgress.Add(BuildProgress.ScriptWork);
             }
         }
 

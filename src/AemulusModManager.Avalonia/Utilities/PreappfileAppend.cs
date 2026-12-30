@@ -1,26 +1,19 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 
 namespace AemulusModManager {
     public static class PreappfileAppend {
-        public static string GetChecksumString(string filePath) {
-            string checksumString;
+        public static string GetChecksumString(string filePath) => BuildProgress.HashOf(filePath, HashAlgorithmName.MD5);
 
-            // get md5 checksum of file
-            using (var md5 = MD5.Create()) {
-                using (var stream = File.OpenRead(filePath)) {
-                    // get hash
-                    byte[] currentFileSum = md5.ComputeHash(stream);
-                    // convert hash to string
-                    checksumString = BitConverter.ToString(currentFileSum).Replace("-", "");
-                }
-            }
+        private const int CheckSteps = 2;
 
-            return checksumString;
-        }
+        private static string BackupOf(string cpk) => Path.Combine(AppPaths.OriginalDir, "Persona 4 Golden", cpk);
+
+        public static long WorkOf(string path, string cpkLang) => new[] { cpkLang, "movie.cpk" }.Sum(cpk => (File.Exists(BackupOf(cpk)) ? 2 : 3) * BuildProgress.WorkOf(new FileInfo(Path.Combine(path, cpk)))) + (1 + CheckSteps) * BuildProgress.WorkOf(Path.Combine(path, "mods", "preappfile"));
 
         private static bool ValidateArchive(string path, string pac, string source) {
             var pacFile = Path.Combine(path, $"{pac}.pac");
@@ -30,6 +23,7 @@ namespace AemulusModManager {
             var unpackedDir = Path.Combine(path, pac);
             var sourceDir = Path.Combine(path, "mods", "preappfile", source);
             ExternalTools.Run(ExternalTools.Preappfile, new[] { pacFile });
+            BuildProgress.Add(CheckSteps * BuildProgress.WorkOf(sourceDir));
             foreach (var file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories)) {
                 if (File.Exists(FileManagement.ResolveCase(unpackedDir, Path.GetRelativePath(sourceDir, file))))
                     Utilities.ParallelLogger.Log($"[INFO] Validated that {file} was appended");
@@ -58,17 +52,17 @@ namespace AemulusModManager {
 
         private static void RevertToOriginal(string path, string cpk) {
             var gameCpk = Path.Combine(path, cpk);
-            var backup = Path.Combine(AppPaths.OriginalDir, "Persona 4 Golden", cpk);
+            var backup = BackupOf(cpk);
             // Backup cpk if not backed up already
             if (!File.Exists(backup)) {
                 Utilities.ParallelLogger.Log($"[INFO] Backing up {cpk}");
                 Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                File.Copy(gameCpk, backup);
+                BuildProgress.Copy(gameCpk, backup, false);
             }
             // Copy original cpk back if different
             if (GetChecksumString(backup) != GetChecksumString(gameCpk)) {
                 Utilities.ParallelLogger.Log($"[INFO] Reverting {cpk} back to original");
-                File.Copy(backup, gameCpk, true);
+                BuildProgress.Copy(backup, gameCpk, true);
             }
         }
 
@@ -76,6 +70,7 @@ namespace AemulusModManager {
             // Check if required files are there
             if (!ExternalTools.IsAvailable(ExternalTools.Preappfile))
                 return;
+            BuildProgress.Begin(BuildSteps.GameCpk, WorkOf(path, cpkLang));
 
             foreach (var cpk in new[] { cpkLang, "movie.cpk" }) {
                 if (!File.Exists(Path.Combine(path, cpk))) {
@@ -101,7 +96,7 @@ namespace AemulusModManager {
             if (!Directory.Exists(sourceDir)) return;
             var gameCpk = Path.Combine(path, cpk);
             Utilities.ParallelLogger.Log($"[INFO] Appending to {cpk}");
-            ExternalTools.Run(ExternalTools.Preappfile, new[] { "-i", sourceDir, "-a", gameCpk, "-o", gameCpk, "--pac-index", pacIndex.ToString() });
+            BuildProgress.Watch(Path.Combine(path, pacIndex == 7 ? "data00007.pac" : "movie00003.pac"), BuildProgress.WorkOf(sourceDir), () => ExternalTools.Run(ExternalTools.Preappfile, new[] { "-i", sourceDir, "-a", gameCpk, "-o", gameCpk, "--pac-index", pacIndex.ToString() }));
         }
     }
 }

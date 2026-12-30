@@ -12,8 +12,12 @@ using AemulusModManager.Utilities;
 
 namespace AemulusModManager {
     public static class SpdPatcher {
+        public static long WorkOf(List<string> ModList) => ModList.Select(dir => FileManagement.ResolveCase(dir, "spdpatches")).Where(Directory.Exists).Sum(dir => FileManagement.FindFiles(dir, "*.spdp").Length) * BuildProgress.ToolWork;
+
         public static void Patch(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game) {
             Utilities.ParallelLogger.Log("[INFO] Patching files...");
+            BuildProgress.Begin(BuildSteps.TexturePatches, WorkOf(ModList));
+            long finished = 0;
 
             // Load EnabledPatches in order
             foreach (string dir in ModList) {
@@ -27,6 +31,8 @@ namespace AemulusModManager {
                 var patchList = new List<SpdPatches>();
                 // Apply spd json patching
                 foreach (var t in FileManagement.FindFiles(patchDir, "*.spdp")) {
+                    BuildProgress.Reach(finished);
+                    finished += BuildProgress.ToolWork;
                     SpdPatches? patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<SpdPatches>(File.ReadAllText(t));

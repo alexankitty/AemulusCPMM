@@ -33,6 +33,7 @@ public static class CpkWriter {
         var toc = BuildToc(files, contentOffset - Alignment);
         var etoc = BuildEtoc(files);
 
+        BuildProgress.Begin(BuildSteps.Cpk, files.Sum(file => BuildProgress.WorkOf(file.Source)));
         using var output = File.Create(cpkPath);
         output.Write(BuildHeader(files, contentOffset, contentSize, toc.Length, etoc.Length));
         output.Position = Alignment - 6;
@@ -41,7 +42,8 @@ public static class CpkWriter {
         foreach (var file in files) {
             output.Position = contentOffset + file.Position;
             using var input = file.Source.OpenRead();
-            input.CopyTo(output);
+            BuildProgress.CopyTo(input, output);
+            BuildProgress.Add(BuildProgress.FileWork);
         }
         output.SetLength(contentOffset + contentSize);
         output.Position = output.Length;

@@ -235,6 +235,8 @@ public static class ScriptCompiler {
         return Compile(msgFile, files[1], game, language, modName);
     }
 
+    public static long MergeWorkOf(List<string> modList, string pattern, string game) => modList.SelectMany(mod => FileManagement.FindFiles(mod, pattern).Select(file => GetRelativePath(file, mod, game))).GroupBy(file => file, StringComparer.OrdinalIgnoreCase).Sum(group => group.Count() - 1) * BuildProgress.ScriptWork;
+
     public static void MergeWithPrevious(MergedScripts merged, string previousFile, string file, string ogPath, string game, string? language, string modName, Func<string, Dictionary<string, string>?> getMessages) {
         var copies = new[] { previousFile, file, ogPath }.Select(source => MergedScripts.CopyFile(source, Path.Combine(merged.AddFolder(), Path.GetFileName(source)))).ToArray();
         var messages = copies.Select(getMessages).OfType<Dictionary<string, string>>().ToArray();

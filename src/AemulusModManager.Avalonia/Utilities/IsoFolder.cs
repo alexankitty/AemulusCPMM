@@ -25,14 +25,22 @@ public static class IsoFolder {
             && Directory.EnumerateFiles(Path.Combine(isoDir, name), "*", SearchOption.AllDirectories).Any(file => !files.ContainsKey(NameOf(isoDir, file)))).ToList();
     }
 
+    public static long OldWork(string isoDir) => ReadManifest(isoDir).Files.Keys.Sum(name => BuildProgress.WorkOf(new FileInfo(Path.Combine(isoDir, name))));
+
     public static void Publish(string buildDir, string isoDir) {
-        Clear(isoDir);
+        var isSameDrive = DriveOf(buildDir) == DriveOf(isoDir);
+        var oldWork = OldWork(isoDir);
+        var newWork = BuildProgress.WorkOf(buildDir);
+        BuildProgress.Begin(BuildSteps.Moving, oldWork + (isSameDrive ? newWork : newWork * 2));
+        RemoveBuild(isoDir);
+        BuildProgress.Reach(oldWork);
         var manifest = new Manifest();
         var sources = Directory.EnumerateFiles(buildDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .Where(file => Path.GetDirectoryName(file) != buildDir || !binMerge.IsDiscFile(file)).ToDictionary(file => NameOf(buildDir, file));
         foreach (var (name, source) in sources.ToList()) {
             var target = Path.Combine(isoDir, name);
             var hash = HashOf(source);
+            BuildProgress.Add(BuildProgress.FileWork);
             if (!CanHold(isoDir, target)) {
                 ParallelLogger.Log($"[ERROR] Couldn't put {name} in {isoDir} (name is taken)");
                 sources.Remove(name);
@@ -46,6 +54,7 @@ public static class IsoFolder {
             for (var folder = Path.GetDirectoryName(target)!; !Directory.Exists(folder); folder = Path.GetDirectoryName(folder)!)
                 if (!manifest.Folders.Contains(NameOf(isoDir, folder))) manifest.Folders.Add(NameOf(isoDir, folder));
         }
+        BuildProgress.Reach(oldWork + newWork);
         if (manifest.Files.Count == 0) return;
 
         Directory.CreateDirectory(Path.Combine(isoDir, FolderName));
@@ -56,13 +65,22 @@ public static class IsoFolder {
                 Move(target, Path.Combine(isoDir, backup));
                 ParallelLogger.Log($"[INFO] Backed up your {name} to {backup}");
             }
-            Move(source, $"{target}.aemulus");
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            BuildProgress.Move(source, $"{target}.aemulus");
+            BuildProgress.Add(BuildProgress.FileWork);
             File.Move($"{target}.aemulus", target);
         }
         ParallelLogger.Log($"[INFO] Put {sources.Count} file(s) in {isoDir}");
     }
 
     public static void Clear(string isoDir) {
+        BuildProgress.Begin(BuildSteps.Removing, OldWork(isoDir));
+        RemoveBuild(isoDir);
+    }
+
+    private static string DriveOf(string folder) => DriveInfo.GetDrives().Select(drive => drive.Name.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).Where(root => (Path.GetFullPath(folder) + Path.DirectorySeparatorChar).StartsWith(root, StringComparison.OrdinalIgnoreCase)).MaxBy(root => root.Length) ?? "";
+
+    private static void RemoveBuild(string isoDir) {
         if (!File.Exists(ManifestPath(isoDir))) return;
         var manifest = ReadManifest(isoDir);
         foreach (var (name, entry) in manifest.Files) {
@@ -128,8 +146,5 @@ public static class IsoFolder {
 
     private static string NameOf(string folder, string path) => Path.GetRelativePath(folder, path).Replace('\\', '/');
 
-    private static string HashOf(string path) {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
-    }
+    private static string HashOf(string path) => BuildProgress.HashOf(path, HashAlgorithmName.SHA256);
 }

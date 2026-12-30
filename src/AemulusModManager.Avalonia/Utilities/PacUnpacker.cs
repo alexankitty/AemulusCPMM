@@ -154,9 +154,11 @@ public static class PacUnpacker {
             return false;
 
         List<string> globs = new() { "*[!0-9].bin", "*2[0-1][0-9].bin", "*.arc", "*.pac", "*.pack", "*.bf", "*.bmd", "*.pm1" };
+        BuildProgress.Begin(BuildSteps.Unpacking, pacs.Count * globs.Count * BuildProgress.ScriptWork);
         foreach (var pac in pacs) {
             ParallelLogger.Log($"[INFO] Unpacking files for {pac}...");
             foreach (var glob in globs) {
+                BuildProgress.Add(BuildProgress.ScriptWork);
                 var args = new[] { "-i", FileManagement.ResolveCase(directory, pac), "-o", Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac)), "--unpack-filter", glob };
                 ExternalTools.Run(ExternalTools.Preappfile, args, text => ParallelLogger.Log($"[INFO] {text}"));
             }
@@ -173,7 +175,8 @@ public static class PacUnpacker {
             var dstPath = Path.Combine(outputDir, cpkFile);
             if (File.Exists(srcPath) && !File.Exists(dstPath)) {
                 ParallelLogger.Log($"[INFO] Backing up {cpkFile}");
-                File.Copy(srcPath, dstPath, true);
+                BuildProgress.Begin(BuildSteps.Unpacking, new FileInfo(srcPath).Length);
+                BuildProgress.Copy(srcPath, dstPath, true);
             }
         }
 
@@ -476,6 +479,7 @@ public static class PacUnpacker {
         fileStream.Close();
 
         bool extractAll = fileList == null;
+        var queued = 0;
         using var extractor = CriFsLib.Instance.CreateBatchExtractor<FileToExtract>(cpk, P5RCrypto.DecryptionFunction);
         for (int x = 0; x < files.Length; x++) {
             string filePath = string.IsNullOrEmpty(files[x].Directory)
@@ -484,15 +488,19 @@ public static class PacUnpacker {
 
             if (extractAll || fileList!.Contains(filePath)) {
                 extractor.QueueItem(new FileToExtract(Path.Combine(dir, filePath), files[x]));
+                queued++;
                 ParallelLogger.Log($"[INFO] Extracting {filePath}");
             }
         }
 
-        extractor.WaitForCompletion();
+        BuildProgress.Begin(BuildSteps.Unpacking, queued * BuildProgress.FileWork);
+        var waiting = Task.Run(() => extractor.WaitForCompletion());
+        while (Task.WaitAny(new[] { waiting }, 100) < 0) BuildProgress.Reach(extractor.ItemsProcessed * BuildProgress.FileWork);
+        waiting.GetAwaiter().GetResult();
         ArrayRental.Reset();
     }
 
-    private static void ExtractWantedFiles(string directory) {
+    private static void ExtractWantedFiles(string directory, bool isNested = false) {
         if (!Directory.Exists(directory))
             return;
 
@@ -505,7 +513,9 @@ public static class PacUnpacker {
         var files = Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
             .Where(s => extensions.Any(ext => s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
 
+        if (!isNested) BuildProgress.Begin(BuildSteps.Unpacking, files.Count() * BuildProgress.ToolWork);
         foreach (string file in files) {
+            if (!isNested) BuildProgress.Add(BuildProgress.ToolWork);
             List<string> contents = PAKPackHelper.GetFileContents(file).Select(x => x.ToLower()).ToList();
             bool containersFound = contents.Exists(x =>
                 x.EndsWith(".bin") || x.EndsWith(".pac") || x.EndsWith(".pak") ||
@@ -521,7 +531,7 @@ public static class PacUnpacker {
                 if (containersFound)
                     ExtractWantedFiles(Path.Combine(
                         Path.GetDirectoryName(file)!,
-                        Path.GetFileNameWithoutExtension(file)));
+                        Path.GetFileNameWithoutExtension(file)), true);
             }
         }
     }

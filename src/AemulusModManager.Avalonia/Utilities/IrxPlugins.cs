@@ -15,6 +15,7 @@ public static class IrxPlugins {
     private const string ManifestName = "aemulus.json";
     private const string BlockStart = "# Aemulus begin";
     private const string BlockEnd = "# Aemulus end";
+    private const int CopySteps = 3;
     private const string UnfinishedExtension = ".aemulus";
     private const int MaxListSize = 2047;
 
@@ -174,6 +175,8 @@ public static class IrxPlugins {
         return order.Where(plugin => !userPlugins.Contains(plugin)).ToList();
     }
 
+    public static long WorkOf(List<string> packages, string gameId, IrxRelease? release) => CopySteps * packages.Select(package => FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId)).Append(release?.PluginDir ?? "").Sum(folder => BuildProgress.WorkOf(folder));
+
     private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles, ModSettings settings) {
         var installed = new Dictionary<string, string>(manifest.Files, StringComparer.OrdinalIgnoreCase);
         var stamps = new Dictionary<string, string>(manifest.Stamps, StringComparer.OrdinalIgnoreCase);
@@ -182,8 +185,12 @@ public static class IrxPlugins {
         manifest.Stamps = new Dictionary<string, string>(stamps, StringComparer.OrdinalIgnoreCase);
         foreach (var unfinished in Directory.GetFiles(targetDir, $"*{UnfinishedExtension}", SearchOption.AllDirectories))
             File.Delete(unfinished);
+        BuildProgress.Begin(BuildSteps.Irx, progress.Total * CopySteps + files.Count * BuildProgress.FileWork);
+        long finished = 0;
         foreach (var (name, source) in files) {
             progress.Add(new FileInfo(source).Length);
+            BuildProgress.Reach(finished);
+            finished += new FileInfo(source).Length * CopySteps + BuildProgress.FileWork;
             var target = FileManagement.ResolveCase(targetDir, name);
             if (IsSettings(name) && InstallSettings(name, source, target, manifest, settings)) {
                 WriteManifest(Path.Combine(targetDir, ManifestName), manifest);
@@ -213,7 +220,7 @@ public static class IrxPlugins {
                 }
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target + UnfinishedExtension);
+            BuildProgress.Copy(source, target + UnfinishedExtension, false);
             File.Move(target + UnfinishedExtension, target, true);
             manifest.Files[name] = sourceHash;
             manifest.Stamps[name] = StampOf(source, target);
@@ -363,8 +370,5 @@ public static class IrxPlugins {
         return $"{file.Length}:{file.LastWriteTimeUtc.Ticks}";
     }
 
-    private static string HashOf(string path) {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
-    }
+    private static string HashOf(string path) => BuildProgress.HashOf(path, HashAlgorithmName.SHA256);
 }

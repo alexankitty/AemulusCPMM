@@ -12,8 +12,12 @@ using AemulusModManager.Utilities;
 
 namespace AemulusModManager {
     public static class BinaryPatcher {
+        public static long WorkOf(List<string> ModList) => ModList.Select(dir => FileManagement.ResolveCase(dir, "binarypatches")).Where(Directory.Exists).Sum(dir => FileManagement.FindFiles(dir, "*.bp").Length) * BuildProgress.ToolWork;
+
         public static void Patch(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game) {
             Utilities.ParallelLogger.Log("[INFO] Patching files...");
+            BuildProgress.Begin(BuildSteps.Patches, WorkOf(ModList));
+            long finished = 0;
 
             // Load EnabledPatches in order
             foreach (string dir in ModList) {
@@ -27,6 +31,8 @@ namespace AemulusModManager {
                 var patchList = new List<BinaryPatches>();
                 // Apply bp json patching
                 foreach (var t in FileManagement.FindFiles(patchDir, "*.bp")) {
+                    BuildProgress.Reach(finished);
+                    finished += BuildProgress.ToolWork;
                     BinaryPatches? patches = null;
                     try {
                         patches = JsonConvert.DeserializeObject<BinaryPatches>(File.ReadAllText(t));
@@ -41,6 +47,7 @@ namespace AemulusModManager {
                     }
                     if (patches.Patches != null) {
                         foreach (var patch in patches.Patches) {
+                            BuildProgress.Add(BuildProgress.ToolWork / (patches.Patches.Count + 1));
                             if (patch.file == null || patch.offset == null || patch.data == null) {
                                 Utilities.ParallelLogger.Log($"[ERROR] A patch in {t} has no file, offset or data, skipping...");
                                 continue;

@@ -88,6 +88,8 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _isLauncherInstalled;
     private const int MaxNamesInQuestion = 5;
     private const int MaxNamesInDelete = 20;
+    private const long NeutrinoWork = 200_000_000;
+    private const long LaterWork = 2_000_000_000;
     private bool _askedForLoader;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
@@ -118,6 +120,10 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanLaunch))] private bool _isUiEnabled = true;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanLaunch))] private bool _buildsForConsole;
     public bool CanLaunch => IsUiEnabled && !BuildsForConsole;
+    [ObservableProperty] private bool _isBuilding;
+    [ObservableProperty] private string _buildStep = "";
+    [ObservableProperty] private double _buildPercent;
+    private readonly global::Avalonia.Threading.DispatcherTimer _progressTimer = new(global::Avalonia.Threading.DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(100) };
     [ObservableProperty] private string _packageStats = "";
     [ObservableProperty] private global::Avalonia.Media.IBrush _gameAccentColor = global::Avalonia.Media.SolidColorBrush.Parse("#F5E63D");
     private DialogService? _dialogService;
@@ -165,6 +171,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public MainWindowViewModel() {
+        _progressTimer.Tick += (_, _) => ShowProgress();
         _exeDir = Utilities.AppPaths.ExeDir;
         _dataDir = Utilities.AppPaths.DataDir;
         _configPath = Utilities.AppPaths.ConfigDir;
@@ -823,11 +830,57 @@ public partial class MainWindowViewModel : ObservableObject {
         return false;
     }
 
+    private bool MakesCpk => SelectedGame is "Persona 5" or "Persona 5 Royal (Switch)" or "Persona 4 Golden (Vita)" or "Persona Q2" or "Persona Q"
+        || SelectedGame == "Persona 5 Royal (PS4)" && Config.p5rConfig?.cpkName != "bind"
+        || SelectedGame == "Persona 3 Portable" && Config.p3pConfig?.cpkName != "bind";
+
+    private void PlanBuild(List<string> packages) {
+        var game = SelectedGame;
+        if (game == "Persona 5 Strikers") {
+            BuildProgress.Plan((BuildSteps.Restoring, BuildProgress.FileWork), (BuildSteps.Copying, global::AemulusModManager.Utilities.KT.Merger.WorkOf(packages)), (BuildSteps.FileLists, BuildProgress.ScriptWork));
+            return;
+        }
+        var copied = packages.Sum(package => binMerge.WorkOf(package, game));
+        var textures = binMerge.TextureWorkOf(packages);
+        if (game == "Persona 1 (PSP)") {
+            var original = BuildProgress.WorkOf(Path.Combine(_dataDir, "Original", game));
+            BuildProgress.Plan((BuildSteps.Removing, BuildProgress.FileWork), (BuildSteps.Copying, copied), (BuildSteps.Unchanged, original), (BuildSteps.Patches, BinaryPatcher.WorkOf(packages)), (BuildSteps.Textures, textures), (BuildSteps.Iso, CreateIso ? original : 0));
+            return;
+        }
+        var path = GetOutputPath(game);
+        var (sounds, archives) = binMerge.FindMergeWork(packages, game);
+        var gameId = IrxRelease.GameIdOf(game);
+        BuildProgress.Plan(
+            (BuildSteps.Scripts, FileMerging.FlowMerger.WorkOf(packages)),
+            (BuildSteps.Messages, FileMerging.ScriptCompiler.MergeWorkOf(packages, "*.bmd", game) + FileMerging.ScriptCompiler.MergeWorkOf(packages, "*.pm1", game)),
+            (BuildSteps.Removing, binMerge.RestartWorkOf(path, game, CpkLang ?? "")),
+            (BuildSteps.Sounds, sounds),
+            (BuildSteps.Copying, copied),
+            (BuildSteps.Patches, BinaryPatcher.WorkOf(packages)),
+            (BuildSteps.TexturePatches, SpdPatcher.WorkOf(packages)),
+            (BuildSteps.Archives, archives),
+            (BuildSteps.Tables, HasFolder(packages, "tblpatches") ? tblPatch.WorkOf(packages) : 0),
+            (BuildSteps.Irx, gameId == null ? 0 : IrxPlugins.WorkOf(packages, gameId, FindLoader())),
+            (BuildSteps.Neutrino, BuildsForConsole ? NeutrinoWork : 0),
+            (BuildSteps.Textures, textures),
+            (BuildSteps.Movies, game == "Persona 3 Portable" ? binMerge.FmvWorkOf(packages) : 0),
+            (BuildSteps.GameCpk, game == "Persona 4 Golden" && HasFolder(packages, "preappfile") ? PreappfileAppend.WorkOf(Path.GetDirectoryName(path)!, CpkLang ?? "") : 0),
+            (BuildSteps.Cpk, MakesCpk ? copied : 0),
+            (BuildSteps.Moving, _hasIrxLoader ? IsoFolder.OldWork(BuildDir!) + copied : 0));
+    }
+
+    private void ShowProgress() {
+        IsBuilding = BuildProgress.IsRunning;
+        BuildStep = BuildProgress.Step;
+        BuildPercent = BuildProgress.Percent;
+    }
+
     [RelayCommand]
     private async Task Build() {
         AppendConsole($"[INFO] Building for {SelectedGame}...");
         IsBuildEnabled = false;
         IsUiEnabled = false;
+        _progressTimer.Start();
         try {
             UpdateLoaderState();
             if (BuildsForConsole && !await PrepareConsoleBuild()) return;
@@ -908,16 +961,23 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldBuildOutputs(game);
 
                 // Empty output folder
-                if (game == "Persona 5 Strikers")
-                    global::AemulusModManager.Utilities.KT.Merger.Restart(emptyPath);
-                else if (game == "Persona Q2" || game == "Persona Q")
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", true);
-                else
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
-                InstallPcsx2Files(packages, await InstallIrxPlugins(packages));
-                InstallPpssppFiles(packages);
-                if (_hasIrxLoader)
-                    IsoFolder.Clear(BuildDir!);
+                BuildProgress.Plan((BuildSteps.Removing, BuildProgress.FileWork), (BuildSteps.Irx, BuildProgress.FileWork), (BuildSteps.Neutrino, BuildsForConsole ? NeutrinoWork : 0));
+                await Task.Run(() => {
+                    if (game == "Persona 5 Strikers")
+                        global::AemulusModManager.Utilities.KT.Merger.Restart(emptyPath);
+                    else if (game == "Persona Q2" || game == "Persona Q")
+                        binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", true);
+                    else
+                        binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
+                });
+                var emptyLoader = await InstallIrxPlugins(packages);
+                await Task.Run(() => {
+                    InstallPcsx2Files(packages, emptyLoader);
+                    InstallPpssppFiles(packages);
+                    if (_hasIrxLoader)
+                        IsoFolder.Clear(BuildDir!);
+                });
+                BuildProgress.Stop();
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
                     await _dialogService.ShowNotification($"Finished emptying output folder!{NeutrinoReport}{ConsoleReport}{consoleReport}");
@@ -940,6 +1000,7 @@ public partial class MainWindowViewModel : ObservableObject {
             AppendConsole($"[INFO] {packages.Count} packages enabled for merge");
 
             var buildTimer = System.Diagnostics.Stopwatch.StartNew();
+            await Task.Run(() => PlanBuild(packages));
 
             if (game == "Persona 5 Strikers") {
                 // P5S uses KT Merger
@@ -961,20 +1022,23 @@ public partial class MainWindowViewModel : ObservableObject {
                     var origDir = Path.Combine(assemblyLocation, "Original", "Persona 1 (PSP)");
                     if (Directory.Exists(origDir)) {
                         ParallelLogger.Log("[INFO] Adding unchanged files...");
+                        BuildProgress.Begin(BuildSteps.Unchanged, BuildProgress.WorkOf(origDir));
                         foreach (var file in Directory.GetFiles(origDir, "*.*", SearchOption.AllDirectories)) {
                             var relPath = Path.GetRelativePath(origDir, file);
+                            BuildProgress.Add(BuildProgress.FileWork);
                             if (relPath == BaseFiles.MarkerName) continue;
                             var binPath = Path.Combine(ModPath, "Persona 1 (PSP)", relPath);
                             Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
                             if (!File.Exists(binPath))
-                                File.Copy(file, binPath, false);
+                                BuildProgress.Copy(file, binPath, false);
+                            else BuildProgress.Add(new FileInfo(file).Length);
                         }
                     }
                     if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, Path.Combine(ModPath, "Persona 1 (PSP)"), UseCpk, CpkLang ?? "", game);
                     PatchPspEboot(Path.Combine(ModPath, "Persona 1 (PSP)"));
                 });
-                InstallPpssppFiles(packages);
+                await Task.Run(() => InstallPpssppFiles(packages));
                 if (CreateIso) await Task.Run(() => CreatePspIso(ModPath));
             }
             else {
@@ -1023,32 +1087,30 @@ public partial class MainWindowViewModel : ObservableObject {
                             _ => "EN"
                         };
                     }
-                    tblPatch.Patch(packages, path, UseCpk, tblLang, game);
+                    await Task.Run(() => tblPatch.Patch(packages, path, UseCpk, tblLang, game));
                 }
 
                 // Game-specific post-processing
                 var irxLoader = await InstallIrxPlugins(packages);
-                InstallPcsx2Files(packages, irxLoader);
+                await Task.Run(() => InstallPcsx2Files(packages, irxLoader));
 
                 if (game == "Persona 3 Portable") {
-                    binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
-                    InstallPpssppFiles(packages);
+                    await Task.Run(() => {
+                        binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
+                        InstallPpssppFiles(packages);
+                    });
                 }
 
                 if (game == "Persona 4 Golden" && HasFolder(packages, "preappfile")) {
-                    PreappfileAppend.Append(Path.GetDirectoryName(path)!, CpkLang ?? "");
-                    PreappfileAppend.Validate(Path.GetDirectoryName(path)!, CpkLang ?? "");
+                    await Task.Run(() => {
+                        PreappfileAppend.Append(Path.GetDirectoryName(path)!, CpkLang ?? "");
+                        PreappfileAppend.Validate(Path.GetDirectoryName(path)!, CpkLang ?? "");
+                    });
                 }
 
                 // CPK creation for games that need it
-                if (game == "Persona 5"
-                    || (game == "Persona 5 Royal (PS4)" && Config.p5rConfig?.cpkName != "bind")
-                    || game == "Persona 5 Royal (Switch)"
-                    || (game == "Persona 3 Portable" && Config.p3pConfig?.cpkName != "bind")
-                    || game == "Persona 4 Golden (Vita)"
-                    || game == "Persona Q2" || game == "Persona Q") {
+                if (MakesCpk)
                     await Task.Run(() => binMerge.MakeCpk(path));
-                }
 
                 if (game == "Persona 4 Golden" && File.Exists(Path.Combine(ModPath, "patches", "BGME_Base.patch"))
                     && File.Exists(Path.Combine(ModPath, "patches", "BGME_Main.patch")))
@@ -1057,12 +1119,13 @@ public partial class MainWindowViewModel : ObservableObject {
 
             // P3F uppercase
             if (game == "Persona 3 FES")
-                global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game));
+                await Task.Run(() => global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game)));
             if (_hasIrxLoader)
                 await PublishToIsoFolder();
             if (BuildsForConsole)
                 ConsoleFolder.Check(BuildDir!);
             leftOut.Dispose();
+            BuildProgress.Stop();
 
             buildTimer.Stop();
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
@@ -1075,6 +1138,9 @@ public partial class MainWindowViewModel : ObservableObject {
             ParallelLogger.Log($"[ERROR] {ex.StackTrace}");
         }
         finally {
+            _progressTimer.Stop();
+            BuildProgress.Stop();
+            ShowProgress();
             IsBuildEnabled = true;
             IsUiEnabled = true;
             UpdateDependencies();
@@ -1808,6 +1874,7 @@ public partial class MainWindowViewModel : ObservableObject {
             IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole);
         });
         if (BuildsForConsole) {
+            BuildProgress.Begin(BuildSteps.Neutrino, NeutrinoWork);
             _neutrinoVersion = await Task.Run(() => Neutrino.Install(release!, ConsolePath!));
             _isLauncherInstalled = await Task.Run(() => Ps2Launcher.Install(release!, ConsolePath!));
         }
@@ -1872,6 +1939,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var problem = FindBaseFilesProblem();
         if (problem == "") return true;
         ParallelLogger.Log($"[WARNING] {problem}. Attempting to unpack...");
+        BuildProgress.Plan(("", LaterWork));
         await UnpackBaseFiles();
         if (FindBaseFilesProblem() == "") return true;
         AppendConsole("[ERROR] Base files still missing after unpack. Please set up game paths in config.");

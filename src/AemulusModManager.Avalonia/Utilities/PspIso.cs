@@ -46,6 +46,7 @@ public static class PspIso {
             file.Sector = Take(ref next, file.Size);
         next += PaddingSectors;
 
+        BuildProgress.Begin(BuildSteps.Iso, files.Sum(file => file.Size + BuildProgress.FileWork));
         var temporaryPath = $"{isoPath}.new";
         try {
             using (var output = File.Create(temporaryPath)) {
@@ -58,7 +59,8 @@ public static class PspIso {
                 foreach (var file in files) {
                     output.Position = file.Sector * (long)SectorSize;
                     using var input = File.OpenRead(file.Path);
-                    input.CopyTo(output);
+                    BuildProgress.CopyTo(input, output);
+                    BuildProgress.Add(BuildProgress.FileWork);
                 }
                 output.SetLength(next * SectorSize);
             }

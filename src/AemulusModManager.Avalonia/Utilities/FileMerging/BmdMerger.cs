@@ -16,6 +16,7 @@ public static class BmdMerger {
     public static void Merge(List<string> ModList, string game, string? language, MergedScripts merged) {
 
         var foundBmds = new List<string[]>();
+        BuildProgress.Begin(BuildSteps.Messages, ScriptCompiler.MergeWorkOf(ModList, "*.bmd", game));
 
         foreach (string dir in ModList) {
             string[] bmdFiles = FileManagement.FindFiles(dir, "*.bmd");
@@ -29,6 +30,7 @@ public static class BmdMerger {
                     string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                         ScriptCompiler.GetRelativePath(file, dir, game, false));
                     MergeBmds(merged, previousFile, file, ogPath, game, language, Path.GetFileName(dir));
+                    BuildProgress.Add(BuildProgress.ScriptWork);
                 }
                 foundBmds.Add(new[] { filePath, dir, merged.Find(file) });
             }

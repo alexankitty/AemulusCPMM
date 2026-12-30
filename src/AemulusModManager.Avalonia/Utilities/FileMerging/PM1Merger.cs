@@ -15,6 +15,7 @@ public static class PM1Merger {
     public static void Merge(List<string> ModList, string game, string? language, MergedScripts merged) {
 
         var foundFiles = new List<string[]>();
+        BuildProgress.Begin(BuildSteps.Messages, ScriptCompiler.MergeWorkOf(ModList, "*.pm1", game));
 
         foreach (string dir in ModList) {
             string[] pm1Files = FileManagement.FindFiles(dir, "*.pm1");
@@ -28,6 +29,7 @@ public static class PM1Merger {
                     string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                         ScriptCompiler.GetRelativePath(file, dir, game, false));
                     MergePm1s(merged, previousFile, file, ogPath, game, language, Path.GetFileName(dir));
+                    BuildProgress.Add(BuildProgress.ScriptWork);
                 }
                 foundFiles.Add(new[] { filePath, dir, merged.Find(file) });
             }

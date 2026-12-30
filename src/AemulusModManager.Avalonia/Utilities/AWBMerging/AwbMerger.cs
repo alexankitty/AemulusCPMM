@@ -84,8 +84,11 @@ namespace AemulusModManager.Utilities.AwbMerging {
             }
         }
 
+        private static long WorkOf(string archive) => BuildProgress.ToolWork + BuildProgress.WorkOf(new FileInfo(FindArchive(archive, ".acb"))) + BuildProgress.WorkOf(new FileInfo(FindArchive(archive, ".awb")));
+
         public static void Merge(List<string> ModList, string game, string modDir) {
             List<string> acbs = new List<string>();
+            var found = new List<(string RelativePath, string OgAcbPath, List<string> Files)>();
             foreach (string mod in ModList) {
                 List<string> directories = new List<string>(
                     Directory.EnumerateDirectories(mod, "*", SearchOption.AllDirectories)
@@ -94,32 +97,36 @@ namespace AemulusModManager.Utilities.AwbMerging {
 
                 foreach (string dir in directories) {
                     string relativePath = Path.GetRelativePath(mod, dir);
-                    string acbPath = FileManagement.ResolveCase(modDir, relativePath);
                     string ogAcbPath = FileManagement.ResolveCase(Path.Combine(AppPaths.OriginalDir, game), relativePath);
 
                     if (SoundArchiveExists(ogAcbPath)) {
-                        List<string> files = new List<string>(Directory.GetFiles(dir));
-
-                        foreach (string file in files) {
-                            if (AemIgnore.Any(file.Contains))
-                                continue;
-                            if (!Directory.Exists(acbPath)) {
-                                CopyAndUnpackArchive(acbPath, ogAcbPath, Path.GetExtension(file));
-                                acbs.Add(acbPath);
-                            }
-                            string fileName =
-                                Path.GetFileNameWithoutExtension(file).IndexOf('_') == -1
-                                    ? $@"{Path.GetFileNameWithoutExtension(file).PadLeft(5, '0')}{Path.GetExtension(file)}"
-                                    : $@"{Path.GetFileName(file).Substring(0, Path.GetFileName(file).IndexOf('_')).PadLeft(5, '0')}_streaming{Path.GetExtension(file)}";
-                            File.Copy(file, Path.Combine(acbPath, fileName), true);
-                            Utilities.ParallelLogger.Log(
-                                $"[INFO] Copying over {file} to {acbPath}"
-                            );
-                        }
+                        List<string> files = new List<string>(Directory.GetFiles(dir).Where(file => !AemIgnore.Any(file.Contains)));
+                        if (files.Count > 0) found.Add((relativePath, ogAcbPath, files));
                     }
                 }
             }
+            BuildProgress.Begin(BuildSteps.Sounds, found.Sum(entry => entry.Files.Sum(file => BuildProgress.WorkOf(new FileInfo(file)))) + 2 * found.DistinctBy(entry => entry.OgAcbPath).Sum(entry => WorkOf(entry.OgAcbPath)));
+            foreach (var (relativePath, ogAcbPath, files) in found) {
+                string acbPath = FileManagement.ResolveCase(modDir, relativePath);
+                foreach (string file in files) {
+                    if (!Directory.Exists(acbPath)) {
+                        CopyAndUnpackArchive(acbPath, ogAcbPath, Path.GetExtension(file));
+                        acbs.Add(acbPath);
+                        BuildProgress.Add(WorkOf(ogAcbPath));
+                    }
+                    string fileName =
+                        Path.GetFileNameWithoutExtension(file).IndexOf('_') == -1
+                            ? $@"{Path.GetFileNameWithoutExtension(file).PadLeft(5, '0')}{Path.GetExtension(file)}"
+                            : $@"{Path.GetFileName(file).Substring(0, Path.GetFileName(file).IndexOf('_')).PadLeft(5, '0')}_streaming{Path.GetExtension(file)}";
+                    File.Copy(file, Path.Combine(acbPath, fileName), true);
+                    BuildProgress.Add(BuildProgress.WorkOf(new FileInfo(file)));
+                    Utilities.ParallelLogger.Log(
+                        $"[INFO] Copying over {file} to {acbPath}"
+                    );
+                }
+            }
             foreach (string acb in acbs) {
+                BuildProgress.Add(WorkOf(acb));
                 Utilities.ParallelLogger.Log($"[INFO] Repacking {acb}");
                 if (AcbExists(acb))
                     RunAcbEditor(acb);
