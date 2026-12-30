@@ -110,7 +110,7 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 * Without the loader, Output Folder and ELF Path come back with the values they had.
 
 ## Building for a PS2
-Tick `Build for a PS2 instead of PCSX2` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
+This is experimental, and parts of it are still being developed. Tick `Console Build` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
 
 The game is started by [Neutrino](https://github.com/rickgaiser/neutrino) 1.9.0-beta6 or later, which isn't included. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
 
