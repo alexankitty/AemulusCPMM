@@ -480,7 +480,7 @@
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTemplateColumn Header="Type" Width="95"
+                                        <DataGridTemplateColumn Header="Type" Width="119"
                                                                 CanUserResize="True"
                                                                 IsReadOnly="True">
                                             <DataGridTemplateColumn.CellTemplate>
@@ -493,7 +493,7 @@
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="Author"
-                                                            Binding="{Binding author}" Width="120"
+                                                            Binding="{Binding author}" Width="110"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Version"
@@ -501,7 +501,7 @@
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Link"
-                                                            Binding="{Binding link, Converter={StaticResource UrlConverter}}" Width="120"
+                                                            Binding="{Binding link, Converter={StaticResource UrlConverter}}" Width="110"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" Foreground="#0bb4c8"/>
                                     </DataGrid.Columns>

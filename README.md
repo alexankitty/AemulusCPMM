@@ -63,7 +63,7 @@ The `Type` column shows what a package holds:
 |---|---|
 | Legacy | Only files and patches, which work without the loader |
 | IRX | Plugins in `irxme/p3fes` |
-| IRX + files | Plugins, and other files that are built like any other package's |
+| IRX + HostFS | Plugins, and other files that are built like any other package's |
 
 Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and clicking that text installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
 
