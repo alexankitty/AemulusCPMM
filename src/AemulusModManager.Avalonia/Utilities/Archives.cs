@@ -10,6 +10,8 @@ namespace AemulusModManager.Utilities;
 public static class Archives {
     private static readonly ExtractionOptions Options = new() { Overwrite = true, PreserveFileTime = true };
 
+    static Archives() => DictionarySizeLimits.Lzma = DictionarySizeLimits.Lzma2 = DictionarySizeLimits.Ppmd = DictionarySizeLimits.Rar5 = 256L << 20;
+
     public static bool IsArchive(string file) => Path.GetExtension(file).ToLowerInvariant() is ".7z" or ".rar" or ".zip";
 
     public static bool Extract(string archivePath, string outputDir) {
