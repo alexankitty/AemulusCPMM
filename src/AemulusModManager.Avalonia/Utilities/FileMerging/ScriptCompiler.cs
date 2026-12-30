@@ -30,6 +30,14 @@ public static class ScriptCompiler {
         ExternalTools.Run(ExternalTools.AtlusScriptCompiler, args, workingDir: LogsDir);
     }
 
+    public static void RunPm1Editor(string path, string game) {
+        if (!GameInfo.TryGetValue(game, out var info)) {
+            ParallelLogger.Log($"[ERROR] No compiler info for game {game}");
+            return;
+        }
+        ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { path, info.Encoding });
+    }
+
     /// <summary>
     /// Compile a .flow or .msg file to .bf or .bmd using AtlusScriptCompiler CLI.
     /// </summary>
@@ -52,7 +60,12 @@ public static class ScriptCompiler {
         string extension = Path.GetExtension(outFile).ToLowerInvariant();
 
         if (extension == ".pm1") {
-            ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { inFilePath });
+            var compiledFile = Path.ChangeExtension(inFilePath, "pm1");
+            if (compiledFile != outFile)
+                File.Copy(outFile, compiledFile, true);
+            RunPm1Editor(inFilePath, game);
+            if (compiledFile != outFile)
+                File.Move(compiledFile, outFile, true);
         }
         else if (extension == ".bf") {
             var encoding = info.Encoding;
@@ -131,12 +144,9 @@ public static class ScriptCompiler {
             return false;
         }
 
-        var args = $"\"{inFilePath}\" -Decompile -Library {info.Library} -Encoding {encoding}";
+        var expectedOut = Path.ChangeExtension(inFilePath, ext == ".bmd" ? ".msg" : ".flow");
+        var args = $"\"{inFilePath}\" -Decompile -Library {info.Library} -Encoding {encoding} -Out \"{expectedOut}\"";
         RunCompiler(args);
-
-        var expectedOut = ext == ".bmd"
-            ? Path.ChangeExtension(inFilePath, ".msg")
-            : Path.ChangeExtension(inFilePath, ".flow");
 
         return File.Exists(expectedOut);
     }

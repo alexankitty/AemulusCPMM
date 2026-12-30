@@ -52,7 +52,7 @@ public static class PM1Merger {
 
     private static Dictionary<string, string>? GetPm1Messages(string file, string game) {
         // Decompile the pm1 to a msg using PM1MessageScriptEditor
-        ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { file });
+        ScriptCompiler.RunPm1Editor(file, game);
         string msgFile = Path.ChangeExtension(file, "msg");
         return ScriptCompiler.GetMessages(msgFile, "pm1");
     }

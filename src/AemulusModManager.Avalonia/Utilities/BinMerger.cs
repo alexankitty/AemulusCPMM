@@ -28,7 +28,7 @@ public static class binMerge {
     {
         ".aem", ".tblpatch", ".xml", ".png", ".jpg", ".7z", ".bat", ".txt",
         ".zip", ".json", ".tbp", ".rar", ".exe", ".dll", ".flow", ".msg",
-        ".back", ".bp", ".pnach"
+        ".back", ".bp", ".pnach", ".h"
     };
 
     private static readonly HashSet<string> DiscExtensions = new(StringComparer.OrdinalIgnoreCase)
