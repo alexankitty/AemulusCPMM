@@ -10,7 +10,9 @@ namespace AemulusModManager;
 public static class PAKPackHelper {
     public static bool IsAvailable() => File.Exists(ExternalTools.PAKPack);
 
-    public static void PAKPackCMD(string args) => ExternalTools.Run(ExternalTools.PAKPack, args);
+    public static void Unpack(string archive, string? outputDir = null) => ExternalTools.Run(ExternalTools.PAKPack, outputDir == null ? new[] { "unpack", archive } : new[] { "unpack", archive, outputDir });
+
+    public static void Replace(string archive, string entry, string file) => ExternalTools.Run(ExternalTools.PAKPack, new[] { "replace", archive, entry, file, archive });
 
     public static List<string> GetFileContents(string path) {
         var contents = new List<string>();

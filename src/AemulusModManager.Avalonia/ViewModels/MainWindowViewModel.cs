@@ -123,8 +123,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ThemeConsoleBg = SolidColorBrush.Parse("#f8f8f8");
         }
     }
-    private static readonly string _appVersion = System.Diagnostics.FileVersionInfo
-        .GetVersionInfo(Assembly.GetEntryAssembly()?.Location ?? "").FileVersion ?? "1.0.0.0";
+    private static readonly string _appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0.0";
 
     public void SetDialogService(DialogService dialogService) {
         _dialogService = dialogService;
@@ -503,7 +502,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 continue;
             }
 
-            var xmlPath = Path.Combine(packagesDir, package.path, "Package.xml");
+            var xmlPath = FileManagement.ResolveCase(packagesDir, package.path, "Package.xml");
             if (File.Exists(xmlPath)) {
                 try {
                     using var stream = File.OpenRead(xmlPath);
@@ -532,7 +531,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (_packageList.Any(x => x.path == dirName))
                 continue;
 
-            var xmlPath = Path.Combine(dir, "Package.xml");
+            var xmlPath = FileManagement.ResolveCase(dir, "Package.xml");
             Metadata? metadata = null;
             if (File.Exists(xmlPath)) {
                 try {
@@ -549,8 +548,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 // Create Package.xml
                 try {
                     // Check for Mod Compendium structure
-                    var modXml = Path.Combine(dir, "Mod.xml");
-                    if (File.Exists(modXml) && Directory.Exists(Path.Combine(dir, "Data"))) {
+                    var modXml = FileManagement.ResolveCase(dir, "Mod.xml");
+                    if (File.Exists(modXml) && Directory.Exists(FileManagement.ResolveCase(dir, "Data"))) {
                         AppendConsole($"[INFO] Converting {dirName} from Mod Compendium structure...");
                         using var modStream = File.OpenRead(modXml);
                         var modMeta = (ModXmlMetadata?)_xsm.Deserialize(modStream);
@@ -564,7 +563,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         }
                     }
 
-                    using var writeStream = File.Create(Path.Combine(dir, "Package.xml"));
+                    using var writeStream = File.Create(FileManagement.ResolveCase(dir, "Package.xml"));
                     _xsp.Serialize(writeStream, metadata);
                 }
                 catch (Exception ex) {
@@ -757,9 +756,9 @@ public partial class MainWindowViewModel : ObservableObject {
                     // P4G auto-detect CPK structure
                     if (game == "Persona 4 Golden" && !UseCpk) {
                         var pkgDir = Path.Combine(assemblyLocation, "Packages", game, m.path ?? "");
-                        if ((CpkLang != null && Directory.Exists(Path.Combine(pkgDir, Path.GetFileNameWithoutExtension(CpkLang))))
-                            || Directory.Exists(Path.Combine(pkgDir, "movie"))
-                            || Directory.Exists(Path.Combine(pkgDir, "preappfile"))) {
+                        if ((CpkLang != null && Directory.Exists(FileManagement.ResolveCase(pkgDir, Path.GetFileNameWithoutExtension(CpkLang))))
+                            || Directory.Exists(FileManagement.ResolveCase(pkgDir, "movie"))
+                            || Directory.Exists(FileManagement.ResolveCase(pkgDir, "preappfile"))) {
                             ParallelLogger.Log($"[WARNING] {m.path} is using CPK folder paths, setting Use CPK Structure to true");
                             UseCpk = true;
                         }
@@ -846,27 +845,25 @@ public partial class MainWindowViewModel : ObservableObject {
                                 File.Copy(file, binPath, false);
                         }
                     }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "binarypatches"))))
+                    if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, Path.Combine(ModPath, "Persona 1 (PSP)"), UseCpk, CpkLang ?? "", game);
                 });
                 // P1PSP cheats
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
+                if (HasFolder(packages, "cheats")) {
                     if (Config.p1pspConfig?.cheatsPath != null)
                         binMerge.LoadP1PSPCheats(packages, Config.p1pspConfig.cheatsPath);
                     else {
                         // Auto-detect
                         if (Config.p1pspConfig?.modDir != null) {
-                            var modDir = new DirectoryInfo(Config.p1pspConfig.modDir);
-                            var cheatsDir = modDir.Parent?.EnumerateDirectories("Cheats").FirstOrDefault();
-                            var cheatIni = cheatsDir?.EnumerateFiles("*.ini").FirstOrDefault(f => f.Name == "ULUS10432.ini");
+                            var cheatIni = FindCheatIni(Config.p1pspConfig.modDir, "ULUS10432.ini");
                             if (cheatIni != null)
-                                binMerge.LoadP1PSPCheats(packages, cheatIni.FullName);
+                                binMerge.LoadP1PSPCheats(packages, cheatIni);
                             else
                                 ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
                         }
                     }
                 }
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
+                if (HasFolder(packages, "texture_override")) {
                     if (Config.p1pspConfig?.texturesPath != null && Directory.Exists(Config.p1pspConfig.texturesPath))
                         binMerge.LoadTextures(packages, Config.p1pspConfig.texturesPath);
                     else
@@ -897,16 +894,16 @@ public partial class MainWindowViewModel : ObservableObject {
                     AwbMerger.Merge(packages, game, path);
                     binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
 
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "binarypatches"))))
+                    if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "spdpatches"))))
+                    if (HasFolder(packages, "spdpatches"))
                         SpdPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
 
                     binMerge.Merge(path, game);
                 });
 
                 // TBL patching
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "tblpatches")))) {
+                if (HasFolder(packages, "tblpatches")) {
                     var tblLang = CpkLang ?? "";
                     if (game == "Persona 5 Royal (Switch)") {
                         tblLang = (Config.p5rSwitchConfig?.language ?? "English") switch {
@@ -923,19 +920,19 @@ public partial class MainWindowViewModel : ObservableObject {
 
                 // Game-specific post-processing
                 if (game == "Persona 3 FES") {
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
+                    if (HasFolder(packages, "cheats")) {
                         if (CheatsPath != null && Directory.Exists(CheatsPath))
                             binMerge.LoadCheats(packages, CheatsPath);
                         else
                             ParallelLogger.Log("[ERROR] Please set up Cheats Path in config to copy over cheats");
                     }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats_ws")))) {
+                    if (HasFolder(packages, "cheats_ws")) {
                         if (CheatsWSPath != null && Directory.Exists(CheatsWSPath))
                             binMerge.LoadCheatsWS(packages, CheatsWSPath);
                         else
                             ParallelLogger.Log("[ERROR] Please set up Cheats WS Path in config to copy over cheats_ws");
                     }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
+                    if (HasFolder(packages, "texture_override")) {
                         if (TexturesPath != null && Directory.Exists(TexturesPath))
                             binMerge.LoadTextures(packages, TexturesPath);
                         else
@@ -944,30 +941,27 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
 
                 if (game == "Persona 3 Portable") {
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
+                    if (HasFolder(packages, "texture_override")) {
                         if (Config.p3pConfig?.texturesPath != null && Directory.Exists(Config.p3pConfig.texturesPath))
                             binMerge.LoadTextures(packages, Config.p3pConfig.texturesPath);
                         else
                             ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
                     }
                     binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
+                    if (HasFolder(packages, "cheats")) {
                         if (Config.p3pConfig?.cheatsPath != null)
                             binMerge.LoadP3PCheats(packages, Config.p3pConfig.cheatsPath);
                         else {
-                            var modDir = new DirectoryInfo(Config.p3pConfig?.modDir ?? ModPath);
-                            var cheatsDir = modDir.Parent?.EnumerateDirectories("Cheats").FirstOrDefault();
-                            var cheatIni = cheatsDir?.EnumerateFiles("*.ini")
-                                .FirstOrDefault(f => f.Name == "ULUS10512.ini" || f.Name == "ULES01523.ini");
+                            var cheatIni = FindCheatIni(Config.p3pConfig?.modDir ?? ModPath, "ULUS10512.ini", "ULES01523.ini");
                             if (cheatIni != null)
-                                binMerge.LoadP3PCheats(packages, cheatIni.FullName);
+                                binMerge.LoadP3PCheats(packages, cheatIni);
                             else
                                 ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
                         }
                     }
                 }
 
-                if (game == "Persona 4 Golden" && packages.Exists(x => Directory.Exists(Path.Combine(x, "preappfile")))) {
+                if (game == "Persona 4 Golden" && HasFolder(packages, "preappfile")) {
                     PreappfileAppend.Append(Path.GetDirectoryName(path)!, CpkLang ?? "");
                     PreappfileAppend.Validate(Path.GetDirectoryName(path)!, CpkLang ?? "");
                 }
@@ -1010,6 +1004,13 @@ public partial class MainWindowViewModel : ObservableObject {
             IsBuildEnabled = true;
             IsUiEnabled = true;
         }
+    }
+
+    private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => Directory.Exists(FileManagement.ResolveCase(package, folder)));
+
+    private static string? FindCheatIni(string modDir, params string[] names) {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(modDir));
+        return parent == null ? null : names.Select(name => FileManagement.ResolveCase(parent, "Cheats", name)).FirstOrDefault(File.Exists);
     }
 
     private string GetOutputPath(string game) {
@@ -1650,7 +1651,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var pkgDir = Path.Combine(_dataDir, "Packages", SelectedGame, dirName);
                 Directory.CreateDirectory(pkgDir);
 
-                var xmlPath = Path.Combine(pkgDir, "Package.xml");
+                var xmlPath = FileManagement.ResolveCase(pkgDir, "Package.xml");
                 using (var stream = File.Create(xmlPath))
                     _xsp.Serialize(stream, window.ResultMetadata);
 
@@ -1689,7 +1690,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (SelectedPackage == null || string.IsNullOrEmpty(SelectedPackage.path)) return;
         if (_dialogService == null) return;
 
-        var xmlPath = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path, "Package.xml");
+        var xmlPath = FileManagement.ResolveCase(_dataDir, "Packages", SelectedGame, SelectedPackage.path, "Package.xml");
         if (!File.Exists(xmlPath)) {
             AppendConsole($"[WARNING] No Package.xml found for {SelectedPackage.path}");
             return;
@@ -1715,8 +1716,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
                 if (!string.IsNullOrEmpty(window.ThumbnailPath) && File.Exists(window.ThumbnailPath)) {
                     var pkgDir = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path);
-                    foreach (var old in new DirectoryInfo(pkgDir).GetFiles("Preview.*"))
-                        old.Delete();
+                    foreach (var old in FileManagement.FindFiles(pkgDir, "Preview.*", false))
+                        File.Delete(old);
                     var ext = Path.GetExtension(window.ThumbnailPath).ToLower();
                     File.Copy(window.ThumbnailPath, Path.Combine(pkgDir, $"Preview{ext}"), true);
                 }
@@ -1807,7 +1808,7 @@ public partial class MainWindowViewModel : ObservableObject {
             }
         }
 
-        var modsAem = Path.Combine(pkgDir, "mods.aem");
+        var modsAem = FileManagement.ResolveCase(pkgDir, "mods.aem");
         if (File.Exists(modsAem)) {
             var text = File.ReadAllText(modsAem);
             text = Regex.Replace(text, "data0000[0-6]", cpkBase);
@@ -2141,9 +2142,9 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         try {
-            var previewFiles = new DirectoryInfo(packageDir).GetFiles("Preview.*");
+            var previewFiles = FileManagement.FindFiles(packageDir, "Preview.*", false);
             if (previewFiles.Length > 0) {
-                var bytes = File.ReadAllBytes(previewFiles[0].FullName);
+                var bytes = File.ReadAllBytes(previewFiles[0]);
                 using var ms = new MemoryStream(bytes);
                 PreviewImage = new Bitmap(ms);
                 return;

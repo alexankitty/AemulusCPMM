@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.AwbMerging;
 using AemulusModManager.Utilities.FileMerging;
@@ -17,8 +17,8 @@ namespace AemulusModManager;
 /// and SPD/SPR merging.
 /// </summary>
 public static class binMerge {
-    private static string AppDir => AemulusModManager.Avalonia.Utilities.AppPaths.ExeDir;
-    private static string DataDir => AemulusModManager.Avalonia.Utilities.AppPaths.DataDir;
+    private static string AppDir => AppPaths.ExeDir;
+    private static string DataDir => AppPaths.DataDir;
 
     private static readonly HashSet<string> ArchiveExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -32,40 +32,34 @@ public static class binMerge {
         ".back", ".bp", ".pnach"
     };
 
+    private static readonly HashSet<string> DiscExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".elf", ".iso", ".bin", ".cue", ".img", ".chd", ".cso", ".zso", ".gz", ".mdf", ".mds", ".nrg"
+    };
+
+    private static readonly string[] SharedFolders = { "result", "panel", "crossword" };
+
     // Normalize a Windows-style path (with backslashes) to the current OS separator
     private static string NormalizePath(string path) => path.Replace('\\', Path.DirectorySeparatorChar);
 
-    /// <summary>
-    /// Case-insensitive File.Exists for Linux. Tries the given path, then checks for
-    /// a case-insensitive match in the parent directory.
-    /// </summary>
-    private static bool FileExistsCI(string path) {
-        if (File.Exists(path)) return true;
-        if (OperatingSystem.IsWindows()) return false; // Windows FS is already case-insensitive
-        var dir = Path.GetDirectoryName(path);
-        var name = Path.GetFileName(path);
-        if (dir == null || !Directory.Exists(dir)) return false;
-        return Directory.EnumerateFiles(dir)
-            .Any(f => Path.GetFileName(f).Equals(name, StringComparison.OrdinalIgnoreCase));
+    private static string OutputPath(string modDir, string originalDir, string relativePath) {
+        var gamePath = Path.GetRelativePath(originalDir, FileManagement.ResolveCase(originalDir, relativePath));
+        return FileManagement.ResolveCase(modDir, gamePath);
     }
 
-    /// <summary>
-    /// Resolves a path to its actual casing on disk. Returns the original path if no match found.
-    /// </summary>
-    private static string ResolvePathCI(string path) {
-        if (File.Exists(path)) return path;
-        if (OperatingSystem.IsWindows()) return path;
-        var dir = Path.GetDirectoryName(path);
-        var name = Path.GetFileName(path);
-        if (dir == null || !Directory.Exists(dir)) return path;
-        var match = Directory.EnumerateFiles(dir)
-            .FirstOrDefault(f => Path.GetFileName(f).Equals(name, StringComparison.OrdinalIgnoreCase));
-        return match ?? path;
+    private static void CopyToOutput(string file, string target) {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Copy(file, target, true);
+        ParallelLogger.Log($"[INFO] Copying over {file} to {target}");
+    }
+
+    public static bool IsDiscFile(string file) {
+        return DiscExtensions.Contains(Path.GetExtension(file)) || Regex.IsMatch(Path.GetFileName(file), @"^S[A-Z]{3}_\d{3}\.\d{2}$", RegexOptions.IgnoreCase);
     }
 
     private static List<string> getModList(string dir) {
         var mods = new List<string>();
-        var modsAem = Path.Combine(dir, "mods.aem");
+        var modsAem = FileManagement.ResolveCase(dir, "mods.aem");
         if (File.Exists(modsAem)) {
             foreach (var line in File.ReadAllLines(modsAem)) {
                 if (!string.IsNullOrWhiteSpace(line))
@@ -123,7 +117,7 @@ public static class binMerge {
             var ext = Path.GetExtension(f).ToLower();
             if (IsArchiveExtension(ext)) {
                 ParallelLogger.Log($"[INFO] Unpacking {f}...");
-                PAKPackHelper.PAKPackCMD($"unpack \"{f}\"");
+                PAKPackHelper.Unpack(f);
                 RecursiveUnpackArchives(Path.ChangeExtension(f, null), game, depth + 1);
             }
             else if (ext == ".spd") {
@@ -139,7 +133,6 @@ public static class binMerge {
         var pakPackAvailable = PAKPackHelper.IsAvailable();
         if (!pakPackAvailable) {
             ParallelLogger.Log("[WARNING] PAKPack not available - archive unpacking will be skipped, but loose files will still be copied.");
-            ParallelLogger.Log("[WARNING] Please check Dependencies/PAKPack/ and ensure mono is installed on Linux.");
         }
         ParallelLogger.Log("[INFO] Beginning to unpack...");
 
@@ -163,43 +156,13 @@ public static class binMerge {
             }
 
             // Run prebuild script
-            var prebuildBat = Path.Combine(mod, "prebuild.bat");
-            var prebuildSh = Path.Combine(mod, "prebuild.sh");
-            if (!OperatingSystem.IsWindows() && File.Exists(prebuildSh) && new FileInfo(prebuildSh).Length > 0) {
-                ParallelLogger.Log($"[INFO] Running {prebuildSh}...");
-                try {
-                    var psi = new System.Diagnostics.ProcessStartInfo {
-                        FileName = "/bin/sh",
-                        Arguments = $"\"{prebuildSh}\"",
-                        CreateNoWindow = true,
-                        UseShellExecute = false,
-                        WorkingDirectory = Path.GetFullPath(mod)
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    proc?.WaitForExit();
-                    ParallelLogger.Log($"[INFO] Finished running {prebuildSh}!");
-                }
-                catch (Exception ex) {
-                    ParallelLogger.Log($"[WARNING] Failed to run prebuild.sh: {ex.Message}");
-                }
-            }
-            else if (OperatingSystem.IsWindows() && File.Exists(prebuildBat) && new FileInfo(prebuildBat).Length > 0) {
-                ParallelLogger.Log($"[INFO] Running {prebuildBat}...");
-                var psi = new System.Diagnostics.ProcessStartInfo {
-                    FileName = Path.GetFullPath(prebuildBat),
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    WorkingDirectory = Path.GetFullPath(mod)
-                };
-                using var proc = System.Diagnostics.Process.Start(psi);
-                proc?.WaitForExit();
-                ParallelLogger.Log($"[INFO] Finished running {prebuildBat}!");
-            }
+            ExternalTools.RunPrebuild(mod);
 
             var modList = getModList(mod);
-            string[]? aemIgnore = File.Exists(Path.Combine(mod, "Ignore.aem"))
-                ? File.ReadAllLines(Path.Combine(mod, "Ignore.aem"))
-                : null;
+            var aemIgnore = FileManagement.ReadIgnoreList(mod);
+            var originalDir = Path.Combine(DataDir, "Original", game);
+            var cpkFolder = Path.GetFileNameWithoutExtension(cpkLang);
+            string CpkPath(string path) => useCpk ? Regex.Replace(Regex.Replace(path, "data0000[0-6]", cpkFolder), "movie0000[0-2]", "movie") : path;
 
             foreach (var file in Directory.GetFiles(mod, "*", SearchOption.AllDirectories)) {
                 var ext = Path.GetExtension(file).ToLower();
@@ -210,105 +173,46 @@ public static class binMerge {
                 if (SkipExtensions.Contains(ext)) continue;
                 if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) continue;
                 if (fileName == "preview") continue;
-                if (relFromMod.Contains(Path.Combine("texture_override", ""), StringComparison.OrdinalIgnoreCase)) continue;
-                if (game == "Persona 3 Portable" && relFromMod.Contains(Path.Combine("FMV", ""), StringComparison.OrdinalIgnoreCase)) continue;
-                if ((game == "Persona 3 Portable" || game == "Persona 1 (PSP)") && relFromMod.Contains(Path.Combine("cheats", ""), StringComparison.OrdinalIgnoreCase)) continue;
+                if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) continue;
+                if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) continue;
+                if ((game == "Persona 3 Portable" || game == "Persona 1 (PSP)") && relFromMod.Contains("cheats", StringComparison.OrdinalIgnoreCase)) continue;
 
-                var binPath = Path.Combine(modDir, relFromMod);
-                var ogBinPath = Path.Combine(DataDir, "Original", game, relFromMod);
+                var ogBinPath = FileManagement.ResolveCase(originalDir, relFromMod);
 
-                if (aemIgnore != null && aemIgnore.Any(file.Contains)) continue;
+                if (aemIgnore.Any(file.Contains)) continue;
                 if (AwbMerger.SoundArchiveExists(Path.GetDirectoryName(ogBinPath))) continue;
 
-                if (game != "Persona 1 (PSP)" && IsArchiveExtension(ext)) {
-                    if (FileExistsCI(ogBinPath) && modList.Count > 0) {
+                var binPath = OutputPath(modDir, originalDir, CpkPath(relFromMod));
+                if (game != "Persona 1 (PSP)" && modList.Count > 0 && File.Exists(ogBinPath)) {
+                    if (ext == ".spd") {
+                        UnpackSPD(file);
+                        continue;
+                    }
+                    if (ext == ".spr" && game != "Persona Q2") {
+                        UnpackSPR(file, game);
+                        continue;
+                    }
+                    if (IsArchiveExtension(ext)) {
                         // Check if mods.aem specifies contents for this archive
-                        var archiveName = Path.GetFileNameWithoutExtension(binPath);
-                        var archiveDir = Path.GetDirectoryName(relFromMod) ?? "";
-                        // Normalize mods.aem entries (which use \ on Windows) for comparison
-                        var expectedPrefix = Path.Combine(archiveDir, archiveName) + Path.DirectorySeparatorChar;
-                        var expectedPrefixWin = archiveDir.Replace(Path.DirectorySeparatorChar, '\\') + "\\" + archiveName + "\\";
-
-                        if (!modList.Exists(x => NormalizePath(x).StartsWith(NormalizePath(expectedPrefix), StringComparison.OrdinalIgnoreCase)
-                            || x.StartsWith(expectedPrefixWin, StringComparison.OrdinalIgnoreCase))) {
+                        var expectedPrefix = Path.ChangeExtension(relFromMod, null) + Path.DirectorySeparatorChar;
+                        if (!modList.Exists(x => NormalizePath(x).StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase)))
                             ParallelLogger.Log($"[WARNING] Using {binPath} as base since nothing was specified in mods.aem");
-                            if (useCpk)
-                                binPath = Regex.Replace(binPath, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                            Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                            File.Copy(file, binPath, true);
+                        else if (pakPackAvailable) {
+                            ParallelLogger.Log($"[INFO] Unpacking {file}...");
+                            PAKPackHelper.Unpack(file);
+                            RecursiveUnpackArchives(Path.ChangeExtension(file, null), game);
                             continue;
                         }
-
-                        ParallelLogger.Log($"[INFO] Unpacking {file}...");
-                        if (pakPackAvailable) {
-                            PAKPackHelper.PAKPackCMD($"unpack \"{file}\"");
-                            RecursiveUnpackArchives(Path.ChangeExtension(file, null), game);
-                        }
-                        else {
-                            ParallelLogger.Log($"[WARNING] Skipping archive unpack for {file} (PAKPack not available)");
-                            // Fall back to copying the archive file as-is
-                            if (useCpk)
-                                binPath = Regex.Replace(binPath, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                            Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                            File.Copy(file, binPath, true);
-                        }
-                    }
-                    else {
-                        if (useCpk) {
-                            binPath = Regex.Replace(binPath, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                            binPath = Regex.Replace(binPath, "movie0000[0-2]", "movie");
-                        }
-                        Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                        File.Copy(file, binPath, true);
-                        ParallelLogger.Log($"[INFO] Copying over {file} to {binPath}");
                     }
                 }
-                else if (game != "Persona 1 (PSP)" && ext == ".spd") {
-                    if (FileExistsCI(ogBinPath) && modList.Count > 0) {
-                        UnpackSPD(file);
-                    }
-                    else {
-                        if (useCpk) {
-                            binPath = Regex.Replace(binPath, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                            binPath = Regex.Replace(binPath, "movie0000[0-2]", "movie");
-                        }
-                        Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                        File.Copy(file, binPath, true);
-                        ParallelLogger.Log($"[INFO] Copying over {file} to {binPath}");
-                    }
-                }
-                else if (game != "Persona 1 (PSP)" && ext == ".spr" && game != "Persona Q2") {
-                    if (FileExistsCI(ogBinPath) && modList.Count > 0) {
-                        UnpackSPR(file, game);
-                    }
-                    else {
-                        Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                        File.Copy(file, binPath, true);
-                        ParallelLogger.Log($"[INFO] Copying over {file} to {binPath}");
-                    }
-                }
-                else {
-                    if (useCpk) {
-                        binPath = Regex.Replace(binPath, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                        binPath = Regex.Replace(binPath, "movie0000[0-2]", "movie");
-                    }
-                    Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
-                    File.Copy(file, binPath, true);
-                    ParallelLogger.Log($"[INFO] Copying over {file} to {binPath}");
-                }
+                CopyToOutput(file, binPath);
             }
 
             // Copy over loose files specified by mods.aem
             foreach (var m in modList) {
-                var srcFile = Path.Combine(mod, NormalizePath(m));
+                var srcFile = FileManagement.ResolveCase(mod, m);
                 if (File.Exists(srcFile)) {
-                    var dir = Path.Combine(modDir, NormalizePath(m));
-                    if (useCpk) {
-                        dir = Regex.Replace(dir, "data0000[0-6]", Path.GetFileNameWithoutExtension(cpkLang));
-                        dir = Regex.Replace(dir, "movie0000[0-2]", "movie");
-                    }
-                    Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
-                    File.Copy(srcFile, dir, true);
+                    CopyToOutput(srcFile, OutputPath(modDir, originalDir, CpkPath(NormalizePath(m))));
                     ParallelLogger.Log($"[INFO] Copying over {srcFile} as specified by mods.aem");
                 }
             }
@@ -319,9 +223,7 @@ public static class binMerge {
                     var ext = Path.GetExtension(file).ToLower();
                     if ((IsArchiveExtension(ext) || ext == ".spd" || ext == ".spr")
                         && Directory.Exists(Path.ChangeExtension(file, null))
-                        && Path.GetFileName(Path.ChangeExtension(file, null)) != "result"
-                        && Path.GetFileName(Path.ChangeExtension(file, null)) != "panel"
-                        && Path.GetFileName(Path.ChangeExtension(file, null)) != "crossword") {
+                        && !SharedFolders.Contains(Path.GetFileNameWithoutExtension(file), StringComparer.OrdinalIgnoreCase)) {
                         DeleteDirectory(Path.ChangeExtension(file, null));
                     }
                 }
@@ -335,36 +237,36 @@ public static class binMerge {
 
     private static void CleanupSpecialFolders(string mod) {
         // battle/result special handling
-        var battleResult = Path.Combine(mod, "battle", "result");
-        if (File.Exists(Path.Combine(mod, "battle", "result.pac")) && Directory.Exists(Path.Combine(battleResult, "result"))) {
-            foreach (var f in Directory.GetFiles(Path.Combine(battleResult, "result"))) {
+        var battleResult = FileManagement.ResolveCase(mod, "battle", "result");
+        if (File.Exists(FileManagement.ResolveCase(mod, "battle", "result.pac")) && Directory.Exists(FileManagement.ResolveCase(battleResult, "result"))) {
+            foreach (var f in Directory.GetFiles(FileManagement.ResolveCase(battleResult, "result"))) {
                 var ext = Path.GetExtension(f).ToLower();
                 if (ext == ".gfs" || ext == ".gmd") File.Delete(f);
             }
         }
-        if (File.Exists(Path.Combine(mod, "battle", "result", "result.spd")) && Directory.Exists(Path.Combine(battleResult, "result"))) {
-            foreach (var f in Directory.GetFiles(Path.Combine(battleResult, "result"))) {
+        if (File.Exists(FileManagement.ResolveCase(mod, "battle", "result", "result.spd")) && Directory.Exists(FileManagement.ResolveCase(battleResult, "result"))) {
+            foreach (var f in Directory.GetFiles(FileManagement.ResolveCase(battleResult, "result"))) {
                 var ext = Path.GetExtension(f).ToLower();
                 if (ext == ".dds" || ext == ".spdspr") File.Delete(f);
             }
         }
 
         // field/panel
-        if (File.Exists(Path.Combine(mod, "field", "panel.bin")) && Directory.Exists(Path.Combine(mod, "field", "panel", "panel")))
-            DeleteDirectory(Path.Combine(mod, "field", "panel", "panel"));
+        if (File.Exists(FileManagement.ResolveCase(mod, "field", "panel.bin")) && Directory.Exists(FileManagement.ResolveCase(mod, "field", "panel", "panel")))
+            DeleteDirectory(FileManagement.ResolveCase(mod, "field", "panel", "panel"));
 
         // Empty dir cleanup
-        if (Directory.Exists(Path.Combine(battleResult, "result")) && !Directory.GetFiles(Path.Combine(battleResult, "result"), "*", SearchOption.AllDirectories).Any())
-            DeleteDirectory(Path.Combine(battleResult, "result"));
+        if (Directory.Exists(FileManagement.ResolveCase(battleResult, "result")) && !Directory.GetFiles(FileManagement.ResolveCase(battleResult, "result"), "*", SearchOption.AllDirectories).Any())
+            DeleteDirectory(FileManagement.ResolveCase(battleResult, "result"));
         if (Directory.Exists(battleResult) && !Directory.GetFiles(battleResult, "*", SearchOption.AllDirectories).Any())
             DeleteDirectory(battleResult);
-        var fieldPanel = Path.Combine(mod, "field", "panel");
+        var fieldPanel = FileManagement.ResolveCase(mod, "field", "panel");
         if (Directory.Exists(fieldPanel) && !Directory.EnumerateFileSystemEntries(fieldPanel).Any())
             DeleteDirectory(fieldPanel);
 
         // crossword
-        var crossword = Path.Combine(mod, "minigame", "crossword");
-        if ((File.Exists(Path.Combine(mod, "minigame", "crossword.pak")) || File.Exists(Path.Combine(mod, "minigame", "crossword.spd")))
+        var crossword = FileManagement.ResolveCase(mod, "minigame", "crossword");
+        if ((File.Exists(FileManagement.ResolveCase(mod, "minigame", "crossword.pak")) || File.Exists(FileManagement.ResolveCase(mod, "minigame", "crossword.spd")))
             && Directory.Exists(crossword)) {
             foreach (var f in Directory.GetFiles(crossword)) {
                 if (Path.GetExtension(f).ToLower() != ".pak") File.Delete(f);
@@ -380,7 +282,7 @@ public static class binMerge {
         // Check if loose folder matches vanilla bin file - copy originals as base
         foreach (var d in Directory.GetDirectories(modDir, "*", SearchOption.AllDirectories)) {
             var relPath = Path.GetRelativePath(modDir, d);
-            var ogPath = Path.Combine(DataDir, "Original", game, relPath);
+            var ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), relPath);
 
             CopyOriginalIfNeeded(d, ogPath, ".bin", game, "panel");
             CopyOriginalIfNeeded(d, ogPath, ".abin", game);
@@ -394,10 +296,10 @@ public static class binMerge {
             var pacPath = FindFileIgnoreExtCase(ogPath, ".pac");
             if (pacPath != null && !FileExistsIgnoreExtCase(d, ".pac")) {
                 if (Path.GetFileNameWithoutExtension(pacPath).Equals("result", StringComparison.OrdinalIgnoreCase)) {
-                    var resultDir = Path.Combine(d, "result");
+                    var resultDir = FileManagement.ResolveCase(d, "result");
                     if (!Directory.Exists(resultDir)) continue;
-                    if (!Directory.GetFiles(resultDir, "*.GFS", SearchOption.TopDirectoryOnly).Any()
-                        && !Directory.GetFiles(resultDir, "*.GMD", SearchOption.TopDirectoryOnly).Any())
+                    if (!FileManagement.FindFiles(resultDir, "*.GFS", false).Any()
+                        && !FileManagement.FindFiles(resultDir, "*.GMD", false).Any())
                         continue;
                 }
                 CopyOriginal(d, pacPath);
@@ -407,10 +309,10 @@ public static class binMerge {
             var pakPath = FindFileIgnoreExtCase(ogPath, ".pak");
             if (pakPath != null && !FileExistsIgnoreExtCase(d, ".pak")) {
                 if (Path.GetFileNameWithoutExtension(pakPath).Equals("crossword", StringComparison.OrdinalIgnoreCase)) {
-                    if (!Directory.GetFiles(d, "*.dds", SearchOption.AllDirectories).Any()
-                        && !Directory.GetFiles(d, "*.spdspr", SearchOption.AllDirectories).Any()
-                        && !Directory.GetFiles(d, "*.bmd", SearchOption.AllDirectories).Any()
-                        && !Directory.GetFiles(d, "*.plg", SearchOption.AllDirectories).Any())
+                    if (!FileManagement.FindFiles(d, "*.dds").Any()
+                        && !FileManagement.FindFiles(d, "*.spdspr").Any()
+                        && !FileManagement.FindFiles(d, "*.bmd").Any()
+                        && !FileManagement.FindFiles(d, "*.plg").Any())
                         continue;
                 }
                 CopyOriginal(d, pakPath);
@@ -429,8 +331,8 @@ public static class binMerge {
                 var spdName = Path.GetFileNameWithoutExtension(spdPath);
                 if (spdName.Equals("result", StringComparison.OrdinalIgnoreCase)
                     || spdName.Equals("crossword", StringComparison.OrdinalIgnoreCase)) {
-                    if (!Directory.GetFiles(d, "*.dds", SearchOption.TopDirectoryOnly).Any()
-                        && !Directory.GetFiles(d, "*.spdspr", SearchOption.TopDirectoryOnly).Any())
+                    if (!FileManagement.FindFiles(d, "*.dds", false).Any()
+                        && !FileManagement.FindFiles(d, "*.spdspr", false).Any())
                         continue;
                 }
                 CopyOriginal(d, spdPath);
@@ -441,13 +343,13 @@ public static class binMerge {
         foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories)) {
             var ext = Path.GetExtension(file).ToLower();
             if (IsArchiveExtension(ext)) {
-                var binFolder = Path.ChangeExtension(file, null);
+                var binFolder = FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
                 if (Directory.Exists(binFolder)) {
                     MergeArchive(file, binFolder, game);
                 }
             }
             else if (ext == ".spd") {
-                var spdFolder = Path.ChangeExtension(file, null);
+                var spdFolder = FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
                 if (Directory.Exists(spdFolder)) {
                     ParallelLogger.Log($"[INFO] Merging {file}...");
                     foreach (var spdFile in Directory.GetFiles(spdFolder, "*", SearchOption.AllDirectories)) {
@@ -463,7 +365,7 @@ public static class binMerge {
                 }
             }
             else if (game != "Persona Q2" && ext == ".spr") {
-                var sprFolder = Path.ChangeExtension(file, null);
+                var sprFolder = FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
                 if (Directory.Exists(sprFolder)) {
                     ParallelLogger.Log($"[INFO] Merging {file}...");
                     foreach (var sprFile in Directory.GetFiles(sprFolder, "*", SearchOption.AllDirectories)) {
@@ -478,31 +380,29 @@ public static class binMerge {
         foreach (var file in Directory.GetFiles(modDir, "*", SearchOption.AllDirectories)) {
             var ext = Path.GetExtension(file).ToLower();
             if ((IsArchiveExtension(ext) || ext == ".spd" || ext == ".spr")
-                && Directory.Exists(Path.ChangeExtension(file, null))
-                && Path.GetFileName(Path.ChangeExtension(file, null)) != "result"
-                && Path.GetFileName(Path.ChangeExtension(file, null)) != "panel"
-                && Path.GetFileName(Path.ChangeExtension(file, null)) != "crossword") {
-                DeleteDirectory(Path.ChangeExtension(file, null));
+                && Directory.Exists(FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file)))
+                && !SharedFolders.Contains(Path.GetFileNameWithoutExtension(file), StringComparer.OrdinalIgnoreCase)) {
+                DeleteDirectory(FileManagement.ResolveCase(Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file)));
             }
         }
 
         // Hardcoded cleanup cases
-        var battleResult = Path.Combine(modDir, "battle");
-        if (File.Exists(Path.Combine(battleResult, "result.pac")) && !File.Exists(Path.Combine(battleResult, "result", "result.spd"))
-            && Directory.Exists(Path.Combine(battleResult, "result")))
-            DeleteDirectory(Path.Combine(battleResult, "result"));
-        if (Directory.Exists(Path.Combine(battleResult, "result", "result")))
-            DeleteDirectory(Path.Combine(battleResult, "result", "result"));
-        var crosswordDir = Path.Combine(modDir, "minigame", "crossword");
-        if (Directory.Exists(Path.Combine(crosswordDir, "crossword")))
-            DeleteDirectory(Path.Combine(crosswordDir, "crossword"));
-        var panelDir = Path.Combine(modDir, "field", "panel");
-        if (Directory.Exists(Path.Combine(panelDir, "panel")))
-            DeleteDirectory(Path.Combine(panelDir, "panel"));
+        var battleResult = FileManagement.ResolveCase(modDir, "battle");
+        if (File.Exists(FileManagement.ResolveCase(battleResult, "result.pac")) && !File.Exists(FileManagement.ResolveCase(battleResult, "result", "result.spd"))
+            && Directory.Exists(FileManagement.ResolveCase(battleResult, "result")))
+            DeleteDirectory(FileManagement.ResolveCase(battleResult, "result"));
+        if (Directory.Exists(FileManagement.ResolveCase(battleResult, "result", "result")))
+            DeleteDirectory(FileManagement.ResolveCase(battleResult, "result", "result"));
+        var crosswordDir = FileManagement.ResolveCase(modDir, "minigame", "crossword");
+        if (Directory.Exists(FileManagement.ResolveCase(crosswordDir, "crossword")))
+            DeleteDirectory(FileManagement.ResolveCase(crosswordDir, "crossword"));
+        var panelDir = FileManagement.ResolveCase(modDir, "field", "panel");
+        if (Directory.Exists(FileManagement.ResolveCase(panelDir, "panel")))
+            DeleteDirectory(FileManagement.ResolveCase(panelDir, "panel"));
         if (Directory.Exists(panelDir) && !Directory.EnumerateFileSystemEntries(panelDir).Any())
             DeleteDirectory(panelDir);
-        if (Directory.Exists(Path.Combine(crosswordDir, "crossword")))
-            DeleteDirectory(Path.Combine(crosswordDir, "crossword"));
+        if (Directory.Exists(FileManagement.ResolveCase(crosswordDir, "crossword")))
+            DeleteDirectory(FileManagement.ResolveCase(crosswordDir, "crossword"));
         if (Directory.Exists(crosswordDir)) {
             foreach (var file in Directory.GetFiles(crosswordDir, "*", SearchOption.AllDirectories))
                 if (Path.GetExtension(file).ToLower() != ".pak")
@@ -549,7 +449,7 @@ public static class binMerge {
         if (fullOgPath != null && !FileExistsIgnoreExtCase(d, ext)) {
             if (skipDirName != null && Path.GetFileNameWithoutExtension(fullOgPath)
                     .Equals(skipDirName, StringComparison.OrdinalIgnoreCase)) {
-                if (!Directory.Exists(Path.Combine(d, skipDirName)))
+                if (!Directory.Exists(FileManagement.ResolveCase(d, skipDirName)))
                     return;
             }
             CopyOriginal(d, fullOgPath);
@@ -591,7 +491,7 @@ public static class binMerge {
 
         // Unpack archive to temp for nested operations
         var temp = $"{binFolder}_temp";
-        PAKPackHelper.PAKPackCMD($"unpack \"{bin}\" \"{temp}\"");
+        PAKPackHelper.Unpack(bin, temp);
 
         foreach (var f in Directory.GetFiles(binFolder, "*", SearchOption.AllDirectories)) {
             // Get relative path from the archive folder, using forward slashes for PAKPack
@@ -600,16 +500,16 @@ public static class binMerge {
             // Try various prefix patterns used in Persona archives (case-insensitive)
             string? match;
             if ((match = ContentsFind(contents, $"../../../{relPath}")) != null) {
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {match} \"{f}\" \"{bin}\"");
+                PAKPackHelper.Replace(bin, match, f);
             }
             else if ((match = ContentsFind(contents, $"../../{relPath}")) != null) {
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {match} \"{f}\" \"{bin}\"");
+                PAKPackHelper.Replace(bin, match, f);
             }
             else if ((match = ContentsFind(contents, $"../{relPath}")) != null) {
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {match} \"{f}\" \"{bin}\"");
+                PAKPackHelper.Replace(bin, match, f);
             }
             else if ((match = ContentsFind(contents, relPath)) != null) {
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {match} \"{f}\" \"{bin}\"");
+                PAKPackHelper.Replace(bin, match, f);
             }
             else {
                 // Need nested unpacking - find best matching content entry
@@ -633,13 +533,13 @@ public static class binMerge {
                     else
                         spdUtils.replaceSPDKey(spdPath, f);
                     ParallelLogger.Log($"[INFO] Replacing {spdPath} in {f}");
-                    PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{spdPath}\" \"{bin}\"");
+                    PAKPackHelper.Replace(bin, longestPrefix, spdPath);
                 }
                 else if (lpExt == ".spr" && Path.GetExtension(f).ToLower() == ".tmx") {
                     var path = longestPrefix.Replace("../", "");
                     var sprPath = Path.Combine(temp, path.Replace("/", Path.DirectorySeparatorChar.ToString()));
                     sprUtils.replaceTmx(sprPath, f);
-                    PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{sprPath}\" \"{bin}\"");
+                    PAKPackHelper.Replace(bin, longestPrefix, sprPath);
                 }
             }
         }
@@ -687,8 +587,8 @@ public static class binMerge {
 
         var match2 = ContentsFind(contents2, binPath2);
         if (match2 != null) {
-            PAKPackHelper.PAKPackCMD($"replace \"{file2}\" {match2} \"{f}\" \"{file2}\"");
-            PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{file2}\" \"{bin}\"");
+            PAKPackHelper.Replace(file2, match2, f);
+            PAKPackHelper.Replace(bin, longestPrefix, file2);
         }
         else {
             // Try one more level of nesting
@@ -699,7 +599,7 @@ public static class binMerge {
                 var lpNoExt = Path.ChangeExtension(longestPrefix, null).Replace("/", Path.DirectorySeparatorChar.ToString());
                 var lp2Normalized = longestPrefix2.Replace("/", Path.DirectorySeparatorChar.ToString());
                 var file3 = Path.Combine(temp, lpNoExt, lp2Normalized);
-                PAKPackHelper.PAKPackCMD($"unpack \"{file2}\"");
+                PAKPackHelper.Unpack(file2);
                 var contents3 = PAKPackHelper.GetFileContents(file3);
 
                 var split2 = binPath2.Split('/');
@@ -708,13 +608,13 @@ public static class binMerge {
 
                 var match3 = ContentsFind(contents3, binPath3);
                 if (match3 != null) {
-                    PAKPackHelper.PAKPackCMD($"replace \"{file3}\" {match3} \"{f}\" \"{file3}\"");
-                    PAKPackHelper.PAKPackCMD($"replace \"{file2}\" {longestPrefix2} \"{file3}\" \"{file2}\"");
-                    PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{file2}\" \"{bin}\"");
+                    PAKPackHelper.Replace(file3, match3, f);
+                    PAKPackHelper.Replace(file2, longestPrefix2, file3);
+                    PAKPackHelper.Replace(bin, longestPrefix, file2);
                 }
             }
             else if (lp2Ext == ".spd" && (Path.GetExtension(f).ToLower() == ".dds" || Path.GetExtension(f).ToLower() == ".spdspr")) {
-                PAKPackHelper.PAKPackCMD($"unpack \"{file2}\"");
+                PAKPackHelper.Unpack(file2);
                 var lpNoExt = Path.ChangeExtension(longestPrefix, null).Replace("/", Path.DirectorySeparatorChar.ToString());
                 var lp2Normalized = longestPrefix2.Replace("/", Path.DirectorySeparatorChar.ToString());
                 var spdPath = Path.Combine(temp, lpNoExt, lp2Normalized);
@@ -723,17 +623,17 @@ public static class binMerge {
                 else
                     spdUtils.replaceSPDKey(spdPath, f);
                 ParallelLogger.Log($"[INFO] Replacing {spdPath} in {f}");
-                PAKPackHelper.PAKPackCMD($"replace \"{file2}\" {longestPrefix2} \"{spdPath}\" \"{file2}\"");
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{file2}\" \"{bin}\"");
+                PAKPackHelper.Replace(file2, longestPrefix2, spdPath);
+                PAKPackHelper.Replace(bin, longestPrefix, file2);
             }
             else if (game != "Persona Q2" && lp2Ext == ".spr" && Path.GetExtension(f).ToLower() == ".tmx") {
-                PAKPackHelper.PAKPackCMD($"unpack \"{file2}\"");
+                PAKPackHelper.Unpack(file2);
                 var lpNoExt = Path.ChangeExtension(longestPrefix, null).Replace("/", Path.DirectorySeparatorChar.ToString());
                 var lp2Normalized = longestPrefix2.Replace("/", Path.DirectorySeparatorChar.ToString());
                 var sprPath = Path.Combine(temp, lpNoExt, lp2Normalized);
                 sprUtils.replaceTmx(sprPath, f);
-                PAKPackHelper.PAKPackCMD($"replace \"{file2}\" {longestPrefix2} \"{sprPath}\" \"{file2}\"");
-                PAKPackHelper.PAKPackCMD($"replace \"{bin}\" {longestPrefix} \"{file2}\" \"{bin}\"");
+                PAKPackHelper.Replace(file2, longestPrefix2, sprPath);
+                PAKPackHelper.Replace(bin, longestPrefix, file2);
             }
         }
     }
@@ -773,7 +673,7 @@ public static class binMerge {
                 }
                 foreach (var file in Directory.GetFiles(modDir)) {
                     var ext = Path.GetExtension(file).ToLower();
-                    if (ext != ".elf" && ext != ".iso")
+                    if (ext != ".elf" && ext != ".iso" && !(game == "Persona 3 FES" && IsDiscFile(file)))
                         File.Delete(file);
                 }
             }
@@ -847,12 +747,12 @@ public static class binMerge {
     public static void LoadCheats(List<string> mods, string cheatsDir) {
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
-            var cheatsFolder = Path.Combine(dir, "cheats");
+            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
             if (!Directory.Exists(cheatsFolder)) {
                 ParallelLogger.Log($"[INFO] No cheats folder found in {dir}");
                 continue;
             }
-            foreach (var cheat in Directory.GetFiles(cheatsFolder, "*.pnach", SearchOption.AllDirectories)) {
+            foreach (var cheat in FileManagement.FindFiles(cheatsFolder, "*.pnach")) {
                 File.Copy(cheat, Path.Combine(cheatsDir, $"{Path.GetFileNameWithoutExtension(cheat)}_aem.pnach"), true);
                 ParallelLogger.Log($"[INFO] Copied over {Path.GetFileNameWithoutExtension(cheat)}_aem.pnach to {cheatsDir}");
             }
@@ -862,12 +762,12 @@ public static class binMerge {
     public static void LoadCheatsWS(List<string> mods, string cheatsDir) {
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for cheats_ws in {dir}...");
-            var cheatsFolder = Path.Combine(dir, "cheats_ws");
+            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats_ws");
             if (!Directory.Exists(cheatsFolder)) {
                 ParallelLogger.Log($"[INFO] No cheats_ws folder found in {dir}");
                 continue;
             }
-            foreach (var cheat in Directory.GetFiles(cheatsFolder, "*.pnach", SearchOption.AllDirectories)) {
+            foreach (var cheat in FileManagement.FindFiles(cheatsFolder, "*.pnach")) {
                 File.Copy(cheat, Path.Combine(cheatsDir, $"{Path.GetFileNameWithoutExtension(cheat)}_aem.pnach"), true);
                 ParallelLogger.Log($"[INFO] Copied over {Path.GetFileNameWithoutExtension(cheat)}_aem.pnach to {cheatsDir}");
             }
@@ -877,7 +777,7 @@ public static class binMerge {
     public static void LoadTextures(List<string> mods, string texturesDir) {
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for textures in {dir}...");
-            var texFolder = Path.Combine(dir, "texture_override");
+            var texFolder = FileManagement.ResolveCase(dir, "texture_override");
             if (!Directory.Exists(texFolder)) {
                 ParallelLogger.Log($"[INFO] No textures folder found in {dir}");
                 continue;
@@ -895,12 +795,12 @@ public static class binMerge {
     public static void LoadFMVs(List<string> mods, string modDir) {
         var copiedFmvs = new List<string>();
         foreach (var dir in mods) {
-            var fmvDir = Path.Combine(dir, "FMV");
+            var fmvDir = FileManagement.ResolveCase(dir, "FMV");
             if (!Directory.Exists(fmvDir)) continue;
-            var destFmvDir = Path.Combine(modDir, "FMV");
+            var destFmvDir = FileManagement.ResolveCase(modDir, "FMV");
             Directory.CreateDirectory(destFmvDir);
 
-            foreach (var fmv in Directory.GetFiles(fmvDir, "*.pmsf")) {
+            foreach (var fmv in FileManagement.FindFiles(fmvDir, "*.pmsf", false)) {
                 copiedFmvs.Add(Path.GetFileName(fmv));
                 var destFmv = Path.Combine(destFmvDir, Path.GetFileName(fmv));
                 try {
@@ -912,7 +812,7 @@ public static class binMerge {
                 }
             }
         }
-        var fmvOutputDir = Path.Combine(modDir, "FMV");
+        var fmvOutputDir = FileManagement.ResolveCase(modDir, "FMV");
         if (Directory.Exists(fmvOutputDir)) {
             foreach (var file in Directory.EnumerateFiles(fmvOutputDir).Where(f => !copiedFmvs.Contains(Path.GetFileName(f)))) {
                 try {
@@ -929,14 +829,14 @@ public static class binMerge {
     public static void LoadP3PCheats(List<string> mods, string cheatFile) {
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
-            var cheatsFolder = Path.Combine(dir, "cheats");
+            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
             if (!Directory.Exists(cheatsFolder)) {
                 ParallelLogger.Log($"[INFO] No cheats folder found in {dir}");
                 continue;
             }
 
             var existingCheats = PPSSPPCheatFile.ParseCheats(cheatFile);
-            foreach (var newCheatFile in Directory.GetFiles(cheatsFolder, "*.ini")) {
+            foreach (var newCheatFile in FileManagement.FindFiles(cheatsFolder, "*.ini", false)) {
                 ParallelLogger.Log($"[INFO] Applying cheats from {newCheatFile}");
                 var newCheats = PPSSPPCheatFile.ParseCheats(newCheatFile);
                 foreach (var cheat in newCheats.Cheats) {
@@ -968,11 +868,11 @@ public static class binMerge {
                 continue;
             }
 
-            var cheatsFolder = Path.Combine(dir, "cheats");
+            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
             if (!Directory.Exists(cheatsFolder)) continue;
 
             var existingCheats = PPSSPPCheatFile.ParseCheats(cheatFile);
-            foreach (var newCheatFile in Directory.GetFiles(cheatsFolder, "*.ini")) {
+            foreach (var newCheatFile in FileManagement.FindFiles(cheatsFolder, "*.ini", false)) {
                 ParallelLogger.Log($"[INFO] Applying cheats from {newCheatFile}");
                 var newCheats = PPSSPPCheatFile.ParseCheats(newCheatFile);
                 foreach (var cheat in newCheats.Cheats) {

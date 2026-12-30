@@ -1,7 +1,7 @@
+using System;
 using System.Collections.Generic;
 using AemulusModManager.Avalonia.Utilities;
 using System.IO;
-using System.Reflection;
 using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia.Utilities.FileMerging;
@@ -18,15 +18,15 @@ public static class BmdMerger {
         var foundBmds = new List<string[]>();
 
         foreach (string dir in ModList) {
-            string[] bmdFiles = Directory.GetFiles(dir, "*.bmd", SearchOption.AllDirectories);
+            string[] bmdFiles = FileManagement.FindFiles(dir, "*.bmd");
             foreach (string file in bmdFiles) {
                 string filePath = ScriptCompiler.GetRelativePath(file, dir, game);
-                string[]? previousFileArr = foundBmds.FindLast(p => p[0] == filePath);
+                string[]? previousFileArr = foundBmds.FindLast(p => p[0].Equals(filePath, StringComparison.OrdinalIgnoreCase));
                 string? previousFile = previousFileArr?[2];
 
                 // Merge bmds if there are two with the same relative path
                 if (previousFile != null) {
-                    string ogPath = Path.Combine(DataDir, "Original", game,
+                    string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                         ScriptCompiler.GetRelativePath(file, dir, game, false));
                     MergeBmds(new[] { previousFile, file }, ogPath, game, language);
                 }

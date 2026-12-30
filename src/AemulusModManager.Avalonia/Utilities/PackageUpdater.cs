@@ -216,7 +216,7 @@ public class PackageUpdater {
             }
             if (UpdateAvailable(onlineVersion, localVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion})");
-                var packageXmlPath = Path.Combine(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
+                var packageXmlPath = Utilities.FileManagement.ResolveCase(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
                 var (yesNo, _) = await _dialogService.ShowChangelog(updates[updateIndex], row.name,
                     $"Would you like to update {row.name} to version {onlineVersion}?",
                     row, onlineVersion ?? "", packageXmlPath, false);
@@ -398,7 +398,7 @@ public class PackageUpdater {
 
             var tempBase = Path.Combine(dataLocation, "temp");
             foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                .Where(x => File.Exists(Path.Combine(x, "Package.xml")) || File.Exists(Path.Combine(x, "Mod.xml")))) {
+                .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
                 string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
                 int index = 2;
                 while (Directory.Exists(path)) {

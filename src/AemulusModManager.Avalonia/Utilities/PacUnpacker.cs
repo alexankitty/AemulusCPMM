@@ -24,8 +24,8 @@ public static class PacUnpacker {
         }
     }
 
-    private static string AppDir => AemulusModManager.Avalonia.Utilities.AppPaths.ExeDir;
-    private static string DataDir => AemulusModManager.Avalonia.Utilities.AppPaths.DataDir;
+    private static string AppDir => AppPaths.ExeDir;
+    private static string DataDir => AppPaths.DataDir;
 
     // P1PSP
     public static async Task UnzipAndUnBin(string iso) {
@@ -559,7 +559,7 @@ public static class PacUnpacker {
                 x.EndsWith(".dat") || x.EndsWith(".ctd") || x.EndsWith(".ftd") ||
                 x.EndsWith(".spd") || x.EndsWith(".acb") || x.EndsWith(".awb") || containersFound)) {
                 ParallelLogger.Log($"[INFO] Unpacking {file}");
-                PAKPackHelper.PAKPackCMD($"unpack \"{file}\"");
+                PAKPackHelper.Unpack(file);
 
                 if (containersFound)
                     ExtractWantedFiles(Path.Combine(

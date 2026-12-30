@@ -90,8 +90,7 @@ namespace AemulusModManager.Utilities.AwbMerging {
                 List<string> directories = new List<string>(
                     Directory.EnumerateDirectories(mod, "*", SearchOption.AllDirectories)
                 );
-                string ignoreFile = FileManagement.ResolveCase(mod, "Ignore.aem");
-                string[] AemIgnore = File.Exists(ignoreFile) ? File.ReadAllLines(ignoreFile) : null;
+                string[] AemIgnore = FileManagement.ReadIgnoreList(mod);
 
                 foreach (string dir in directories) {
                     string relativePath = Path.GetRelativePath(mod, dir);
@@ -102,7 +101,7 @@ namespace AemulusModManager.Utilities.AwbMerging {
                         List<string> files = new List<string>(Directory.GetFiles(dir));
 
                         foreach (string file in files) {
-                            if (AemIgnore != null && AemIgnore.Any(file.Contains))
+                            if (AemIgnore.Any(file.Contains))
                                 continue;
                             if (!Directory.Exists(acbPath)) {
                                 CopyAndUnpackArchive(acbPath, ogAcbPath, Path.GetExtension(file));

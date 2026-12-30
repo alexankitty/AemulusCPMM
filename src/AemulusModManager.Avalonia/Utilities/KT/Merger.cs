@@ -173,37 +173,34 @@ namespace AemulusModManager.Utilities.KT {
 
         public static void UpperAll(string modDir) {
             Utilities.ParallelLogger.Log($"[INFO] Attempting to rename all in {modDir} to uppercase for platform support.");
-            Stack<string> directoryStack = new Stack<string>();
-            directoryStack.Push(modDir);
-            while (directoryStack.Count > 0) {
-                string currentDir = directoryStack.Pop();
-                if (Directory.Exists(currentDir)) {
-                    DirectoryInfo directoryInfo = new DirectoryInfo(currentDir);
-                    foreach (DirectoryInfo subdir in directoryInfo.GetDirectories()) {
-                        string newName = Path.Combine(subdir.Parent!.FullName, subdir.Name.ToUpper());
-                        if (newName != subdir.FullName) {
-                            string tempName = subdir.FullName + "_aemupper";
-                            Directory.Move(subdir.FullName, tempName);
-                            Directory.Move(tempName, newName);
-                        }
-                        directoryStack.Push(newName);
-                    }
-                    foreach (FileInfo file in directoryInfo.GetFiles()) {
-                        string name = Path.GetFileNameWithoutExtension(file.Name);
-                        string extension = Path.GetExtension(file.Name);
+            foreach (var dir in Directory.GetDirectories(modDir))
+                UpperEntry(dir);
+            foreach (var file in Directory.GetFiles(modDir).Where(file => !binMerge.IsDiscFile(file)))
+                UpperEntry(file);
+        }
 
-                        string newName = Path.Combine(directoryInfo.FullName, name.ToUpper() + extension.ToUpper());
-                        if (newName != file.FullName) {
-                            string tempName = file.FullName + "_aemupper";
-                            File.Move(file.FullName, tempName);
-                            File.Move(tempName, newName);
-                        }
-                    }
-                }
-                else {
-                    throw new DirectoryNotFoundException("Directory not found: " + currentDir);
-                }
+        private static void UpperEntry(string entry) {
+            var target = Path.Combine(Path.GetDirectoryName(entry)!, Path.GetFileName(entry).ToUpperInvariant());
+            if (File.Exists(entry)) {
+                if (entry != target) File.Move(entry, target, true);
+                return;
             }
+            foreach (var child in Directory.GetFileSystemEntries(entry))
+                UpperEntry(child);
+            if (entry != target) MoveDirectory(entry, target);
+        }
+
+        private static void MoveDirectory(string source, string target) {
+            if (OperatingSystem.IsWindows() || !Directory.Exists(target)) {
+                Directory.Move(source, $"{target}_aemupper");
+                Directory.Move($"{target}_aemupper", target);
+                return;
+            }
+            foreach (var dir in Directory.GetDirectories(source))
+                MoveDirectory(dir, Path.Combine(target, Path.GetFileName(dir)));
+            foreach (var file in Directory.GetFiles(source))
+                File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
+            Directory.Delete(source);
         }
 
         public static string Hash(string file) {

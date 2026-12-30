@@ -5,8 +5,6 @@ using System.IO;
 using System.Linq;
 using AemulusModManager.Utilities;
 using System.Text.RegularExpressions;
-using System.Reflection.Metadata.Ecma335;
-using AemulusModManager.Avalonia.Utilities;
 
 namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 
@@ -25,11 +23,9 @@ public static class FlowMerger {
         foreach (string dir in ModList) {
             Regex pattern = new Regex(@"^.*\.(flow|bf)$", RegexOptions.IgnoreCase);
             var flowFiles = Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
-                    .Where(s => pattern.IsMatch(s));
+                    .Where(s => pattern.IsMatch(s)).ToList();
 
-            string[]? aemIgnore = FileManagement.ValidatePathCaseInsensitive(Path.Combine(dir, "Ignore.aem")) != null
-                ? File.ReadAllLines(FileManagement.ValidatePathCaseInsensitive(Path.Combine(dir, "Ignore.aem")))
-                : null;
+            string[] aemIgnore = FileManagement.ReadIgnoreList(dir);
 
             HashSet<string> importedFiles = new HashSet<string>();
 
@@ -55,38 +51,32 @@ public static class FlowMerger {
                 // If the current file is a bf check if it has a corresponding flow
                 if (file.Equals(bf, StringComparison.OrdinalIgnoreCase)) {
 
-                    if (File.Exists(FileManagement.ValidatePathCaseInsensitive(Path.ChangeExtension(file, "flow"))))
+                    if (File.Exists(FileManagement.ResolveCase(dirname, $"{filename}.flow")))
                         continue; // Skip bf if flow exists (flow will be compiled)
                     // Standalone bf - add as base, BinMerger.Unpack will copy it to output
                     compiledFiles.Add([filePath, dir, file]);
                     continue;
                 }
 
-                if (aemIgnore != null && aemIgnore.Any(file.Contains))
+                if (aemIgnore.Any(file.Contains))
                     continue;
 
-                string[]? previousFileArr = compiledFiles.FindLast(p => p[0] == filePath);
+                string[]? previousFileArr = compiledFiles.FindLast(p => p[0].Equals(filePath, StringComparison.OrdinalIgnoreCase));
                 string? previousFile = previousFileArr?[2];
 
                 // Get the path of the file in original
-                string ogPath = Path.Combine(DataDir, "Original", game,
+                string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                     ScriptCompiler.GetRelativePath(bf, dir, game, false));
-                ogPath = FileManagement.ValidatePathCaseInsensitive(ogPath);
-                string ogPathExt = Path.GetExtension(ogPath);
-                string newBf = Path.Combine(dirname, filename + ogPathExt);
+                string newBf = FileManagement.ResolveCase(dirname, filename + Path.GetExtension(ogPath));
 
                 // Copy a previously compiled bf so it can be merged with this flow
-                if (previousFile != null) {
-                    File.Copy(previousFile, bf, true);
+                string baseBf = previousFile ?? ogPath;
+                if (!File.Exists(baseBf)) {
+                    ParallelLogger.Log($"[INFO] Cannot find {baseBf}. Make sure you have unpacked the game's files if merging is needed.");
+                    continue;
                 }
-                else {
-                    if (ogPath != null)
-                        File.Copy(ogPath, newBf, true);
-                    else {
-                        ParallelLogger.Log($"[INFO] Cannot find {ogPath}. Make sure you have unpacked the game's files if merging is needed.");
-                        continue;
-                    }
-                }
+                if (baseBf != newBf)
+                    File.Copy(baseBf, newBf, true);
 
                 if (!ScriptCompiler.Compile(file, newBf, game, language, Path.GetFileName(dir)))
                     continue;
@@ -108,7 +98,7 @@ public static class FlowMerger {
         foreach (string line in File.ReadLines(flowPath)) {
             Match match = importPattern.Match(line);
             if (match.Success) {
-                importedFiles.Add(Path.Combine(directory, match.Groups[1].Value));
+                importedFiles.Add(Path.GetFullPath(FileManagement.ResolveCase(directory, match.Groups[1].Value)));
             }
         }
         return importedFiles;

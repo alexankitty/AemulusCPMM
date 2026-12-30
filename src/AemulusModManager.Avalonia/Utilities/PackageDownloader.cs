@@ -189,7 +189,7 @@ public class PackageDownloader {
 
                 var tempBase = Path.Combine(dataLocation, "temp");
                 foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                    .Where(x => File.Exists(Path.Combine(x, "Package.xml")) || File.Exists(Path.Combine(x, "Mod.xml")))) {
+                    .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
                     string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
                     int index = 2;
                     while (Directory.Exists(path)) {
