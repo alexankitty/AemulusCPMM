@@ -1035,21 +1035,16 @@ public partial class MainWindowViewModel : ObservableObject {
         };
     }
 
+    private bool BaseFilesExist(string game) {
+        if (game == "Persona 5 Strikers")
+            return global::AemulusModManager.Utilities.KT.Merger.IsBackedUp();
+        var originalDir = Path.Combine(_dataDir, "Original", game);
+        return Directory.Exists(originalDir) && FileManagement.FindFiles(originalDir, game == "Persona 1 (PSP)" ? "*.bin" : "*.bf").Length > 0;
+    }
+
     private async Task<bool> EnsureBaseFilesExist() {
         var game = SelectedGame;
-        var originalDir = Path.Combine(_dataDir, "Original", game);
-
-        bool needsUnpack;
-        if (game == "Persona 5 Strikers")
-            needsUnpack = !Directory.Exists(Path.Combine(originalDir, "motor_rsc"));
-        else if (game == "Persona 1 (PSP)")
-            needsUnpack = !Directory.Exists(originalDir)
-                || !Directory.EnumerateFiles(originalDir, "*.bin", SearchOption.AllDirectories).Any();
-        else
-            needsUnpack = !Directory.Exists(originalDir)
-                || !Directory.EnumerateFiles(originalDir, "*.bf", SearchOption.AllDirectories).Any();
-
-        if (needsUnpack) {
+        if (!BaseFilesExist(game)) {
             ParallelLogger.Log($"[WARNING] Base files not found for {game}. Attempting to unpack...");
             try {
                 await UnpackBaseFiles();
@@ -1059,17 +1054,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 return false;
             }
 
-            // Re-check after unpack
-            if (game == "Persona 5 Strikers")
-                needsUnpack = !Directory.Exists(Path.Combine(originalDir, "motor_rsc"));
-            else if (game == "Persona 1 (PSP)")
-                needsUnpack = !Directory.Exists(originalDir)
-                    || !Directory.EnumerateFiles(originalDir, "*.bin", SearchOption.AllDirectories).Any();
-            else
-                needsUnpack = !Directory.Exists(originalDir)
-                    || !Directory.EnumerateFiles(originalDir, "*.bf", SearchOption.AllDirectories).Any();
-
-            if (needsUnpack) {
+            if (!BaseFilesExist(game)) {
                 AppendConsole("[ERROR] Base files still missing after unpack. Please set up game paths in config.");
                 return false;
             }
