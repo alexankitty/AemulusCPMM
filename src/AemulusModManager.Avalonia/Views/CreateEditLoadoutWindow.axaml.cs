@@ -147,7 +147,7 @@ public partial class CreateEditLoadoutWindow : Window {
             if (notification.YesNo) {
                 configPath = Path.Combine(
                 Utilities.AppPaths.ConfigDir,
-                _game, $"{NameBox.Text}.xml");
+                _game, $"{_originalName}.xml");
                 if (File.Exists(configPath)) {
                     File.Delete(configPath);
                 }
