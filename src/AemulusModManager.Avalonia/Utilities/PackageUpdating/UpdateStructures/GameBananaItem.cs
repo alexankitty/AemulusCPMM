@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 
 namespace AemulusModManager {
     public class GameBananaAPIV4 {
+        [JsonProperty("_idRow")]
+        public string ID { get; set; } = "";
         [JsonProperty("_sName")]
         public string? Title { get; set; }
         [JsonProperty("_aGame")]

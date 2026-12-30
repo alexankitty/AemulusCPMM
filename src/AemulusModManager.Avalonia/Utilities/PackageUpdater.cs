@@ -57,91 +57,22 @@ public class PackageUpdater {
 
     public async Task<bool> CheckForUpdate(DisplayedMetadata[] rows, string game, CancellationTokenSource cancellationToken, bool downloadingMissing = false) {
         var updated = false;
-        try {
-            DisplayedMetadata[] gameBananaRows = rows.Where(row => Converters.UrlConverter.ConvertUrl(row.link) == "GameBanana").ToArray();
-            if (gameBananaRows.Length > 0) {
-                var requestUrls = new Dictionary<string, List<string>>();
-                var urlCounts = new Dictionary<string, int>();
-                var modList = new Dictionary<string, List<DisplayedMetadata>>();
-                foreach (var row in gameBananaRows) {
-                    Uri? uri = CreateUri(row.link);
-                    if (uri == null) continue;
-                    string MOD_TYPE = uri.Segments[1];
-                    MOD_TYPE = char.ToUpper(MOD_TYPE[0]) + MOD_TYPE.Substring(1, MOD_TYPE.Length - 3);
-                    string MOD_ID = uri.Segments[2];
-                    switch (MOD_TYPE) {
-                        case "Gamefile":
-                        case "Skin":
-                        case "Gui":
-                        case "Texture":
-                        case "Effect":
-                            var newUrl = ConvertUrl(row.link);
-                            uri = CreateUri(newUrl);
-                            if (uri == null) continue;
-                            MOD_TYPE = uri.Segments[1];
-                            MOD_TYPE = char.ToUpper(MOD_TYPE[0]) + MOD_TYPE.Substring(1, MOD_TYPE.Length - 3);
-                            MOD_ID = uri.Segments[2];
-                            break;
-                    }
-                    if (!urlCounts.ContainsKey(MOD_TYPE))
-                        urlCounts.Add(MOD_TYPE, 0);
-                    int index = urlCounts[MOD_TYPE];
-                    if (!modList.ContainsKey(MOD_TYPE))
-                        modList.Add(MOD_TYPE, new List<DisplayedMetadata>());
-                    modList[MOD_TYPE].Add(row);
-                    if (!requestUrls.ContainsKey(MOD_TYPE))
-                        requestUrls.Add(MOD_TYPE, new string[] { $"https://gamebanana.com/apiv6/{MOD_TYPE}/Multi?_csvProperties=_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles,_aPreviewMedia,_aAlternateFileSources&_csvRowIds=" }.ToList());
-                    else if (requestUrls[MOD_TYPE].Count == index)
-                        requestUrls[MOD_TYPE].Add($"https://gamebanana.com/apiv6/{MOD_TYPE}/Multi?_csvProperties=_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles,_aPreviewMedia,_aAlternateFileSources&_csvRowIds=");
-                    requestUrls[MOD_TYPE][index] += $"{MOD_ID},";
-                    if (requestUrls[MOD_TYPE][index].Length > 1990)
-                        urlCounts[MOD_TYPE]++;
-                }
-                foreach (var key in requestUrls.Keys) {
-                    var counter = 0;
-                    foreach (var requestUrl in requestUrls[key].ToList()) {
-                        if (requestUrl.EndsWith(","))
-                            requestUrls[key][counter] = requestUrl.Substring(0, requestUrl.Length - 1);
-                        counter++;
-                    }
-                }
-                List<GameBananaAPIV4> response = new List<GameBananaAPIV4>();
-                using (var httpClient = new HttpClient()) {
-                    foreach (var type in requestUrls) {
-                        foreach (var requestUrl in type.Value) {
-                            var responseString = await httpClient.GetStringAsync(requestUrl);
-                            try {
-                                var partialResponse = JsonConvert.DeserializeObject<List<GameBananaAPIV4>>(responseString.Replace("\"_aModManagerIntegrations\": []", "\"_aModManagerIntegrations\": {}"));
-                                if (partialResponse != null)
-                                    response = response.Concat(partialResponse).ToList();
-                            }
-                            catch (Exception e) {
-                                AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] {e.Message}");
-                            }
-                        }
-                    }
-                }
-                if (response == null) {
-                    AemulusModManager.Utilities.ParallelLogger.Log("[ERROR] Error whilst checking for package updates: No response from GameBanana API");
-                }
-                else {
-                    var convertedModList = new List<DisplayedMetadata>();
-                    foreach (var type in modList) {
-                        foreach (var mod in type.Value) {
-                            convertedModList.Add(mod);
-                        }
-                    }
-                    for (int i = 0; i < convertedModList.Count; i++) {
-                        try {
-                            if (await GameBananaUpdate(response[i], convertedModList[i], game, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token), downloadingMissing))
-                                updated = true;
-                        }
-                        catch (Exception e) {
-                            AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst updating/checking for updates for {convertedModList[i].name}: {e.Message}");
-                        }
-                    }
+        var gameBananaRows = rows.Where(row => Converters.UrlConverter.ConvertUrl(row.link) == "GameBanana").Select(row => (Row: row, Link: ReadGameBananaLink(row.link))).Where(entry => entry.Link.Id != "").ToList();
+        foreach (var type in gameBananaRows.GroupBy(entry => entry.Link.Type)) {
+            try {
+                var items = await FetchGameBananaItems(type.Key, type.Select(entry => entry.Link.Id).Distinct());
+                foreach (var (row, link) in type) {
+                    if (!items.TryGetValue(link.Id, out var item))
+                        AemulusModManager.Utilities.ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't on GameBanana");
+                    else if (await GameBananaUpdate(item, row, game, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token), downloadingMissing))
+                        updated = true;
                 }
             }
+            catch (Exception e) {
+                AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst checking GameBanana for updates: {e.Message}");
+            }
+        }
+        try {
             DisplayedMetadata[] gitHubRows = rows.Where(row => Converters.UrlConverter.ConvertUrl(row.link) == "GitHub").ToArray();
             if (gitHubRows.Length > 0) {
                 foreach (DisplayedMetadata row in gitHubRows) {
@@ -165,6 +96,35 @@ public class PackageUpdater {
             AemulusModManager.Utilities.ParallelLogger.Log($"[ERROR] Error whilst checking for updates: {e.Message}");
         }
         return updated;
+    }
+
+    private (string Type, string Id) ReadGameBananaLink(string link) {
+        var (type, id) = SplitGameBananaLink(link);
+        return type is "Gamefile" or "Skin" or "Gui" or "Texture" or "Effect" ? SplitGameBananaLink(ConvertUrl(link)) : (type, id);
+    }
+
+    private (string Type, string Id) SplitGameBananaLink(string link) {
+        var match = Regex.Match(CreateUri(link)?.AbsolutePath ?? "", @"^/([a-z]+)s/(?:download/)?(\d+)", RegexOptions.IgnoreCase);
+        return match.Success ? (char.ToUpper(match.Groups[1].Value[0]) + match.Groups[1].Value[1..].ToLower(), match.Groups[2].Value) : ("", "");
+    }
+
+    private async Task<Dictionary<string, GameBananaAPIV4>> FetchGameBananaItems(string type, IEnumerable<string> ids) {
+        var items = new Dictionary<string, GameBananaAPIV4>();
+        foreach (var chunk in ids.Chunk(100)) {
+            var wanted = chunk.ToList();
+            while (wanted.Count > 0) {
+                using var response = await client.GetAsync($"https://gamebanana.com/apiv6/{type}/Multi?_csvProperties=_idRow,_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles,_aPreviewMedia,_aAlternateFileSources&_csvRowIds={string.Join(',', wanted)}");
+                var text = await response.Content.ReadAsStringAsync();
+                if (response.IsSuccessStatusCode) {
+                    foreach (var item in JsonConvert.DeserializeObject<List<GameBananaAPIV4>>(text.Replace("\"_aModManagerIntegrations\": []", "\"_aModManagerIntegrations\": {}")) ?? new())
+                        items[item.ID] = item;
+                    break;
+                }
+                var missing = Regex.Matches(text, $@"{type}\.(\d+)\b").Select(match => match.Groups[1].Value).ToHashSet();
+                if (wanted.RemoveAll(missing.Contains) == 0) response.EnsureSuccessStatusCode();
+            }
+        }
+        return items;
     }
 
     public async Task<bool> CheckForAemulusUpdate(string aemulusVersion, CancellationTokenSource cancellationToken) {
