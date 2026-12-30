@@ -59,7 +59,9 @@ class Program {
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
-        return UsesWayland ? builder.UseWaylandWithFallback() : builder;
+        if (!UsesWayland) return builder;
+        WaylandWindows.KeepSizesInStep();
+        return builder.UseWaylandWithFallback();
     }
     private static void Error(Application app, string[] args) {
         var cts = new CancellationTokenSource();

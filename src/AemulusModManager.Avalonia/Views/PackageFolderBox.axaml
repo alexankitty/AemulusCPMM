@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="AemulusModManager.Avalonia.Views.PackageFolderBox"
         Title="Aemulus Package Manager"
-        CanResize="False" SizeToContent="WidthAndHeight"
+        Width="500" CanResize="False" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Background="#121212">
         <Window.Styles>
