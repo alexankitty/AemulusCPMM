@@ -437,6 +437,8 @@
                                                                 ToolTip.Tip="Can't be used without the IRX patch. Click to install it" Click="IrxWarning_Click" />
                                                         <Button Content="{Binding dependencyWarning}" Classes="IrxWarning" IsVisible="{Binding dependencyWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                                 ToolTip.Tip="A mod this one needs isn't there or isn't in use. Click to see what you can do" Click="DependencyWarning_Click" />
+                                                        <Button Content="{Binding conflictWarning}" Classes="IrxWarning" IsVisible="{Binding conflictWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                ToolTip.Tip="These mods don't work together. Click to turn one of them off" Click="ConflictWarning_Click" />
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>

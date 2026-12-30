@@ -402,6 +402,11 @@ public partial class MainWindow : Window {
             await ViewModel.ResolveDependencies(package);
     }
 
+    private async void ConflictWarning_Click(object? sender, RoutedEventArgs e) {
+        if (sender is Button { DataContext: DisplayedMetadata package })
+            await ViewModel.ResolveConflicts(package);
+    }
+
     private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
             ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);

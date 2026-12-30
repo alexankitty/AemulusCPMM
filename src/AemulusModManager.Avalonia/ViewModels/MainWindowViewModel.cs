@@ -609,7 +609,8 @@ public partial class MainWindowViewModel : ObservableObject {
             skippedVersion = m.skippedVersion,
             replaces = m.replaces,
             depends = m.depends,
-            optdepends = m.optdepends
+            optdepends = m.optdepends,
+            conflicts = m.conflicts
         };
         return dm;
     }
@@ -1122,8 +1123,13 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.needsLoader;
 
+    private List<Conflict> FindConflicts() => Dependencies.FindConflicts(_allPackages.Where(IsInUse).ToList());
+
     private void UpdateDependencies() {
+        var conflicts = FindConflicts();
         foreach (var package in _allPackages) {
+            var others = conflicts.Where(conflict => conflict.Package == package).Select(conflict => conflict.Other).Concat(conflicts.Where(conflict => conflict.Other == package).Select(conflict => conflict.Package)).ToList();
+            package.conflictWarning = others.Count == 0 ? "" : $"Conflicts with {others[0].name}{(others.Count > 1 ? $" and {others.Count - 1} more" : "")}";
             var unmet = IsInUse(package) ? FindUnmetDependencies(package) : new List<DependencyCheck>();
             package.dependencyWarning = unmet.Count == 0 ? "" : $"Needs {unmet[0].Name}{(unmet.Count > 1 ? $" and {unmet.Count - 1} more" : "")}";
         }
@@ -1134,6 +1140,8 @@ public partial class MainWindowViewModel : ObservableObject {
         foreach (var package in _allPackages.Where(IsInUse))
             foreach (var check in FindUnmetDependencies(package))
                 ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name}, which is {check.Problem}. It may not work{(check.Package == null && IsWebLink(check.Dependency.link) ? $". You can get it at {check.Dependency.link}" : "")}");
+        foreach (var conflict in FindConflicts())
+            ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $" ({conflict.Reason})")}. Turn one of them off, or they may not work");
     }
 
     private void ShowDescription() {
@@ -1146,6 +1154,8 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         AddList("Needs:", package?.depends);
         AddList("Works better with:", package?.optdepends);
+        if (package?.conflicts?.Count > 0) lines.Add("\nConflicts with:");
+        lines.AddRange((package?.conflicts ?? []).Select(conflict => $"- {new DependencyCheck(conflict, null, "").Name}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
     }
 
@@ -1176,6 +1186,16 @@ public partial class MainWindowViewModel : ObservableObject {
                 AppendConsole($"[ERROR] Couldn't open {link}: {ex.Message}");
             }
         }
+    }
+
+    public async Task ResolveConflicts(DisplayedMetadata package) {
+        var conflicts = FindConflicts().Where(conflict => conflict.Package == package || conflict.Other == package).ToList();
+        if (_dialogService == null || conflicts.Count == 0) return;
+        var others = conflicts.Select(conflict => conflict.Other).Distinct().ToList();
+        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))} now?";
+        if (!await _dialogService.ShowNotification(message, false)) return;
+        foreach (var other in others)
+            TogglePackageEnabled(other, false);
     }
 
     public async Task AskForIrxLoader() {
@@ -1261,7 +1281,6 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<IrxRelease?> InstallIrxPlugins(List<string> packages) {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
         if (gameId == null) return null;
-        CheckIrxPackages();
         var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
         var release = FindLoader();
         var hostDir = HostDir;
@@ -1273,15 +1292,6 @@ public partial class MainWindowViewModel : ObservableObject {
             if (BuildsForConsole) ConsoleFolder.InstallNeutrino(release!, ConsolePath!);
         });
         return release;
-    }
-
-    private void CheckIrxPackages() {
-        var enabled = _allPackages.Where(package => package.enabled && !package.hidden && !package.needsLoader).ToList();
-        foreach (var package in enabled.Where(package => package.type?.HasPlugins == true && !string.IsNullOrEmpty(package.replaces))) {
-            var replaced = Dependencies.NamesIn(package.replaces);
-            foreach (var other in enabled.Where(other => other != package && (replaced.Contains(other.id) || replaced.Contains(other.link.TrimEnd('/')))))
-                ParallelLogger.Log($"[WARNING] {package.name} replaces {other.name}, but both are enabled. They change the same thing, so disable one of them.");
-        }
     }
 
     private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => HasFolder(package, folder));
@@ -2029,6 +2039,7 @@ public partial class MainWindowViewModel : ObservableObject {
             window.ResultMetadata.replaces = SelectedPackage.replaces;
             window.ResultMetadata.depends = SelectedPackage.depends;
             window.ResultMetadata.optdepends = SelectedPackage.optdepends;
+            window.ResultMetadata.conflicts = SelectedPackage.conflicts;
             try {
                 using var stream = File.Create(xmlPath);
                 _xsp.Serialize(stream, window.ResultMetadata);

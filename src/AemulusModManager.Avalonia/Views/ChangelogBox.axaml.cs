@@ -80,7 +80,8 @@ public partial class ChangelogBox : Window {
                 skippedVersion = _version,
                 replaces = _row.replaces,
                 depends = _row.depends,
-                optdepends = _row.optdepends
+                optdepends = _row.optdepends,
+                conflicts = _row.conflicts
             };
             try {
                 using var streamWriter = File.Create(_path);

@@ -279,9 +279,11 @@ public class Metadata {
     public string? replaces { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
+    [XmlArrayItem("package")] public List<Dependency>? conflicts { get; set; }
 
     public bool ShouldSerializedepends() => depends?.Count > 0;
     public bool ShouldSerializeoptdepends() => optdepends?.Count > 0;
+    public bool ShouldSerializeconflicts() => conflicts?.Count > 0;
 }
 
 public class Dependency {
@@ -310,6 +312,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _hidden;
     private bool _needsLoader;
     private string _dependencyWarning = "";
+    private string _conflictWarning = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -322,7 +325,9 @@ public class DisplayedMetadata : ObservableObject {
     public string? replaces { get; set; }
     public List<Dependency>? depends { get; set; }
     public List<Dependency>? optdepends { get; set; }
+    public List<Dependency>? conflicts { get; set; }
     public string dependencyWarning { get => _dependencyWarning; set => SetProperty(ref _dependencyWarning, value); }
+    public string conflictWarning { get => _conflictWarning; set => SetProperty(ref _conflictWarning, value); }
     public PackageType? type { get; set; }
     public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
