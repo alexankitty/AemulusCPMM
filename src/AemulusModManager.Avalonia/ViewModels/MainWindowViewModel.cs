@@ -996,7 +996,11 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private static void MovePcsx2Paths(ConfigP3F config) {
         var pcsx2 = string.IsNullOrEmpty(config.pcsx2Path) ? Pcsx2Folder.Find(config.launcherPath, config.cheatsPath) : null;
-        if (pcsx2 == null) return;
+        if (pcsx2 == null) {
+            if (string.IsNullOrEmpty(config.pcsx2Path + config.patchesPath) && Path.GetFileName(Path.TrimEndingDirectorySeparator(config.cheatsWSPath)) != "cheats_ws")
+                config.patchesPath = config.cheatsWSPath;
+            return;
+        }
         string DropDefault(string path, string defaultPath) => string.IsNullOrEmpty(path) || Path.GetFullPath(Path.TrimEndingDirectorySeparator(path)) == Path.GetFullPath(defaultPath) ? "" : path;
         config.pcsx2Path = pcsx2.Root;
         config.cheatsPath = DropDefault(config.cheatsPath, pcsx2.Cheats);
@@ -1012,12 +1016,6 @@ public partial class MainWindowViewModel : ObservableObject {
         var cheatsDir = FolderOr(CheatsPath, pcsx2?.Cheats);
         var patchesDir = FolderOr(PatchesPath, pcsx2?.Patches);
         PnachFiles.Clean(new[] { cheatsDir, patchesDir, Config.p3fConfig?.cheatsWSPath });
-        if (cheatsDir == "" || patchesDir == "") {
-            if (packages.Any(package => PnachFiles.HasAny(package) || HasFolder(package, "texture_override")))
-                ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so cheats, patches and textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
-            return;
-        }
-
         var pcsx2Game = Pcsx2Game.Read(ElfPath, GamePath) ?? Pcsx2Game.Persona3Fes;
         var pnaches = new PnachFiles();
         pnaches.Install(packages, pcsx2Game, cheatsDir, patchesDir, irxLoader);
@@ -1026,8 +1024,11 @@ public partial class MainWindowViewModel : ObservableObject {
         if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
         if (pcsx2 != null)
             Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
-        if (HasFolder(packages, "texture_override"))
-            binMerge.LoadTextures(packages, FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game)));
+        var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
+        if (HasFolder(packages, "texture_override") && texturesDir != "")
+            binMerge.LoadTextures(packages, texturesDir);
+        if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
+            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so some cheats, patches or textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
     }
 
     private IrxRelease? FindInstalledLoader() {

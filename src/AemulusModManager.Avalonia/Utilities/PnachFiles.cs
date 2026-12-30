@@ -14,8 +14,7 @@ public class PnachFiles {
     public List<IniEntry> Labels { get; } = new();
     public bool HasCheats { get; private set; }
     public bool HasPatches { get; private set; }
-
-    public static bool HasAny(string package) => new[] { "cheats", "patches", "cheats_ws" }.Any(folder => Directory.Exists(FileManagement.ResolveCase(package, folder)) && FileManagement.FindFiles(FileManagement.ResolveCase(package, folder), "*.pnach").Length > 0);
+    public bool IsIncomplete { get; private set; }
 
     public static void Clean(IEnumerable<string?> folders) {
         foreach (var file in folders.Where(Directory.Exists).Distinct().SelectMany(folder => FileManagement.FindFiles(folder!, $"*{Suffix}", false))) {
@@ -37,6 +36,10 @@ public class PnachFiles {
         if (!Directory.Exists(folder)) return false;
         var isUsed = false;
         foreach (var pnach in FileManagement.FindFiles(folder, "*.pnach").Order(StringComparer.Ordinal)) {
+            if (targetDir == "") {
+                IsIncomplete = true;
+                return false;
+            }
             var name = Path.GetFileNameWithoutExtension(pnach);
             if (irxLoader != null && IrxLoader.ConflictsWith(irxLoader, pnach)) {
                 ParallelLogger.Log($"[INFO] Skipping {name}.pnach, because it uses the same memory as the IRX loader");
