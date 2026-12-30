@@ -1163,7 +1163,7 @@ public partial class MainWindowViewModel : ObservableObject {
         Directory.Delete(StagingDir, true);
         var others = IsoFolder.FindOtherFolders(isoDir);
         if (others.Count > 0)
-            ParallelLogger.Log($"[WARNING] {string.Join(", ", others)} beside the ISO also has files that aren't from this build. The game uses them too. If they're from an older build, delete them.");
+            ParallelLogger.Log($"[WARNING] {string.Join(", ", others)} beside the ISO also has files that aren't from this build. The game uses them too. If they're from an older build, delete them and build again.");
     }
 
     private void SetLoaderDeclined(bool declined) {

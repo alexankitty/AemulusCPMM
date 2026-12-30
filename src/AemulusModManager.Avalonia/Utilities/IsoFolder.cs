@@ -33,6 +33,11 @@ public static class IsoFolder {
         foreach (var (name, source) in sources.ToList()) {
             var target = Path.Combine(isoDir, name);
             var hash = HashOf(source);
+            if (!CanHold(isoDir, target)) {
+                ParallelLogger.Log($"[ERROR] {name} can't be put beside the ISO, because there is a file or folder with a name it needs");
+                sources.Remove(name);
+                continue;
+            }
             if (File.Exists(target) && HashOf(target) == hash) {
                 sources.Remove(name);
                 continue;
@@ -63,15 +68,18 @@ public static class IsoFolder {
         foreach (var (name, entry) in manifest.Files) {
             var target = Path.Combine(isoDir, name);
             var backup = entry.Backup == null ? null : Path.Combine(isoDir, entry.Backup);
-            File.Delete($"{target}.aemulus");
+            if (File.Exists($"{target}.aemulus"))
+                File.Delete($"{target}.aemulus");
             if (File.Exists(target) && HashOf(target) == entry.Hash)
                 File.Delete(target);
             if (File.Exists(target)) {
                 if (backup == null || File.Exists(backup))
                     ParallelLogger.Log($"[INFO] Leaving {name} beside the ISO because you changed it{(backup == null ? "" : $". The file from before is in {entry.Backup}")}");
             }
-            else if (File.Exists(backup))
+            else if (File.Exists(backup) && CanHold(isoDir, target))
                 Move(backup, target);
+            else if (File.Exists(backup))
+                ParallelLogger.Log($"[WARNING] Couldn't put your own {name} back, because there is a file or folder with a name it needs. It's in {entry.Backup}");
         }
         File.Delete(ManifestPath(isoDir));
         DeleteEmptyFolders(Path.Combine(isoDir, FolderName));
@@ -89,6 +97,13 @@ public static class IsoFolder {
             ParallelLogger.Log($"[WARNING] Couldn't read {ManifestPath(isoDir)} ({ex.Message}). Files from the last build are kept.");
             return new Manifest();
         }
+    }
+
+    private static bool CanHold(string isoDir, string target) {
+        if (Directory.Exists(target)) return false;
+        for (var folder = Path.GetDirectoryName(target)!; folder.Length > isoDir.Length; folder = Path.GetDirectoryName(folder)!)
+            if (File.Exists(folder)) return false;
+        return true;
     }
 
     private static string FindBackupName(string isoDir, string name) {
