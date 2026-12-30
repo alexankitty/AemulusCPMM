@@ -459,7 +459,7 @@ public static class PacUnpacker {
     }
 
     private static void CriFsUnpack(string cpk, string dir, string[]? fileList = null) {
-        using var fileStream = new FileStream(cpk, System.IO.FileMode.Open);
+        using var fileStream = new FileStream(cpk, System.IO.FileMode.Open, FileAccess.Read);
         using var reader = CriFsLib.Instance.CreateCpkReader(fileStream, true);
         var files = reader.GetFiles();
         fileStream.Close();
