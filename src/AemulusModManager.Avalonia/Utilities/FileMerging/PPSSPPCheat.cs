@@ -72,5 +72,17 @@ namespace AemulusModManager.Utilities.FileMerging {
             }
             return cheatFile;
         }
+
+        internal void Save(string cheatFilePath) {
+            using var writer = new StreamWriter(cheatFilePath);
+            writer.WriteLine($"_S {GameID}");
+            writer.WriteLine($"_G {GameName}");
+            writer.WriteLine();
+            foreach (var cheat in Cheats) {
+                writer.WriteLine($"_C{(cheat.Enabled ? '1' : '0')} {cheat.Name}");
+                foreach (var line in cheat.Contents)
+                    writer.WriteLine(line);
+            }
+        }
     }
 }

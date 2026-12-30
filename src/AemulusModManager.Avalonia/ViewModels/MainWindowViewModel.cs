@@ -829,6 +829,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 else
                     binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
                 InstallPcsx2Files(packages, await InstallIrxPlugins(packages));
+                InstallPpssppFiles(packages);
                 if (_hasIrxLoader)
                     IsoFolder.Clear(BuildDir!);
                 AppendConsole("[INFO] Finished emptying output folder!");
@@ -885,27 +886,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, Path.Combine(ModPath, "Persona 1 (PSP)"), UseCpk, CpkLang ?? "", game);
                 });
-                // P1PSP cheats
-                if (HasFolder(packages, "cheats")) {
-                    if (!string.IsNullOrEmpty(Config.p1pspConfig?.cheatsPath))
-                        binMerge.LoadP1PSPCheats(packages, Config.p1pspConfig.cheatsPath);
-                    else {
-                        // Auto-detect
-                        if (!string.IsNullOrEmpty(Config.p1pspConfig?.modDir)) {
-                            var cheatIni = FindCheatIni(Config.p1pspConfig.modDir, "ULUS10432.ini");
-                            if (cheatIni != null)
-                                binMerge.LoadP1PSPCheats(packages, cheatIni);
-                            else
-                                ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
-                        }
-                    }
-                }
-                if (HasFolder(packages, "texture_override")) {
-                    if (Config.p1pspConfig?.texturesPath != null && Directory.Exists(Config.p1pspConfig.texturesPath))
-                        binMerge.LoadTextures(packages, Config.p1pspConfig.texturesPath);
-                    else
-                        ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
-                }
+                InstallPpssppFiles(packages);
                 if (CreateIso) {
                     ParallelLogger.Log("[INFO] ISO creation is not yet supported on this platform.");
                 }
@@ -930,6 +911,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
                 await Task.Run(() => {
                     binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
+                    var soundFiles = binMerge.StampSoundFiles(path);
                     AwbMerger.Merge(packages, game, path);
                     binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game, scripts);
 
@@ -939,6 +921,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         SpdPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
 
                     binMerge.Merge(path, game);
+                    binMerge.RecordSoundFiles(path, game, soundFiles);
                 });
 
                 // TBL patching
@@ -962,24 +945,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 InstallPcsx2Files(packages, irxLoader);
 
                 if (game == "Persona 3 Portable") {
-                    if (HasFolder(packages, "texture_override")) {
-                        if (Config.p3pConfig?.texturesPath != null && Directory.Exists(Config.p3pConfig.texturesPath))
-                            binMerge.LoadTextures(packages, Config.p3pConfig.texturesPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
-                    }
                     binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
-                    if (HasFolder(packages, "cheats")) {
-                        if (!string.IsNullOrEmpty(Config.p3pConfig?.cheatsPath))
-                            binMerge.LoadP3PCheats(packages, Config.p3pConfig.cheatsPath);
-                        else {
-                            var cheatIni = FindCheatIni(Config.p3pConfig?.modDir ?? ModPath, "ULUS10512.ini", "ULES01523.ini");
-                            if (cheatIni != null)
-                                binMerge.LoadP3PCheats(packages, cheatIni);
-                            else
-                                ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
-                        }
-                    }
+                    InstallPpssppFiles(packages);
                 }
 
                 if (game == "Persona 4 Golden" && HasFolder(packages, "preappfile")) {
@@ -1062,10 +1029,19 @@ public partial class MainWindowViewModel : ObservableObject {
             Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
         MovieOverlay.Update(HostDir, gameId, LauncherPath, pcsx2, pcsx2Game);
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
-        if (HasFolder(packages, "texture_override") && texturesDir != "")
-            binMerge.LoadTextures(packages, texturesDir);
+        binMerge.LoadTextures(texturesDir == "" ? new List<string>() : packages, texturesDir, SelectedGame);
         if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
             ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so some cheats, patches or textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+    }
+
+    private void InstallPpssppFiles(List<string> packages) {
+        if (SelectedGame is not ("Persona 1 (PSP)" or "Persona 3 Portable")) return;
+        var cheats = SelectedGame == "Persona 1 (PSP)" ? new[] { "ULUS10432.ini" } : new[] { "ULUS10512.ini", "ULES01523.ini" };
+        PspCheats.Install(packages, FolderOr(CheatsPath, FindCheatIni(ModPath!, cheats)), SelectedGame);
+        var hasTextures = Directory.Exists(TexturesPath);
+        binMerge.LoadTextures(hasTextures ? packages : new List<string>(), TexturesPath ?? "", SelectedGame);
+        if (!hasTextures && HasFolder(packages, "texture_override"))
+            ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
     }
 
     private IrxRelease? FindInstalledLoader() {

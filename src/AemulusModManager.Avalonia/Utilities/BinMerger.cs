@@ -620,6 +620,7 @@ public static class binMerge {
 
         if (!emptySND || game == "Persona 3 FES") {
             ParallelLogger.Log("[INFO] Keeping SND folder.");
+            InstalledFiles.Remove($"{game} SND");
             if (Directory.Exists(modDir)) {
                 foreach (var dir in Directory.GetDirectories(modDir)) {
                     if (!Path.GetFileName(dir).Equals("snd", StringComparison.OrdinalIgnoreCase) && !IrxPlugins.IsPluginFolder(dir, game))
@@ -644,6 +645,12 @@ public static class binMerge {
         }
     }
 
+    private static List<string> FindSoundFiles(string modDir) => Directory.GetDirectories(modDir).Where(dir => Path.GetFileName(dir).Equals("snd", StringComparison.OrdinalIgnoreCase)).SelectMany(dir => Directory.GetFiles(dir, "*", SearchOption.AllDirectories)).ToList();
+
+    public static Dictionary<string, InstalledFiles.Stamp> StampSoundFiles(string modDir) => FindSoundFiles(modDir).ToDictionary(file => file, InstalledFiles.StampOf);
+
+    public static void RecordSoundFiles(string modDir, string game, Dictionary<string, InstalledFiles.Stamp> before) => InstalledFiles.Record($"{game} SND", modDir, FindSoundFiles(modDir).Where(file => before.GetValueOrDefault(file) != InstalledFiles.StampOf(file)));
+
     public static string GetChecksumString(string filePath) {
         using var md5 = MD5.Create();
         using var stream = File.OpenRead(filePath);
@@ -665,7 +672,9 @@ public static class binMerge {
         }
     }
 
-    public static void LoadTextures(List<string> mods, string texturesDir) {
+    public static void LoadTextures(List<string> mods, string texturesDir, string game) {
+        var copied = new List<string>();
+        InstalledFiles.Remove($"{game} textures");
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for textures in {dir}...");
             var texFolder = FileManagement.ResolveCase(dir, "texture_override");
@@ -678,9 +687,11 @@ public static class binMerge {
                 var destPath = Path.Combine(texturesDir, relPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
                 File.Copy(texture, destPath, true);
+                copied.Add(destPath);
                 ParallelLogger.Log($"[INFO] Copied over {Path.GetFileName(texture)} to {destPath}");
             }
         }
+        if (copied.Count > 0) InstalledFiles.Record($"{game} textures", texturesDir, copied);
     }
 
     public static void LoadFMVs(List<string> mods, string modDir) {
@@ -713,76 +724,6 @@ public static class binMerge {
                 catch (Exception ex) {
                     ParallelLogger.Log($"[ERROR] Unable to delete unwanted FMV {file}: {ex.Message}");
                 }
-            }
-        }
-    }
-
-    public static void LoadP3PCheats(List<string> mods, string cheatFile) {
-        foreach (var dir in mods) {
-            ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
-            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
-            if (!Directory.Exists(cheatsFolder)) {
-                ParallelLogger.Log($"[INFO] No cheats folder found in {dir}");
-                continue;
-            }
-
-            var existingCheats = PPSSPPCheatFile.ParseCheats(cheatFile);
-            foreach (var newCheatFile in FileManagement.FindFiles(cheatsFolder, "*.ini", false)) {
-                ParallelLogger.Log($"[INFO] Applying cheats from {newCheatFile}");
-                var newCheats = PPSSPPCheatFile.ParseCheats(newCheatFile);
-                foreach (var cheat in newCheats.Cheats) {
-                    var existing = existingCheats.Cheats.FirstOrDefault(c => c.Name == cheat.Name);
-                    if (existing != null)
-                        existing.Contents = cheat.Contents;
-                    else
-                        existingCheats.Cheats.Add(cheat);
-                }
-            }
-
-            using var writer = new StreamWriter(cheatFile);
-            writer.WriteLine($"_S {existingCheats.GameID}");
-            writer.WriteLine($"_G {existingCheats.GameName}");
-            writer.WriteLine();
-            foreach (var cheat in existingCheats.Cheats) {
-                writer.WriteLine($"_C{(cheat.Enabled ? '1' : '0')} {cheat.Name}");
-                foreach (var line in cheat.Contents)
-                    writer.WriteLine(line);
-            }
-        }
-    }
-
-    public static void LoadP1PSPCheats(List<string> mods, string cheatFile) {
-        foreach (var dir in mods) {
-            ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
-            if (!Directory.Exists(dir)) {
-                ParallelLogger.Log($"[INFO] No cheats folder found in {dir}");
-                continue;
-            }
-
-            var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
-            if (!Directory.Exists(cheatsFolder)) continue;
-
-            var existingCheats = PPSSPPCheatFile.ParseCheats(cheatFile);
-            foreach (var newCheatFile in FileManagement.FindFiles(cheatsFolder, "*.ini", false)) {
-                ParallelLogger.Log($"[INFO] Applying cheats from {newCheatFile}");
-                var newCheats = PPSSPPCheatFile.ParseCheats(newCheatFile);
-                foreach (var cheat in newCheats.Cheats) {
-                    var existing = existingCheats.Cheats.FirstOrDefault(c => c.Name == cheat.Name);
-                    if (existing != null)
-                        existing.Contents = cheat.Contents;
-                    else
-                        existingCheats.Cheats.Add(cheat);
-                }
-            }
-
-            using var writer = new StreamWriter(cheatFile);
-            writer.WriteLine($"_S {existingCheats.GameID}");
-            writer.WriteLine($"_G {existingCheats.GameName}");
-            writer.WriteLine();
-            foreach (var cheat in existingCheats.Cheats) {
-                writer.WriteLine($"_C{(cheat.Enabled ? '1' : '0')} {cheat.Name}");
-                foreach (var line in cheat.Contents)
-                    writer.WriteLine(line);
             }
         }
     }
