@@ -501,7 +501,7 @@
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Version"
-                                                            Binding="{Binding version}" Width="80"
+                                                            Binding="{Binding shownVersion}" Width="80"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
                                         <DataGridTextColumn Header="Link"

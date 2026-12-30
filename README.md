@@ -43,6 +43,7 @@ Welcome partner, you're in for a wild ride of testing this software. I don't hav
 The refresh button checks the mods that link to GameBanana or GitHub. To check one, or to get an update you skipped, right-click it and pick `Check For Updates`. Aemulus shows the notes of every version since yours before it asks.
 
 * The new version takes the place of the old one in the list and keeps its tick. The old one stays as a copy that's turned off, unless `Delete Old Versions` is ticked in config.
+* Adding a mod with the same `<id>` as an installed one asks to replace it.
 * Your version stays as it is when a download breaks off, is damaged or has no package for Aemulus.
 
 # Updating from before 0.5.0 on Linux

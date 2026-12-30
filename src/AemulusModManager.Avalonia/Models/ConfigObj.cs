@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -357,6 +358,7 @@ public class DisplayedMetadata : ObservableObject {
     public PackageType? type { get; set; }
     public bool needsLoader { get => _needsLoader; set { if (SetProperty(ref _needsLoader, value)) OnPropertyChanged(nameof(isUnusable)); } }
     public string platformProblem { get => _platformProblem; set { if (SetProperty(ref _platformProblem, value)) OnPropertyChanged(nameof(isUnusable)); } }
+    public string shownVersion => PackageInstaller.IsOldCopy(path) ? $"{version} (old)".Trim() : version;
     public bool isUnusable => needsLoader || platformProblem != "";
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
 }

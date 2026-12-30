@@ -114,7 +114,23 @@ public static class PackageInstaller {
         return update == null && added.Count > 0 ? $"{problem}\n{oldPath} wasn't updated. Added {string.Join(", ", added)}".Trim() : problem;
     }
 
-    public static List<InstalledPackage> FindNew(string game, IEnumerable<string> known) => Directory.GetDirectories(FolderOf(game, "")).Select(folder => Path.GetFileName(folder)).Except(known).Select(path => new InstalledPackage(path, path, IdOf(FolderOf(game, path)))).Where(package => package.Id != "").ToList();
+    public static string? KeepOnly(string game, string kept, IReadOnlyCollection<string> copies, bool deleteOthers) {
+        var original = Regex.Replace(kept, @" \(\d+\)$", "");
+        var path = copies.Contains(original) ? original : kept;
+        try {
+            foreach (var copy in copies.Where(copy => copy != kept)) {
+                if (deleteOthers) Directory.Delete(FolderOf(game, copy), true);
+                else Directory.Move(FolderOf(game, copy), FolderOf(game, FindFreePath(game, $"{path} (old)", index => $" {index}")));
+            }
+            if (path != kept) Directory.Move(FolderOf(game, kept), FolderOf(game, path));
+            ParallelLogger.Log($"[INFO] Kept {path} {VersionOf(FolderOf(game, path))}".TrimEnd());
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't keep only {kept} ({ex.Message})");
+            return null;
+        }
+    }
 
     public static void RemoveCopies(string game, List<InstalledPackage> added) {
         var others = Directory.GetDirectories(FolderOf(game, "")).Where(folder => !IsOldCopy(folder) && added.All(package => package.Path != Path.GetFileName(folder))).Select(IdOf).ToHashSet();

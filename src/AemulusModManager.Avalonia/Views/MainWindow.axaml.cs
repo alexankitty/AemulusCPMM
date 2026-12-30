@@ -393,7 +393,7 @@ public partial class MainWindow : Window {
     private async Task AskForSetup(DialogService dialogService) {
         if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
             await AskToRegisterProtocol(dialogService);
-        await ViewModel.AskForIrxLoader();
+        await ViewModel.AskAboutPackages();
     }
 
     private async Task AskToRegisterProtocol(DialogService dialogService) {

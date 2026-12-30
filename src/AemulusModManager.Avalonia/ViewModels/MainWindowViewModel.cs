@@ -91,6 +91,8 @@ public partial class MainWindowViewModel : ObservableObject {
     private const long NeutrinoWork = 200_000_000;
     private const long LaterWork = 2_000_000_000;
     private bool _askedForLoader;
+    private readonly HashSet<string> _addedPackages = new();
+    private Task _replacing = Task.CompletedTask;
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
     private string? LinkedIso => !BuildsForConsole && _hasIrxLoader && File.Exists(GamePath) && File.ResolveLinkTarget(GamePath, true)?.FullName is { } target && Path.GetDirectoryName(target) != IsoDir ? target : null;
@@ -494,6 +496,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
         _packageList = new ObservableCollection<Package>();
         _deletedPackages.Clear();
+        _addedPackages.Clear();
         if (File.Exists(loadoutFile)) {
             try {
                 using var stream = File.OpenRead(loadoutFile);
@@ -547,6 +550,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         // Add new packages from directory
+        var known = new Lazy<HashSet<string>>(FindPathsInLoadouts);
         foreach (var dir in Directory.GetDirectories(packagesDir)) {
             var dirName = Path.GetFileName(dir);
             if (_packageList.Any(x => x.path == dirName))
@@ -601,6 +605,7 @@ public partial class MainWindowViewModel : ObservableObject {
             };
             var wasDeleted = _deletedPackages.Remove(metadata.id ?? "", out var deleted);
             newPackage.enabled = deleted.WasEnabled;
+            if (!PackageInstaller.IsOldCopy(dirName) && !known.Value.Contains(dirName)) _addedPackages.Add(dirName);
             _packageList.Insert(wasDeleted ? Math.Clamp(deleted.Index, 0, _packageList.Count) : _packageList.Count, newPackage);
 
             var displayedMeta = InitDisplayedMetadata(metadata);
@@ -621,7 +626,7 @@ public partial class MainWindowViewModel : ObservableObject {
         ApplySearch();
         SavePackages();
         UpdateStats();
-        _ = AskForIrxLoader();
+        _ = AskAboutPackages();
     }
 
     public DisplayedMetadata InitDisplayedMetadata(Metadata m) {
@@ -1619,22 +1624,79 @@ public partial class MainWindowViewModel : ObservableObject {
         });
     }
 
-    private async Task ReplaceInstalled(HashSet<string> known) {
+    private static DisplayedMetadata FindNewest(IEnumerable<DisplayedMetadata> copies) => copies.OrderByDescending(package => package.enabled).Aggregate((newest, package) => PackageVersion.IsNewer(package.version, newest.version) ? package : newest);
+
+    private string? KeepOnly(DisplayedMetadata kept, List<DisplayedMetadata> copies, bool deleteOthers) {
+        if (copies.Count == 1) return kept.path;
+        var paths = copies.Select(package => package.path).ToList();
+        if (PackageInstaller.KeepOnly(SelectedGame, kept.path, paths, deleteOthers) is not { } path) return null;
+        MergeCopies(_packageList, paths, path);
+        foreach (var file in Directory.GetFiles(Path.Combine(_configPath, SelectedGame), "*.xml").Where(file => Path.GetFileNameWithoutExtension(file) != SelectedLoadout)) {
+            try {
+                var loadout = LoadLoadout(file);
+                if (loadout?.packages == null || !MergeCopies(loadout.packages, paths, path)) continue;
+                using var saved = File.Create(file);
+                _xp.Serialize(saved, loadout);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) {
+                AppendConsole($"[ERROR] Couldn't change {file}: {ex.Message}");
+            }
+        }
+        return path;
+    }
+
+    private static bool MergeCopies(IList<Package> packages, List<string> paths, string path) {
+        var copies = packages.Where(package => paths.Contains(package.path)).ToList();
+        if (copies.Count == 0) return false;
+        var kept = copies.FirstOrDefault(package => package.enabled && !package.hidden) ?? copies[0];
+        kept.path = path;
+        foreach (var package in copies.Where(package => package != kept))
+            packages.Remove(package);
+        return true;
+    }
+
+    private async Task ReplaceInstalled() {
         if (_dialogService == null) return;
-        foreach (var added in PackageInstaller.FindNew(SelectedGame, known)) {
-            var same = _allPackages.Where(package => package.id == added.Id && known.Contains(package.path) && !PackageInstaller.IsOldCopy(package.path)).ToList();
-            if (same.Count != 1) continue;
-            var (oldVersion, newVersion) = (PackageInstaller.InstalledVersion(SelectedGame, same[0].path), PackageInstaller.InstalledVersion(SelectedGame, added.Path));
-            if (!await _dialogService.ShowNotification($"{$"{same[0].name} {oldVersion}".Trim()} is installed. Replace it{(newVersion == oldVersion || newVersion == "" ? "" : $" with {newVersion}")}?", false, "Already Installed")) continue;
-            var problem = PackageInstaller.ReplaceOld(SelectedGame, same[0].path, added.Id, [added], false, DeleteOldVersions);
+        var hasReplaced = false;
+        foreach (var added in _addedPackages.Select(path => _allPackages.FirstOrDefault(package => package.path == path)).OfType<DisplayedMetadata>().ToList()) {
+            var same = _allPackages.Where(package => !string.IsNullOrEmpty(added.id) && package.id == added.id && !_addedPackages.Contains(package.path) && !PackageInstaller.IsOldCopy(package.path)).ToList();
+            if (!_addedPackages.Remove(added.path) || same.Count == 0) continue;
+            var newest = FindNewest(same);
+            var newName = $"{(added.name == newest.name && added.version != "" ? "" : added.name)} {added.version}".Trim();
+            if (!await _dialogService.ShowNotification($"Replace {$"{newest.name} {newest.version}".Trim()} with {newName}?", false, "Already Installed")) continue;
+            if (KeepOnly(newest, same, DeleteOldVersions) is not { } path) continue;
+            var problem = PackageInstaller.ReplaceOld(SelectedGame, path, added.id, [new InstalledPackage(added.path, added.path, added.id)], false, DeleteOldVersions);
+            hasReplaced = true;
             if (problem != "") await _dialogService.ShowNotification(problem, true, "Update Failed");
+        }
+        if (hasReplaced) RefreshPackageList();
+    }
+
+    public async Task AskAboutPackages() {
+        await (_replacing = ReplaceInstalled());
+        await AskForIrxLoader();
+    }
+
+    private HashSet<string> FindPathsInLoadouts() {
+        var folder = Path.Combine(_configPath, SelectedGame);
+        return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.xml").Select(LoadLoadout).OfType<Packages>().SelectMany(loadout => loadout.packages ?? []).Select(package => package.path ?? "").ToHashSet() : new();
+    }
+
+    private Packages? LoadLoadout(string file) {
+        try {
+            using var stream = File.OpenRead(file);
+            return (Packages?)_xp.Deserialize(stream);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) {
+            AppendConsole($"[ERROR] Couldn't read {file}: {ex.Message}");
+            return null;
         }
     }
 
     private async Task RefreshAfterAdding() {
         var known = _packageList.Select(package => package.path).ToHashSet();
-        await ReplaceInstalled(known);
         RefreshPackageList();
+        await _replacing;
         AskForNeededMods(_packageList.Select(package => package.path).Where(path => !known.Contains(path)));
     }
 
@@ -1755,7 +1817,7 @@ public partial class MainWindowViewModel : ObservableObject {
         return true;
     }
 
-    public async Task AskForIrxLoader() {
+    private async Task AskForIrxLoader() {
         if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && package.platformProblem == "" && !package.hidden)) return;
         _askedForLoader = true;
         if (await _dialogService.ShowNotification("Your IRX mods need the IRX patch.\n\nInstall it in PCSX2?", false, "No IRX Patch Present"))
@@ -2093,6 +2155,7 @@ public partial class MainWindowViewModel : ObservableObject {
         AppendConsole("[INFO] Refreshing package list...");
         RefreshPackageList();
         AppendConsole("[INFO] Package list refreshed");
+        await _replacing;
         if (UpdateAll) await UpdateAllPackages();
     }
 
