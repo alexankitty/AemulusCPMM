@@ -46,6 +46,8 @@ public partial class MainWindow : Window {
     private bool _dragCaptured;
     public string[]? Args;
 
+    public MainWindow() : this(null) { }
+
     public MainWindow(string[]? args) {
         Args = args;
         InitializeComponent();
@@ -650,7 +652,7 @@ public partial class MainWindow : Window {
     }
 
     private async void MoreInfo_Click(object? sender, RoutedEventArgs e) {
-        if (sender is Button btn && btn.Tag is GameBananaRecord record) {
+        if (sender is Button btn && btn.Tag is GameBananaRecord record && _dialogService != null) {
             var desc = record.Text ?? record.Description ?? "No description available.";
             var box = new NotificationBox(_dialogService.DialogWindow, $"{record.Title}\n\nby {record.Owner?.Name}\n\n{desc}", true);
             await box.ShowDialog(this);

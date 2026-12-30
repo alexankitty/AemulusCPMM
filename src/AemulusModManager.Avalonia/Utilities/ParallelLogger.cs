@@ -12,7 +12,7 @@ namespace AemulusModManager.Utilities {
         private static bool _IsFlushing = false;
         private static readonly Timer _FlushTimer = new Timer(FlushLogMessages, null, FlushInterval, FlushInterval);
 
-        private static void FlushLogMessages(object state) {
+        private static void FlushLogMessages(object? state) {
             if (_IsFlushing) return;
             lock (_QueueLock) {
                 if (_IsFlushing || _Queue.Count == 0) return;

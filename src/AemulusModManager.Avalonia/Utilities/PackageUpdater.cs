@@ -61,7 +61,7 @@ public class PackageUpdater {
                 var urlCounts = new Dictionary<string, int>();
                 var modList = new Dictionary<string, List<DisplayedMetadata>>();
                 foreach (var row in gameBananaRows) {
-                    Uri uri = CreateUri(row.link);
+                    Uri? uri = CreateUri(row.link);
                     if (uri == null) continue;
                     string MOD_TYPE = uri.Segments[1];
                     MOD_TYPE = char.ToUpper(MOD_TYPE[0]) + MOD_TYPE.Substring(1, MOD_TYPE.Length - 3);
@@ -143,7 +143,7 @@ public class PackageUpdater {
             if (gitHubRows.Length > 0) {
                 foreach (DisplayedMetadata row in gitHubRows) {
                     try {
-                        Uri uri = CreateUri(row.link);
+                        Uri? uri = CreateUri(row.link);
                         if (uri == null) continue;
                         Release latestRelease = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
                         if (await GitHubUpdate(latestRelease, row, game, new Progress<DownloadProgress>(ReportUpdateProgress), cancellationToken, downloadingMissing))
@@ -166,7 +166,7 @@ public class PackageUpdater {
 
     public async Task<bool> CheckForAemulusUpdate(string aemulusVersion, CancellationTokenSource cancellationToken) {
         try {
-            Uri uri = CreateUri("https://github.com/TekkaGB/AemulusModManager");
+            Uri? uri = CreateUri("https://github.com/TekkaGB/AemulusModManager");
             if (uri == null) return false;
             Release release = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
             Match onlineVersionMatch = Regex.Match(release.TagName, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
@@ -201,7 +201,7 @@ public class PackageUpdater {
     private async Task<bool> GameBananaUpdate(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
         var updated = false;
         if (!downloadingMissing && item.HasUpdates != null && (bool)item.HasUpdates) {
-            GameBananaItemUpdate[] updates = item.Updates;
+            GameBananaItemUpdate[] updates = item.Updates ?? Array.Empty<GameBananaItemUpdate>();
             int updateIndex = 0;
             string? onlineVersion = ExtractVersion(updates, ref updateIndex);
 
@@ -247,8 +247,8 @@ public class PackageUpdater {
         string? onlineVersion = null;
         Match match;
         for (int i = 0; i < Math.Min(updates.Length, 2); i++) {
-            if (updates[i].Version != null) {
-                match = Regex.Match(updates[i].Version, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
+            if (updates[i].Version is string version) {
+                match = Regex.Match(version, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
                 if (match.Success) { updateIndex = i; return match.Groups["version"].Value; }
             }
             match = Regex.Match(updates[i].Title ?? "", @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
@@ -260,7 +260,7 @@ public class PackageUpdater {
     private async Task GameBananaDownload(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing, GameBananaItemUpdate[]? updates, string? onlineVersion, int updateIndex) {
         string? downloadUrl = null;
         string? fileName = null;
-        List<GameBananaItemFile> aemulusCompatibleFiles = item.Files.Where(x => item.ModManagerIntegrations.ContainsKey(x.ID)).ToList();
+        List<GameBananaItemFile> aemulusCompatibleFiles = (item.Files ?? new()).Where(x => x.ID != null && item.ModManagerIntegrations?.ContainsKey(x.ID) == true).ToList();
         if (aemulusCompatibleFiles.Count > 1) {
             var (url, name) = await _dialogService.ShowFileSelector(aemulusCompatibleFiles, row.name);
             downloadUrl = url;

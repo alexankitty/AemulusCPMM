@@ -58,7 +58,7 @@ namespace AemulusModManager.Utilities.KT {
         }
 
         public static string GetChecksumString(string filePath) {
-            string checksumString = null;
+            string checksumString;
 
             // get md5 checksum of file
             using (var md5 = MD5.Create()) {

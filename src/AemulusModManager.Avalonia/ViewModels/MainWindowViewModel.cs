@@ -704,7 +704,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 return;
             }
             var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, _lastLoadout, false);
-            await window.ShowDialog(_dialogService?.OwnerWindow);
+            await window.ShowDialog(_dialogService.OwnerWindow);
             var name = window.LoadoutName?.Trim() ?? "";
             if (string.IsNullOrEmpty(name)) {
                 SelectedLoadout = _lastLoadout;
@@ -2147,10 +2147,10 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private async Task EditLoadout() {
-        if (SelectedLoadout == null || _loadoutChanging) return;
+        if (SelectedLoadout == null || _loadoutChanging || _dialogService == null) return;
 
         var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, SelectedLoadout, true);
-        await window.ShowDialog(_dialogService?.OwnerWindow);
+        await window.ShowDialog(_dialogService.OwnerWindow);
         LoadPackages();
     }
 

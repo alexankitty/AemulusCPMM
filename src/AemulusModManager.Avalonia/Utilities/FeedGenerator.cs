@@ -37,17 +37,16 @@ namespace AemulusModManager.Utilities {
         Tutorials
     }
     public static class FeedGenerator {
-        private static Dictionary<string, GameBananaModList> feed;
+        private static Dictionary<string, GameBananaModList>? feed;
         public static bool error;
-        public static Exception exception;
+        public static Exception? exception;
         public static GameBananaModList CurrentFeed = new GameBananaModList();
         public static double GetHeader(this HttpResponseMessage request, string key) {
-            IEnumerable<string> keys = null;
-            if (!request.Headers.TryGetValues(key, out keys))
+            if (!request.Headers.TryGetValues(key, out var keys))
                 return -1;
             return Double.Parse(keys.First());
         }
-        public static async Task GetFeed(int page, GameFilter game, TypeFilter type, FeedFilter filter, GameBananaCategory category, GameBananaCategory subcategory, int perPage, string search) {
+        public static async Task GetFeed(int page, GameFilter game, TypeFilter type, FeedFilter filter, GameBananaCategory category, GameBananaCategory subcategory, int perPage, string? search) {
             error = false;
             if (feed == null)
                 feed = new Dictionary<string, GameBananaModList>();
@@ -86,7 +85,7 @@ namespace AemulusModManager.Utilities {
                     feed[requestUrl] = CurrentFeed;
             }
         }
-        private static string GenerateUrl(int page, GameFilter game, TypeFilter type, FeedFilter filter, GameBananaCategory category, GameBananaCategory subcategory, int perPage, string search) {
+        private static string GenerateUrl(int page, GameFilter game, TypeFilter type, FeedFilter filter, GameBananaCategory category, GameBananaCategory subcategory, int perPage, string? search) {
             // Base
             var url = "https://gamebanana.com/apiv6/";
             switch (type) {

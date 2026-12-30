@@ -41,7 +41,7 @@ public static class ScriptCompiler {
     /// <summary>
     /// Compile a .flow or .msg file to .bf or .bmd using AtlusScriptCompiler CLI.
     /// </summary>
-    public static bool Compile(string inFilePath, string outFile, string game, string language, string modName = "") {
+    public static bool Compile(string inFilePath, string outFile, string game, string? language, string modName = "") {
         if (!File.Exists(inFilePath))
             return false;
         if (!GameInfo.TryGetValue(game, out var info)) {
@@ -120,7 +120,7 @@ public static class ScriptCompiler {
     /// <summary>
     /// Decompile a .bf to .flow or .bmd to .msg using AtlusScriptCompiler CLI.
     /// </summary>
-    public static bool Decompile(string inFilePath, string game, string language) {
+    public static bool Decompile(string inFilePath, string game, string? language) {
         if (!File.Exists(inFilePath))
             return false;
         if (!GameInfo.TryGetValue(game, out var info)) {
@@ -187,7 +187,7 @@ public static class ScriptCompiler {
     /// Used for BMD and PM1 merging.
     /// </summary>
     public static void MergeFiles(string game, string[] files, Dictionary<string, string>[] messages,
-        Dictionary<string, string> ogMessages, string language) {
+        Dictionary<string, string> ogMessages, string? language) {
         var changedMessages = new Dictionary<string, string>();
         foreach (var ogMessage in ogMessages) {
             foreach (var messageArr in messages) {

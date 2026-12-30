@@ -16,7 +16,7 @@ namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 public static class FlowMerger {
     private static readonly string DataDir = AppPaths.DataDir;
 
-    public static void Merge(List<string> ModList, string game, string language) {
+    public static void Merge(List<string> ModList, string game, string? language) {
 
         var compiledFiles = new List<string[]>();
 

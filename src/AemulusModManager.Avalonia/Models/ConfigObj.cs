@@ -266,7 +266,7 @@ public class Metadata {
     public string version { get; set; } = "";
     public string link { get; set; } = "";
     public string description { get; set; } = "";
-    public string skippedVersion { get; set; } = "";
+    public string? skippedVersion { get; set; } = "";
 }
 
 [Serializable, XmlRoot("Mod")]
@@ -291,6 +291,6 @@ public class DisplayedMetadata {
     public string description { get; set; } = "";
     public string link { get; set; } = "";
     public string path { get; set; } = "";
-    public string skippedVersion { get; set; } = "";
+    public string? skippedVersion { get; set; } = "";
     public bool hidden { get; set; } = false;
 }

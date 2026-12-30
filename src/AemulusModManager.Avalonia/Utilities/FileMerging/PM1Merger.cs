@@ -12,7 +12,7 @@ namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 public static class PM1Merger {
     private static readonly string DataDir = AppPaths.DataDir;
 
-    public static void Merge(List<string> ModList, string game, string language) {
+    public static void Merge(List<string> ModList, string game, string? language) {
 
         var foundFiles = new List<string[]>();
 
@@ -34,7 +34,7 @@ public static class PM1Merger {
         }
     }
 
-    private static void MergePm1s(string[] files, string ogPath, string game, string language) {
+    private static void MergePm1s(string[] files, string ogPath, string game, string? language) {
         if (!File.Exists(ogPath)) {
             ParallelLogger.Log($"[WARNING] Cannot find {ogPath}. Make sure you have unpacked the game's files if merging is needed");
             return;

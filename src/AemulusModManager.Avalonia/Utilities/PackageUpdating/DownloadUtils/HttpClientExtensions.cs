@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 namespace AemulusModManager {
     // Taken from https://stackoverflow.com/a/46497896 
     public static class HttpClientExtensions {
-        public static async Task DownloadAsync(this HttpClient client, string requestUri, Stream destination, string fileName, IProgress<DownloadProgress> progress = null, CancellationToken cancellationToken = default) {
+        public static async Task DownloadAsync(this HttpClient client, string requestUri, Stream destination, string fileName, IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) {
             // Get the http headers first to examine the content length
             using (var response = await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead)) {
                 var contentLength = response.Content.Headers.ContentLength;

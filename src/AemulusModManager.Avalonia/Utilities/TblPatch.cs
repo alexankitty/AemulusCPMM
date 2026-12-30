@@ -184,7 +184,7 @@ public static class tblPatch {
                         ParallelLogger.Log($"[INFO] Current patch: tbl={patch.tbl}, section={patch.section}, offset={patch.offset}, index={patch.index}");
 
                         if (!tables.Exists(x => x.tableName == patch.tbl)) {
-                            if (!IsTableValid(patch.tbl, game)) {
+                            if (patch.tbl == null || !IsTableValid(patch.tbl, game)) {
                                 ParallelLogger.Log($"[ERROR] {patch.tbl} doesn't exist in {game}, skipping...");
                                 continue;
                             }

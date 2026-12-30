@@ -53,7 +53,7 @@ namespace AemulusModManager.Utilities.AwbMerging {
             ogAcbPath = FindArchive(ogAcbPath, ".acb");
             acbPath = Path.ChangeExtension(acbPath, ".acb");
             string awbPath = Path.ChangeExtension(acbPath, ".awb");
-            Directory.CreateDirectory(Path.GetDirectoryName(acbPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(acbPath)!);
 
             if (AwbExists(ogAwbPath)) {
                 Utilities.ParallelLogger.Log($"[INFO] Copying over {ogAwbPath} to use as base.");
@@ -62,12 +62,12 @@ namespace AemulusModManager.Utilities.AwbMerging {
             else if (
                 AwbExists(
                     ogAwbPath = Path.Combine(
-                        Path.GetDirectoryName(ogAwbPath),
+                        Path.GetDirectoryName(ogAwbPath)!,
                         $"{Path.GetFileNameWithoutExtension(ogAwbPath)}_streamfiles.awb"
                     )
                 )
             ) {
-                awbPath = Path.Combine(Path.GetDirectoryName(acbPath), Path.GetFileName(ogAwbPath));
+                awbPath = Path.Combine(Path.GetDirectoryName(acbPath)!, Path.GetFileName(ogAwbPath));
                 Utilities.ParallelLogger.Log($"[INFO] Copying over {ogAwbPath} to use as base.");
                 File.Copy(ogAwbPath, awbPath, true);
             }

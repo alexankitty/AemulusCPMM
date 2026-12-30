@@ -54,7 +54,7 @@ public class PackageDownloader {
             }
             else if (record.Files.Count > 1) {
                 var (url, name) = await _dialogService.ShowFileSelector(
-                    record.Files.Cast<GameBananaItemFile>().ToList(), record.Title);
+                    record.Files.Cast<GameBananaItemFile>().ToList(), record.Title ?? "");
                 downloadUrl = url;
                 downloadFileName = name;
             }
@@ -101,7 +101,7 @@ public class PackageDownloader {
         try {
             string responseString = await client.GetStringAsync(URL);
             response = JsonConvert.DeserializeObject<GameBananaAPIV4>(responseString) ?? new GameBananaAPIV4();
-            fileName = response.Files.Where(x => x.ID == DL_ID).ToArray()[0].FileName;
+            fileName = (response.Files ?? new()).Where(x => x.ID == DL_ID).ToArray()[0].FileName;
             return true;
         }
         catch (Exception e) {
