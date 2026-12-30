@@ -77,7 +77,7 @@ public partial class CreateEditLoadoutWindow : Window {
                 Utilities.AppPaths.ConfigDir,
                 _game, $"{NameBox.Text}.xml");
         if (NameBox.Text.IndexOfAny(Path.GetInvalidFileNameChars()) is >= 0 and var index) {
-            await new NotificationBox(_dialogVm, $"A loadout name can't have {NameBox.Text[index]} in it, try another one.").ShowDialog(this);
+            await new NotificationBox(_dialogVm, $"Loadout names can't contain {NameBox.Text[index]}").ShowDialog(this);
             return;
         }
         //validation

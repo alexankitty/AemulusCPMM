@@ -39,7 +39,7 @@ public static class PnachPlugin {
             Directory.Delete(pnachDir);
         WriteList(Path.Combine(pluginDir, ListName), files.Concat(pnaches.Labels.Select(entry => $"[{entry.Value}]").Distinct()).ToList());
         if (files.Count > MaxFiles)
-            ParallelLogger.Log($"[ERROR] This build has {files.Count} pnach files, but {FileName} only reads {MaxFiles}. Turn off some of the mods that have them.");
+            ParallelLogger.Log($"[ERROR] {files.Count} pnach files were built, but {FileName} only reads {MaxFiles}");
     }
 
     private static void WriteList(string path, List<string> entries) {
@@ -55,6 +55,6 @@ public static class PnachPlugin {
         }
         File.WriteAllText(path, string.Join("\n", lines) + "\n");
         if (new FileInfo(path).Length > MaxListSize)
-            ParallelLogger.Log($"[ERROR] {path} is longer than the {MaxListSize} bytes {FileName} reads, so the last cheats and patches won't work. Turn off some of the mods that have them.");
+            ParallelLogger.Log($"[ERROR] {path} is over {MaxListSize} bytes, the last cheats and patches won't load");
     }
 }

@@ -75,7 +75,7 @@ public static class PacUnpacker {
             ParallelLogger.Log($"[INFO] Extracting base files from {folder}.CVM in {iso}");
             var count = await Task.Run(() => DiscFiles.ExtractCvm(iso, $"{folder}.CVM", Path.Combine(outputDir, folder), file => P3FExtensions.Contains(Path.GetExtension(file))));
             if (count == 0)
-                ParallelLogger.Log($"[ERROR] No base files found in {folder}.CVM. Please check that the ISO is Persona 3 FES.");
+                ParallelLogger.Log($"[ERROR] No base files found in {folder}.CVM. Check that the ISO is Persona 3 FES");
         }
 
         ExtractWantedFiles(outputDir);

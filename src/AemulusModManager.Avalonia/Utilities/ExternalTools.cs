@@ -105,7 +105,7 @@ public static class ExternalTools {
         if (OperatingSystem.IsWindows())
             Run(Path.GetFullPath(script), "", workingDir: folder);
         else if (NeedsWine(script)) {
-            if (!Directory.Exists(WineFolder)) ParallelLogger.Log("[INFO] Wine sets itself up the first time. It may ask to install Mono, and the build waits for your answer.");
+            if (!Directory.Exists(WineFolder)) ParallelLogger.Log("[INFO] Setting up Wine. It may ask to install Mono");
             Run(Wine ?? "wine", new[] { "cmd", "/c", Path.GetFileName(script) }, line => ParallelLogger.Log($"[INFO] {line}"), folder);
         }
         else

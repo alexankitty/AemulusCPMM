@@ -45,7 +45,7 @@
         <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseOutputClick" IsVisible="{Binding ShowOutputFolder}" />
 
         <TextBlock Grid.Row="0" Grid.Column="0" Text="PS2 Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding BuildsForConsole}" />
-        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="An empty folder, or the PS2's drive itself" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding BuildsForConsole}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="Empty folder or PS2 drive" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding BuildsForConsole}" />
         <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseConsoleClick" IsVisible="{Binding BuildsForConsole}" />
 
         <!-- Exe Path -->
@@ -65,9 +65,9 @@
 
         <!-- PCSX2 Config Folder (P3F) -->
         <TextBlock Grid.Row="4" Grid.Column="0" Text="PCSX2 Config Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowPcsx2Settings}" />
-        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Pcsx2Path}" PlaceholderText="Start PCSX2 once, or pick the folder that has inis in it" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPcsx2Settings}" />
+        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Pcsx2Path}" PlaceholderText="Folder with inis" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPcsx2Settings}" />
         <Button Classes="Dark" Grid.Row="4" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowsePcsx2Click" IsVisible="{Binding ShowPcsx2Settings}" />
-        <CheckBox Grid.Row="5" Grid.Column="1" Content="Advanced: choose the cheats, patches and textures folders" Foreground="White" IsChecked="{Binding SeparateFolders}" Margin="5,0" IsVisible="{Binding ShowPcsx2Settings}" />
+        <CheckBox Grid.Row="5" Grid.Column="1" Content="Advanced: cheats, patches and textures folders" Foreground="White" IsChecked="{Binding SeparateFolders}" Margin="5,0" IsVisible="{Binding ShowPcsx2Settings}" />
 
         <!-- Cheats Path (P3F, P3P, P1PSP) -->
         <TextBlock Grid.Row="6" Grid.Column="0" Text="{Binding CheatsLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowCheatsPath}" />
@@ -95,7 +95,7 @@
         <CheckBox Content="Use CPK Structure" Foreground="White" IsChecked="{Binding UseCpk}" IsVisible="{Binding ShowUseCpk}" Margin="10,2" />
         <CheckBox Content="Create ISO" Foreground="White" IsChecked="{Binding CreateIso}" IsVisible="{Binding ShowCreateIso}" Margin="10,2" />
         <CheckBox Content="Advanced Launch Options" Foreground="White" IsChecked="{Binding AdvancedLaunchOptions}" IsVisible="{Binding ShowAdvancedLaunch}" Margin="10,2" />
-        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Experimental: builds a folder for a real PS2 instead of PCSX2" />
+        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Experimental: build for a real PS2" />
         <CheckBox Content="Build Finished Notification" Foreground="White" IsChecked="{Binding BuildFinished}" Margin="10,2" />
         <CheckBox Content="Build Warning" Foreground="White" IsChecked="{Binding BuildWarning}" Margin="10,2" />
         <CheckBox Content="Update Changelog" Foreground="White" IsChecked="{Binding UpdateChangelog}" Margin="10,2" />

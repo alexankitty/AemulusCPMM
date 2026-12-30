@@ -14,11 +14,11 @@ public static class PastedPath {
 
     public static string FindProblem(string path, bool isFolder, bool isWritten) {
         if (path == "") return "";
-        if (!Path.IsPathFullyQualified(path)) return $"{path} isn't a full path. It has to start with {(OperatingSystem.IsWindows() ? "a drive, like C:\\" : "/")}";
-        if (isFolder && File.Exists(path)) return $"{path} is a file, but this needs a folder";
-        if (!isFolder && Directory.Exists(path)) return $"{path} is a folder, but this needs a file";
-        if (isFolder ? !Directory.Exists(path) : !File.Exists(path)) return $"there's no {(isFolder ? "folder" : "file")} {path}, or Aemulus isn't allowed to see it";
-        return isFolder && isWritten && !CanWrite(path) ? $"Aemulus isn't allowed to write to {path}" : "";
+        if (!Path.IsPathFullyQualified(path)) return $"{path} isn't a full path";
+        if (isFolder && File.Exists(path)) return $"{path} isn't a folder";
+        if (!isFolder && Directory.Exists(path)) return $"{path} isn't a file";
+        if (isFolder ? !Directory.Exists(path) : !File.Exists(path)) return $"{path} not found";
+        return isFolder && isWritten && !CanWrite(path) ? $"no write access to {path}" : "";
     }
 
     public static bool HoldsHome(string path) => $"{Path.TrimEndingDirectorySeparator(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))}{Path.DirectorySeparatorChar}".StartsWith($"{Path.TrimEndingDirectorySeparator(path)}{(Path.EndsInDirectorySeparator(Path.TrimEndingDirectorySeparator(path)) ? "" : Path.DirectorySeparatorChar)}", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || Path.GetPathRoot(path) == path;

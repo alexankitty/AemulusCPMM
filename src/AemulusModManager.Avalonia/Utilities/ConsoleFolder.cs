@@ -25,16 +25,16 @@ public static class ConsoleFolder {
         if (!Directory.Exists(hostDir)) return;
         var files = Directory.GetFiles(hostDir, "*", SearchOption.AllDirectories).Select(file => Path.GetRelativePath(hostDir, file).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
         if (files.Count > MaxFiles)
-            ParallelLogger.Log($"[ERROR] This build has {files.Count} files, but a PS2 only finds {MaxFiles} of them, so some mods will be incomplete. Turn off mods that replace many files.");
-        Warn(files.Where(file => file.Any(letter => letter > '~')), "a PS2 can't find files with special letters in their name or folder");
-        Warn(files.Where(file => file.Count(letter => letter == '/') > MaxFolders), $"a PS2 can't find files more than {MaxFolders} folders deep");
-        Warn(files.Where(file => new FileInfo(Path.Combine(hostDir, file)).Length > uint.MaxValue), "a PS2 can't read files of 4 GB or more");
+            ParallelLogger.Log($"[ERROR] {files.Count} files were built, but a PS2 only finds {MaxFiles}");
+        Warn(files.Where(file => file.Any(letter => letter > '~')), "special letters in path");
+        Warn(files.Where(file => file.Count(letter => letter == '/') > MaxFolders), $"more than {MaxFolders} folders deep");
+        Warn(files.Where(file => new FileInfo(Path.Combine(hostDir, file)).Length > uint.MaxValue), "4 GB or larger");
     }
 
     private static void Warn(IEnumerable<string> files, string reason) {
         var names = files.ToList();
         if (names.Count > 0)
-            ParallelLogger.Log($"[ERROR] {string.Join(", ", names.Take(MaxNamesInLog))}{(names.Count > MaxNamesInLog ? $" and {names.Count - MaxNamesInLog} more" : "")} won't work, because {reason}");
+            ParallelLogger.Log($"[ERROR] Won't work on a PS2 ({reason}): {string.Join(", ", names.Take(MaxNamesInLog))}{(names.Count > MaxNamesInLog ? $" and {names.Count - MaxNamesInLog} more" : "")}");
     }
 
     private static bool IsPnachFolder(string name) => !name.Equals("texture_override", StringComparison.OrdinalIgnoreCase);

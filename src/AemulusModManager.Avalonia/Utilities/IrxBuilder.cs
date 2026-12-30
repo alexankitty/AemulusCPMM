@@ -35,7 +35,7 @@ public static class IrxBuilder {
             using (var file = File.OpenRead(archive))
             using (var content = new GZipStream(file, CompressionMode.Decompress))
                 TarFile.ExtractToDirectory(content, newFolder, true);
-            var root = new[] { newFolder }.Concat(Directory.GetDirectories(newFolder)).FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, "ps2sdk"))) ?? throw new InvalidDataException("the download has no ps2sdk folder");
+            var root = new[] { newFolder }.Concat(Directory.GetDirectories(newFolder)).FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, "ps2sdk"))) ?? throw new InvalidDataException("no ps2sdk folder in the download");
             if (Directory.Exists(ToolchainDir)) Directory.Delete(ToolchainDir, true);
             Directory.Move(root, ToolchainDir);
         }
@@ -71,7 +71,7 @@ public static class IrxBuilder {
         var folder = package;
         if (archive != null) {
             folder = Path.Combine(workDir, "download");
-            if (!Archives.Extract(archive, folder)) throw new InvalidDataException("the downloaded source couldn't be extracted");
+            if (!Archives.Extract(archive, folder)) throw new InvalidDataException("source couldn't be extracted");
             if (Directory.GetFiles(folder).Length == 0 && Directory.GetDirectories(folder) is [var root]) folder = root;
         }
         folder = FileManagement.ResolveCase(folder, source.Folder);
@@ -83,14 +83,14 @@ public static class IrxBuilder {
 
     public static string FindSource(string plugin, bool isOnlyPlugin, string sourceDir, string workDir) {
         var name = Path.GetFileNameWithoutExtension(plugin);
-        if (!Regex.IsMatch(name, @"^[\w-]+$")) throw new InvalidDataException($"{name} can't be used as a name");
+        if (!Regex.IsMatch(name, @"^[\w-]+$")) throw new InvalidDataException($"invalid name {name}");
         var folder = Directory.GetDirectories(sourceDir, "*", SearchOption.AllDirectories).Where(folder => Path.GetFileName(folder).Equals(name, StringComparison.OrdinalIgnoreCase) && HasSource(folder)).OrderBy(folder => folder.Length).FirstOrDefault();
         if (folder == null && isOnlyPlugin && HasSource(sourceDir)) {
             folder = Path.Combine(workDir, name);
             CopyFolder(sourceDir, folder);
         }
         if (folder != null) return folder;
-        throw new InvalidDataException(Directory.EnumerateFiles(sourceDir, "*.c", SearchOption.AllDirectories).Any() ? $"the source of {name} is in C. PS2-IRX-ME only builds C++ source since version 0.10.0, so its author has to port it first" : $"there is no folder {name} with C++ source in it");
+        throw new InvalidDataException(Directory.EnumerateFiles(sourceDir, "*.c", SearchOption.AllDirectories).Any() ? $"{name} is written in C, PS2-IRX-ME needs C++" : $"no C++ source for {name}");
     }
 
     public static string Build(string plugin, string folder, string gameId, string workDir) {
@@ -105,17 +105,17 @@ public static class IrxBuilder {
         if (!File.Exists(tool)) BuildTool(tool, environment);
         var output = Path.Combine(workDir, "output");
         ParallelLogger.Log($"[INFO] Building {name} ...");
-        if (ExternalTools.Run(tool, new[] { "plugin", folder, "--game", gameId, "--out", output }, line => ParallelLogger.Log($"[INFO] {line}"), SdkDir, environment) != 0) throw new InvalidDataException("the source couldn't be compiled. The console says why");
+        if (ExternalTools.Run(tool, new[] { "plugin", folder, "--game", gameId, "--out", output }, line => ParallelLogger.Log($"[INFO] {line}"), SdkDir, environment) != 0) throw new InvalidDataException("source couldn't be compiled. Check log for details");
         var built = Path.Combine(output, name + Path.GetExtension(plugin).ToLowerInvariant());
-        if (!File.Exists(built)) throw new InvalidDataException($"the source makes another kind of plugin than {Path.GetFileName(plugin)}");
+        if (!File.Exists(built)) throw new InvalidDataException($"source doesn't build {Path.GetFileName(plugin)}");
         return built;
     }
 
     private static void BuildTool(string tool, Dictionary<string, string> environment) {
-        if (ExternalTools.FindInPath("g++") is not { } compiler) throw new FileNotFoundException("g++ 13 or newer isn't installed, and PS2-IRX-ME's build tool has to be compiled with it once");
-        ParallelLogger.Log("[INFO] Compiling PS2-IRX-ME's build tool, which is only needed once...");
+        if (ExternalTools.FindInPath("g++") is not { } compiler) throw new FileNotFoundException("g++ 13 or newer isn't installed");
+        ParallelLogger.Log("[INFO] Compiling PS2-IRX-ME's build tool...");
         var sources = Directory.GetFiles(Path.Combine(SdkDir, "tools"), "*.cpp").Append(Path.Combine(SdkDir, "games", "games.cpp"));
-        if (ExternalTools.Run(compiler, new[] { "-std=c++23", "-O2", "-Iinclude", "-Igames", "-o", tool }.Concat(sources), null, SdkDir, environment) != 0 || !File.Exists(tool)) throw new InvalidDataException("PS2-IRX-ME's build tool couldn't be compiled. It needs g++ 13 or newer");
+        if (ExternalTools.Run(compiler, new[] { "-std=c++23", "-O2", "-Iinclude", "-Igames", "-o", tool }.Concat(sources), null, SdkDir, environment) != 0 || !File.Exists(tool)) throw new InvalidDataException("PS2-IRX-ME's build tool couldn't be compiled with this g++");
     }
 
     private static bool HasSource(string folder) => new[] { folder, Path.Combine(folder, "ee") }.Where(Directory.Exists).SelectMany(Directory.GetFiles).Any(file => SourceExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()));

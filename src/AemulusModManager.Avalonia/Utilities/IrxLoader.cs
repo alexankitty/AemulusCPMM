@@ -86,7 +86,7 @@ public static class IrxLoader {
 
     public static void CheckGame(IrxRelease release, Pcsx2Game? game) {
         if (game != null && game.Crc != release.Crc.ToUpperInvariant())
-            ParallelLogger.Log($"[WARNING] IRX plugins need {release.Serial} with the CRC {release.Crc}, but this game is a different version ({game.Crc}). They won't load.");
+            ParallelLogger.Log($"[WARNING] Wrong game version ({game.Crc}). IRX plugins need {release.Serial} ({release.Crc})");
     }
 
     private static State ReadState(IrxRelease release) {
@@ -124,12 +124,12 @@ public static class IrxLoader {
                 if (label == "") {
                     File.Move(patch, patch + DisabledSuffix, true);
                     if (!state.DisabledFiles.Contains(patch)) state.DisabledFiles.Add(patch);
-                    ParallelLogger.Log($"[INFO] Turned off {Path.GetFileName(patch)}, because it uses the same memory as the IRX loader");
+                    ParallelLogger.Log($"[INFO] Turned off {Path.GetFileName(patch)} (conflicts with the IRX loader)");
                     break;
                 }
                 foreach (var section in PatchSections.Where(section => settings.GetAll(section, "Enable").Contains(label))) {
                     RemoveSetting(settings, state, new IniEntry(section, "Enable", label));
-                    ParallelLogger.Log($"[INFO] Turned off the patch {label}, because it uses the same memory as the IRX loader");
+                    ParallelLogger.Log($"[INFO] Turned off {label} (conflicts with the IRX loader)");
                 }
             }
         }

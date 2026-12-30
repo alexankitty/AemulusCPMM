@@ -51,7 +51,7 @@ public static class PackageInstaller {
                     File.Copy(loadout, Path.Combine(configTemp, Path.GetFileName(loadout)), true);
             }
             if (installed.Count == 0 && loadouts.Length == 0)
-                ParallelLogger.Log($"[WARNING] There is no package in {Path.GetFileName(archive)}");
+                ParallelLogger.Log($"[WARNING] No package in {Path.GetFileName(archive)}");
             return installed;
         }
         finally {
@@ -71,7 +71,7 @@ public static class PackageInstaller {
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 File.Copy(file, copy, true);
             }
-            ParallelLogger.Log($"[INFO] {(installedPath == null ? "Added" : "Updated")} {name}, which comes with Aemulus");
+            ParallelLogger.Log($"[INFO] {(installedPath == null ? "Added" : "Updated")} {name}");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -81,9 +81,8 @@ public static class PackageInstaller {
     }
 
     public static string Update(string archive, string game, string oldPath, string oldId, string version, bool wasPicked, bool deleteOld) {
-        var name = Path.GetFileName(archive);
         var installed = Install(archive, game);
-        if (installed.Count == 0) return $"{oldPath} couldn't be updated, so your version stays as it is.\n\n{name} has no package that Aemulus can use. The log says more.";
+        if (installed.Count == 0) return $"{oldPath} couldn't be updated. Check log for details";
         var problem = ReplaceOld(game, oldPath, oldId, installed, wasPicked, deleteOld);
         if (problem == "" && PackageVersion.IsNewer(version, InstalledVersion(game, oldPath))) SetElement(game, oldPath, "version", version);
         if (problem != "") ParallelLogger.Log($"[WARNING] {problem}");
@@ -106,14 +105,13 @@ public static class PackageInstaller {
         foreach (var package in installed.Where(package => package != update && package.Id != "" && package.Id != oldId && installed.Count(other => other.Id == package.Id) == 1 && others[package.Id].Count() == 1)) {
             var otherPath = Path.GetFileName(others[package.Id].Single());
             if (Replace(game, otherPath, package, deleteOld) is { Length: > 0 } otherProblem) {
-                problem = $"{problem}\n\n{otherProblem}".Trim();
+                problem = $"{problem}\n{otherProblem}".Trim();
                 continue;
             }
             added.Remove(package.Path);
-            if (update == null) problem = $"{problem}\n\nThe download was a new version of {otherPath}, so that one was updated.".Trim();
+            if (update == null) problem = $"{problem}\n{otherPath} was updated{(InstalledVersion(game, otherPath) is { Length: > 0 } version ? $" to {version}" : "")}".Trim();
         }
-        if (update != null) return problem;
-        return $"{problem}\n\n{oldPath} stays as it is.{(added.Count > 0 ? $" Couldn't tell if {string.Join(" or ", added)} replaces it, so look for that in the list, turned off." : "")}".Trim();
+        return update == null && added.Count > 0 ? $"{problem}\n{oldPath} wasn't updated. Added {string.Join(", ", added)}".Trim() : problem;
     }
 
     public static string InstalledVersion(string game, string? path) => string.IsNullOrEmpty(path) ? "" : VersionOf(FolderOf(game, path));
@@ -143,11 +141,12 @@ public static class PackageInstaller {
                 throw;
             }
             if (deleteOld) Directory.Delete(FolderOf(game, keptPath), true);
-            ParallelLogger.Log($"[INFO] Updated {oldPath}. {(deleteOld ? "The old version was deleted" : $"The old version is kept as {keptPath}, turned off")}");
+            ParallelLogger.Log($"[INFO] Updated {oldPath}{(deleteOld ? "" : $". Old version: {keptPath}")}");
             return "";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            return $"{oldPath} couldn't be replaced with its new version, which is now next to it as {update.Path}.\n\n{ex.Message}";
+            ParallelLogger.Log($"[ERROR] Couldn't replace {oldPath} with {update.Path} ({ex.Message})");
+            return $"{oldPath} couldn't be updated. Check log for details";
         }
     }
 

@@ -59,7 +59,7 @@ public static class Pcsx2GameSettings {
             if (ValueOf(ini, change.Section, change.Key) != change.Value) continue;
             ini.Remove(change.Section, change.Key);
             if (change.Previous != null) ini.Add(change.Section, change.Key, change.Previous);
-            messages.Add($"Set {change.Key} back to {change.Previous ?? "the setting for all games"}");
+            messages.Add($"Restored {change.Key} to {change.Previous ?? "default"}");
         }
         foreach (var label in state.Labels.Except(labels).ToList()) {
             state.Labels.Remove(label);
@@ -70,7 +70,7 @@ public static class Pcsx2GameSettings {
         foreach (var setting in settings) {
             var current = ValueOf(ini, setting.Section, setting.Key);
             if (state.Settings.Any(change => (setting.Section, setting.Key) == (change.Section, change.Key))) {
-                if (current != setting.Value) ParallelLogger.Log($"[INFO] You changed {setting.Name} in PCSX2 since the last build, so it stays as it is");
+                if (current != setting.Value) ParallelLogger.Log($"[INFO] Kept your PCSX2 {setting.Name}");
                 continue;
             }
             var value = current ?? ValueOf(folder!.Settings, setting.Section, setting.Key) ?? setting.Default;
@@ -78,12 +78,12 @@ public static class Pcsx2GameSettings {
             state.Settings.Add(new Change(setting.Section, setting.Key, setting.Value, current));
             ini.Remove(setting.Section, setting.Key);
             ini.Add(setting.Section, setting.Key, setting.Value);
-            messages.Add($"Set {setting.Name} to {setting.Value}. It was {value}");
+            messages.Add($"Set {setting.Name} to {setting.Value} (was {value})");
         }
         foreach (var label in labels) {
             var isEnabled = ini.GetAll(label.Section, label.Key).Contains(label.Value);
             if (state.Labels.Contains(label)) {
-                if (!isEnabled) ParallelLogger.Log($"[INFO] You turned off {label.Value} in PCSX2, so it stays off");
+                if (!isEnabled) ParallelLogger.Log($"[INFO] Kept {label.Value} off");
                 continue;
             }
             if (isEnabled) continue;
@@ -95,9 +95,9 @@ public static class Pcsx2GameSettings {
         if (messages.Count == 0) return;
         ini.Save();
         foreach (var message in messages)
-            ParallelLogger.Log($"[INFO] PCSX2, for this game only: {message}");
+            ParallelLogger.Log($"[INFO] PCSX2: {message}");
         if (Process.GetProcesses().Any(process => process.ProcessName.Contains("pcsx2", StringComparison.OrdinalIgnoreCase)))
-            ParallelLogger.Log("[INFO] PCSX2 is open. Start the game again there to use the new settings.");
+            ParallelLogger.Log("[INFO] Restart the game in PCSX2 to apply the settings");
     }
 
     private static string? ValueOf(IniFile ini, string section, string key) => ini.GetAll(section, key).LastOrDefault();

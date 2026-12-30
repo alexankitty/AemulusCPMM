@@ -37,7 +37,7 @@ public class ModSettings {
         }
         catch (JsonException ex) {
             File.Move(path, $"{path}.old", true);
-            ParallelLogger.Log($"[WARNING] Couldn't read your mod settings ({ex.Message}), so the mods use their defaults. The file is kept as {path}.old");
+            ParallelLogger.Log($"[WARNING] Couldn't read your mod settings ({ex.Message}). Backup: {path}.old");
             return new ModSettings(path, new Content());
         }
     }

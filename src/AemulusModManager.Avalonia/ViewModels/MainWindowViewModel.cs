@@ -786,19 +786,19 @@ public partial class MainWindowViewModel : ObservableObject {
         var eboot = FileManagement.ResolveCase(folder, "PSP_GAME/SYSDIR/EBOOT.BIN");
         if (!File.Exists(eboot)) return;
         var count = PspEboot.OpenFilesByName(eboot);
-        if (count > 0) ParallelLogger.Log($"[INFO] Set the game to open its {count} files by name instead of by their place on the original disc");
-        if (count < 0) ParallelLogger.Log("[WARNING] EBOOT.BIN is still encrypted, so the game looks for its files where they were on the original disc and may not start");
+        if (count > 0) ParallelLogger.Log($"[INFO] Patched {count} file lookups");
+        if (count < 0) ParallelLogger.Log("[WARNING] EBOOT.BIN is encrypted, the game may not start");
     }
 
     private void CreatePspIso(string modPath) {
         var folder = Path.Combine(modPath, "Persona 1 (PSP)");
         var iso = Path.Combine(modPath, "P1PSP.iso");
         if (!File.Exists(FileManagement.ResolveCase(folder, "UMD_DATA.BIN"))) {
-            ParallelLogger.Log("[ERROR] Couldn't create the ISO, because the game's own files are missing. Click Unpack Base Files in config, then build again.");
+            ParallelLogger.Log("[ERROR] Couldn't create the ISO (no base files). Use Unpack Base Files in config");
             return;
         }
         if (IsGameIso(iso)) {
-            ParallelLogger.Log($"[ERROR] Couldn't create the ISO, because {iso} is your own copy of the game. Rename it, or pick another output folder.");
+            ParallelLogger.Log($"[ERROR] Couldn't create the ISO ({iso} is your original)");
             return;
         }
         ParallelLogger.Log($"[INFO] Creating {iso}...");
@@ -809,9 +809,9 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<bool> CheckPrebuilds(List<string> packages) {
         var names = ExternalTools.FindModsWithoutWine(packages).Select(mod => Path.GetFileName(mod)).ToList();
         if (names.Count == 0) return true;
-        AppendConsole($"[ERROR] Wine isn't installed, and {string.Join(", ", names)} can't be built without it, because of a prebuild.bat. Nothing was built.");
+        AppendConsole($"[ERROR] Nothing was built. Wine isn't installed for the prebuild.bat of {string.Join(", ", names)}");
         if (_dialogService != null)
-            await _dialogService.ShowNotification($"Nothing was built. These mods need Wine for their prebuild.bat:\n{string.Join('\n', names)}\n\nInstall Wine, or turn them off.");
+            await _dialogService.ShowNotification($"Nothing was built. Install Wine or turn off:\n- {string.Join("\n- ", names)}", true, "Wine Missing");
         return false;
     }
 
@@ -827,9 +827,9 @@ public partial class MainWindowViewModel : ObservableObject {
             using var leftOut = LeaveOutFiles();
             if (BuildsForConsole) await AskForPnachPlugin();
             if (_hasIrxLoader && BuildDir == null) {
-                AppendConsole("[ERROR] ISO path not set or doesn't exist. With the IRX patch, mods are built beside the ISO.");
+                AppendConsole("[ERROR] ISO path not set or doesn't exist");
                 if (_dialogService != null)
-                    await _dialogService.ShowNotification("Pick the P3F ISO Path in config first. With the IRX patch, mods are built in the ISO's folder.");
+                    await _dialogService.ShowNotification("Set P3F ISO Path in config.", true, "ISO Missing");
                 return;
             }
             if (!_hasIrxLoader && (string.IsNullOrEmpty(ModPath) || !Directory.Exists(ModPath))) {
@@ -1114,7 +1114,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
         binMerge.LoadTextures(texturesDir == "" ? new List<string>() : packages, texturesDir, SelectedGame);
         if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
-            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so some cheats, patches or textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+            ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Some cheats, patches or textures were skipped");
     }
 
     private void InstallPpssppFiles(List<string> packages) {
@@ -1137,7 +1137,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<string?> GetLoaderArchive() {
         var url = Config.p3fConfig?.irxLoaderUrl;
         if (string.IsNullOrEmpty(url))
-            return _dialogService == null ? null : await _dialogService.ShowOpenFileDialog("Select the PS2-IRX-ME release for this game", "Zip archive", "*.zip");
+            return _dialogService == null ? null : await _dialogService.ShowOpenFileDialog("Select PS2-IRX-ME Release", "Zip archive", "*.zip");
         ParallelLogger.Log($"[INFO] Downloading the IRX loader from {url}");
         var path = Path.Combine(Directory.CreateTempSubdirectory("aemulus-irx-").FullName, "loader.zip");
         using var client = new HttpClient();
@@ -1150,7 +1150,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (gameId == null) return false;
         var pcsx2 = BuildsForConsole ? null : FindPcsx2();
         if (pcsx2 == null && !BuildsForConsole) {
-            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+            ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Set it in config");
             return false;
         }
         try {
@@ -1159,7 +1159,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var archive = await GetLoaderArchive();
                 if (archive == null) return false;
                 release = IrxRelease.Import(archive, gameId, out var problem);
-                if (release == null && _dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} {problem}");
+                if (release == null && _dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} {problem}", true, "IRX Loader");
             }
             if (release == null || pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return false;
         }
@@ -1173,14 +1173,14 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private async Task<string> AddLoader(string archive) {
-        if (IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return "is an IRX loader, not a mod. Switch to Persona 3 FES and add it there.";
+        if (IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return "is an IRX loader. Add it in Persona 3 FES";
         if (IrxRelease.Import(archive, gameId, out var problem) is not { } release) return problem;
         var pcsx2 = BuildsForConsole ? null : FindPcsx2();
-        if (pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return "is the IRX loader, but it couldn't be put into PCSX2. The log says why.";
+        if (pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return "couldn't be installed. Check log for details";
         if (pcsx2 != null) SetLoaderDeclined(false);
         else UpdateLoaderState();
-        if (pcsx2 == null && !BuildsForConsole) return "is the IRX loader, but PCSX2's config folder wasn't found. Set it in config, then click Install/Update IRX Loader.";
-        if (_dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} is the IRX loader and not a mod, so it was installed as the loader.");
+        if (pcsx2 == null && !BuildsForConsole) return "was added. Set PCSX2 Config Folder in config, then install the loader";
+        if (_dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} was installed.", true, "IRX Loader");
         return "";
     }
 
@@ -1225,7 +1225,7 @@ public partial class MainWindowViewModel : ObservableObject {
             package.irxWarning = package.irxProblem switch {
                 IrxProblem.NeedsNewerLoader => "Needs a newer IRX loader",
                 IrxProblem.NeedsRebuild => "Made for an older IRX loader",
-                IrxProblem.OtherGame => "Its IRX is for another game",
+                IrxProblem.OtherGame => "IRX is for another game",
                 _ => "",
             };
         }
@@ -1239,7 +1239,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var rebuiltProblem = IrxCompatibility.Find(rebuilt, loader, gameId);
                 if (rebuiltProblem != IrxProblem.None && problem == IrxProblem.None) {
                     RebuiltIrx.Remove(plugin);
-                    ParallelLogger.Log($"[INFO] {package.name} uses its own {Path.GetFileName(plugin)} again, because the rebuilt one doesn't work with this IRX loader");
+                    ParallelLogger.Log($"[INFO] {package.name} uses its original {Path.GetFileName(plugin)}, the rebuilt one is incompatible");
                 }
                 else problem = rebuiltProblem;
             }
@@ -1255,11 +1255,11 @@ public partial class MainWindowViewModel : ObservableObject {
     public async Task ResolveIrxProblem(DisplayedMetadata package) {
         if (_dialogService == null) return;
         if (package.irxProblem == IrxProblem.NeedsNewerLoader) {
-            if (await _dialogService.ShowNotification($"{package.name} uses functions that the installed IRX loader doesn't have. Install a newer PS2-IRX-ME release now?", false)) await InstallIrxLoader(true);
+            if (await _dialogService.ShowNotification($"{package.name} needs a newer IRX loader.\n\nInstall one?", false, "Outdated IRX Loader")) await InstallIrxLoader(true);
             return;
         }
         if (IrxBuilder.ParseSource(package.irxSource) != null) await RebuildIrxOf(package);
-        else await _dialogService.ShowNotification($"{package.name} doesn't work with the installed IRX loader, and its author hasn't said where its source is. Look for a newer version of the mod.");
+        else await _dialogService.ShowNotification($"{package.name} doesn't work with this IRX loader and has no source to rebuild.", true, "Incompatible IRX");
     }
 
     [RelayCommand]
@@ -1272,7 +1272,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (SelectedPackage == null) return;
         foreach (var plugin in IrxFilesOf(SelectedPackage))
             RebuiltIrx.Remove(plugin);
-        AppendConsole($"[INFO] {SelectedPackage.name} uses its own IRX again. Build to apply it.");
+        AppendConsole($"[INFO] {SelectedPackage.name} uses its original IRX");
         HasRebuiltIrx = false;
         UpdateLoaderState();
     }
@@ -1280,20 +1280,20 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task RebuildIrxOf(DisplayedMetadata package) {
         if (_dialogService == null || IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return;
         if (!OperatingSystem.IsLinux()) {
-            await _dialogService.ShowNotification("Rebuild IRX only works on Linux for now, because PS2-IRX-ME's build tool doesn't run on this system.");
+            await _dialogService.ShowNotification("Only works on Linux.", true, "Rebuild IRX");
             return;
         }
         if (IrxBuilder.ParseSource(package.irxSource) is not { } source) {
-            await _dialogService.ShowNotification($"{package.irxSource} can't be used as source. It has to be a folder in the package, a GitHub repository or a link to an archive.");
+            await _dialogService.ShowNotification($"Invalid IRX source: {package.irxSource}", true, "Rebuild IRX");
             return;
         }
         if (FindLoader() is not { } loader) {
-            await _dialogService.ShowNotification("Add the IRX loader first, with Install/Update IRX Loader in config. The IRX is built for the loader you have.");
+            await _dialogService.ShowNotification("Install the IRX loader first.", true, "Rebuild IRX");
             return;
         }
         var needsToolchain = IrxBuilder.FindToolchain() == null;
-        var question = $"Rebuild {package.name}'s IRX for the installed loader?\n\nIts source comes from {source.Address}{(source.DownloadUrl == null ? " in the package" : "")}. Only do this if you trust its author.{(needsToolchain ? "\n\nIt needs ps2dev's PS2 compiler, which is downloaded once from github.com/ps2dev. That's about 275 MB, and 700 MB on your disk." : "")}{(HasSdkSource ? "" : "\n\nYou'll be asked for your copy of the PS2-IRX-ME repository.")}";
-        if (!await _dialogService.ShowNotification(question, false)) return;
+        var question = $"Rebuild {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}{(HasSdkSource ? "" : "\n\nPick your PS2-IRX-ME repository next.")}";
+        if (!await _dialogService.ShowNotification(question, false, "Rebuild IRX")) return;
 
         IsUiEnabled = false;
         IsBuildEnabled = false;
@@ -1315,19 +1315,19 @@ public partial class MainWindowViewModel : ObservableObject {
             await Task.Run(() => {
                 var built = folders.Select(entry => (Original: entry.Plugin, Built: IrxBuilder.Build(entry.Plugin, entry.Folder, gameId, workDir))).ToList();
                 if (built.FirstOrDefault(entry => IrxCompatibility.Find(entry.Built, loader, gameId) != IrxProblem.None) is { Built: not null } unfit)
-                    throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} was built, but it doesn't work with the installed loader. Your copy of PS2-IRX-ME has to be from the same version");
+                    throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} doesn't fit the installed loader. Use the same PS2-IRX-ME version");
                 foreach (var (original, file) in built)
                     RebuiltIrx.Add(original, file);
             });
             AppendConsole($"[INFO] Rebuilt {package.name}'s IRX");
-            await _dialogService.ShowNotification($"{package.name}'s IRX is rebuilt. Build to use it.\n\nThe package itself stays as it is, and an update of the mod replaces the rebuilt IRX.");
+            await _dialogService.ShowNotification($"{package.name} was rebuilt.", true, "Rebuild IRX");
         }
         catch (OperationCanceledException) {
             AppendConsole("[INFO] Cancelled rebuilding the IRX");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or UnauthorizedAccessException) {
-            AppendConsole($"[ERROR] Couldn't rebuild {package.name}'s IRX, because {ex.Message}");
-            await _dialogService.ShowNotification($"{package.name}'s IRX wasn't rebuilt, because {ex.Message}.");
+            AppendConsole($"[ERROR] Couldn't rebuild {package.name}'s IRX ({ex.Message})");
+            await _dialogService.ShowNotification($"{package.name} couldn't be rebuilt: {ex.Message}", true, "Rebuild IRX");
         }
         finally {
             Directory.Delete(workDir, true);
@@ -1353,9 +1353,9 @@ public partial class MainWindowViewModel : ObservableObject {
             return true;
         }
         if (IrxBuilder.HasSdk) return true;
-        var picked = await _dialogService!.ShowOpenFolderDialog("Select your copy of the PS2-IRX-ME repository");
+        var picked = await _dialogService!.ShowOpenFolderDialog("Select PS2-IRX-ME Repository");
         if (picked == null) return false;
-        if (!IrxBuilder.IsSdk(picked)) throw new InvalidDataException($"{picked} isn't PS2-IRX-ME's repository from version 0.10.0 or later");
+        if (!IrxBuilder.IsSdk(picked)) throw new InvalidDataException($"{picked} isn't PS2-IRX-ME 0.10.0 or newer");
         Config.p3fConfig ??= new ConfigP3F();
         Config.p3fConfig.irxSdkPath = picked;
         UpdateConfig();
@@ -1378,7 +1378,7 @@ public partial class MainWindowViewModel : ObservableObject {
             return path;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) {
-            throw new HttpRequestException("the download took too long");
+            throw new HttpRequestException("download timed out");
         }
         finally {
             await _dialogService.CloseProgressBox(box);
@@ -1416,12 +1416,12 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task AskAboutConflicts() {
         if (_dialogService == null) return;
         var conflicts = FindConflicts().Where(conflict => conflict.File != null && FindAnswer(conflict) == null).ToList();
-        if (conflicts.Count > 0) SaveAnswers(conflicts, await AskToLeaveOut(conflicts, "\n\nIf you say no, the build goes on with these files and Aemulus doesn't ask again. To change that later, click the orange text under the mod."));
+        if (conflicts.Count > 0) SaveAnswers(conflicts, await AskToLeaveOut(conflicts));
     }
 
-    private async Task<bool> AskToLeaveOut(List<Conflict> conflicts, string ending = "") {
-        var files = conflicts.GroupBy(conflict => (conflict.Other, conflict.File)).Select(group => $"{group.Key.File} in {group.Key.Other.name} conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).Distinct().ToList())}{string.Concat(group.Select(conflict => conflict.Reason.TrimEnd('.')).Where(reason => reason != "").Distinct().Select(reason => $".\n{reason}"))}.").ToList();
-        return await _dialogService!.ShowNotification($"{string.Join("\n\n", files)}\n\nLeave {(files.Count == 1 ? "this file" : "these files")} out of your builds while both mods are on? The rest of the mod stays on, and its package isn't changed. To undo it, right-click the mod and pick Use Left Out Files.{ending}", false);
+    private async Task<bool> AskToLeaveOut(List<Conflict> conflicts) {
+        var files = conflicts.GroupBy(conflict => (conflict.Other, conflict.File)).Select(group => $"{group.Key.File} in {group.Key.Other.name} conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).Distinct().ToList())}{string.Concat(group.Select(conflict => conflict.Reason.TrimEnd('.')).Where(reason => reason != "").Distinct().Select(reason => $"\n{reason}"))}").ToList();
+        return await _dialogService!.ShowNotification($"{string.Join("\n\n", files)}\n\nLeave {(files.Count == 1 ? "it" : "them")} out while both are on?", false, "File Conflict");
     }
 
     private static string JoinNames(List<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
@@ -1429,7 +1429,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private LeftOutFiles LeaveOutFiles() {
         var leftOut = FindLeftOut(FindAllConflicts());
         foreach (var group in leftOut.GroupBy(conflict => (conflict.Other, conflict.File)))
-            ParallelLogger.Log($"[INFO] Leaving out {group.Key.File} from {group.Key.Other.name}, because it conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).ToList())}");
+            ParallelLogger.Log($"[INFO] Left out {group.Key.File} from {group.Key.Other.name} (conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).ToList())})");
         return LeftOutFiles.Take(leftOut.Select(conflict => (PackageDirOf(conflict.Other), conflict.File!)).Distinct());
     }
 
@@ -1438,7 +1438,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var leftOut = FindLeftOut(FindAllConflicts()).Where(conflict => conflict.Other == SelectedPackage).ToList();
         if (leftOut.Count == 0) return;
         SaveAnswers(leftOut, false);
-        AppendConsole($"[INFO] {SelectedPackage!.name} uses all its files again. Build to apply it.");
+        AppendConsole($"[INFO] {SelectedPackage!.name} uses all its files");
     }
 
     private void UpdateDependencies() {
@@ -1455,9 +1455,9 @@ public partial class MainWindowViewModel : ObservableObject {
     private void WarnAboutDependencies() {
         foreach (var package in _allPackages.Where(IsInUse))
             foreach (var check in FindUnmetDependencies(package))
-                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name}, which is {check.Problem}. It may not work{(check.Package == null && IsWebLink(check.Dependency.link) ? $". You can get it at {check.Dependency.link}" : "")}");
+                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name} ({check.Problem}){(check.Package == null && IsWebLink(check.Dependency.link) ? $": {check.Dependency.link}" : "")}");
         foreach (var conflict in FindConflicts())
-            ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $" ({conflict.Reason})")}. {(conflict.File == null ? "Turn one of them off, or they may not work" : $"They may not work, because of {conflict.File} in {conflict.Other.name}. Click the orange text under the mod to leave it out")}");
+            ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.File == null ? "" : $" in {conflict.File}")}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}");
     }
 
     private void ShowDescription() {
@@ -1473,7 +1473,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var leftOut = FindLeftOut(FindAllConflicts()).Where(conflict => conflict.Other == package).ToList();
         HasLeftOutFiles = leftOut.Count > 0;
         if (HasLeftOutFiles) lines.Add("\nLeft out of builds:");
-        lines.AddRange(leftOut.Select(conflict => $"- {conflict.File}, while {conflict.Package.name} is on"));
+        lines.AddRange(leftOut.Select(conflict => $"- {conflict.File} (conflicts with {conflict.Package.name})"));
         if (package?.conflicts?.Count > 0) lines.Add("\nConflicts with:");
         lines.AddRange((package?.conflicts ?? []).Select(conflict => $"- {new DependencyCheck(conflict, null, "").Name}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
@@ -1487,9 +1487,9 @@ public partial class MainWindowViewModel : ObservableObject {
         if (unmet.Count == 0) return;
         var unused = unmet.Where(check => check.Package != null && !IsInUse(check.Package) && !check.Package.needsLoader).Select(check => check.Package!).Distinct().ToList();
         var links = unmet.Where(check => (check.Package == null || !unused.Contains(check.Package)) && IsWebLink(check.Dependency.link)).Select(check => check.Dependency.link!).Distinct().ToList();
-        var question = (unused.Count, links.Count) switch { (0, 0) => "", (1, 0) => "Turn it on now?", (_, 0) => "Turn them on now?", (0, 1) => "Open its page now?", (0, _) => "Open their pages now?", _ => "Turn on what you have and open the page of the rest?" };
-        var message = $"{package.name} needs:\n{string.Join('\n', unmet.Select(check => $"- {check.Name}, which is {check.Problem}"))}\n\n{question}".Trim();
-        if (!await _dialogService.ShowNotification(message, question == "") || question == "") return;
+        var question = (unused.Count, links.Count) switch { (0, 0) => "", (1, 0) => "Turn it on?", (_, 0) => "Turn them on?", (0, 1) => "Open its page?", (0, _) => "Open their pages?", _ => "Turn on the installed ones and open the other pages?" };
+        var message = $"{package.name} needs:\n{string.Join('\n', unmet.Select(check => $"- {check.Name} ({check.Problem})"))}\n\n{question}".Trim();
+        if (!await _dialogService.ShowNotification(message, question == "", "Missing Mods") || question == "") return;
         foreach (var other in unused) {
             other.hidden = false;
             other.enabled = true;
@@ -1518,8 +1518,8 @@ public partial class MainWindowViewModel : ObservableObject {
             if (conflicts.Count == 0) return;
         }
         var others = conflicts.Select(conflict => conflict.Other).Distinct().ToList();
-        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))} now?";
-        if (!await _dialogService.ShowNotification(message, false)) return;
+        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))}?";
+        if (!await _dialogService.ShowNotification(message, false, "Mod Conflict")) return;
         foreach (var other in others)
             TogglePackageEnabled(other, false);
     }
@@ -1527,7 +1527,7 @@ public partial class MainWindowViewModel : ObservableObject {
     public async Task AskForIrxLoader() {
         if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && !package.hidden)) return;
         _askedForLoader = true;
-        if (await _dialogService.ShowNotification("You have IRX mods, which need the IRX patch from PS2-IRX-ME. Install it now? It adds a patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off.", false))
+        if (await _dialogService.ShowNotification("Your IRX mods need the IRX patch.\n\nInstall it in PCSX2?", false, "No IRX Patch Present"))
             await SetUpIrxLoader();
         else
             SetLoaderDeclined(true);
@@ -1535,14 +1535,14 @@ public partial class MainWindowViewModel : ObservableObject {
 
     public async Task SetUpIrxLoader() {
         if (!BuildsForConsole && FindPcsx2() == null && _dialogService != null)
-            await _dialogService.ShowNotification("Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config, then click the warning on the package.");
+            await _dialogService.ShowNotification("Set PCSX2 Config Folder in config.", true, "PCSX2 Not Found");
         else
             await InstallIrxLoader(false);
     }
 
-    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
+    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
 
-    private string ConsoleReport => !BuildsForConsole ? "" : $"{(Ps2Launcher.IsDrive(ConsolePath!) ? "" : $"\n\nCopy what's in {ConsolePath} to the PS2's drive.")}{(_isLauncherInstalled ? $"\n\nStart {Ps2Launcher.ProgramName} on the PS2. Square opens its settings, where you pick what drive the game is on." : "")}";
+    private string ConsoleReport => !BuildsForConsole ? "" : $"{(Ps2Launcher.IsDrive(ConsolePath!) ? "" : $"\n\nCopy {ConsolePath} to the PS2 drive.")}{(_isLauncherInstalled ? $"\n\nRun {Ps2Launcher.ProgramName} on the PS2. Press Square to pick the game's drive." : "")}";
 
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
@@ -1554,8 +1554,8 @@ public partial class MainWindowViewModel : ObservableObject {
             if (_dialogService == null || Config.p3fConfig?.pnachPluginDeclined == true) return;
             var names = mods.Select(mod => _allPackages.FirstOrDefault(package => PackageDirOf(package) == mod)?.name ?? Path.GetFileName(mod)).ToList();
             if (names.Count > MaxNamesInQuestion) names = names.Take(MaxNamesInQuestion).Append($"{names.Count - MaxNamesInQuestion} more").ToList();
-            var question = $"{JoinNames(names)} {(names.Count == 1 ? "has a pnach, which a PS2 only applies" : "have a pnach, which a PS2 only applies")} with {PnachPlugin.PackageName}. {(plugin == null ? "Install it now?" : "Turn it on now?")}\n\nIf you say no, the build goes on without those pnach files. To be asked again, untick Console Build in config and tick it again.";
-            var isWanted = await _dialogService.ShowNotification(question, false);
+            var question = $"{JoinNames(names)} {(names.Count == 1 ? "needs" : "need")} {PnachPlugin.PackageName} on a PS2.\n\n{(plugin == null ? "Install it?" : "Turn it on?")}";
+            var isWanted = await _dialogService.ShowNotification(question, false, "Pnach Plugin");
             Config.p3fConfig ??= new ConfigP3F();
             Config.p3fConfig.pnachPluginDeclined = !isWanted;
             UpdateConfig();
@@ -1572,13 +1572,13 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task<bool> PrepareConsoleBuild() {
         if (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath)) {
-            AppendConsole("[ERROR] PS2 Folder not set or doesn't exist. Please pick it in config first.");
+            AppendConsole("[ERROR] PS2 Folder not set or doesn't exist");
             if (_dialogService != null)
-                await _dialogService.ShowNotification("Pick the PS2 Folder in config first. Mods for the PS2 are built there.");
+                await _dialogService.ShowNotification("Set PS2 Folder in config.", true, "PS2 Folder Missing");
             return false;
         }
-        if (_hasIrxLoader || _dialogService != null && await _dialogService.ShowNotification("Mods on a PS2 are loaded by PS2-IRX-ME. Add its release for this game now?", false) && await InstallIrxLoader(false)) return true;
-        AppendConsole("[ERROR] A build for a PS2 needs the IRX loader. Click Install/Update IRX Loader in config to add it.");
+        if (_hasIrxLoader || _dialogService != null && await _dialogService.ShowNotification("PS2 builds need PS2-IRX-ME.\n\nPick its release?", false, "IRX Loader Missing") && await InstallIrxLoader(false)) return true;
+        AppendConsole("[ERROR] The IRX loader isn't installed");
         return false;
     }
 
@@ -1591,8 +1591,8 @@ public partial class MainWindowViewModel : ObservableObject {
         var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || (parts[package].Count > 0 || needsPnach.Contains(package)) && !ConsoleFolder.HasOtherParts(package, usesPnach && pnachMods.Contains(package))).ToList();
         var partial = packages.Except(unused).Where(package => parts[package].Count > 0).ToList();
         string NameOf(string package) => _allPackages.FirstOrDefault(other => PackageDirOf(other) == package)?.name ?? Path.GetFileName(package);
-        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} was skipped as {(parts[package].Count == 0 ? "it only works in PCSX2" : $"it only has a {string.Join(" and a ", parts[package])} folder, which isn't compatible with a PS2")}").Concat(partial.Select(package => $"{NameOf(package)}: included {string.Join(" and ", parts[package])} {(parts[package].Count == 1 ? "folder was skipped as it's" : "folders were skipped as they're")} not compatible with a PS2"))
-            .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} was skipped as its pnach files need {PnachPlugin.PackageName}" : $"{NameOf(package)}: included pnach files were skipped as they need {PnachPlugin.PackageName}")).ToList();
+        var lines = unused.Except(needsPnach).Select(package => $"{NameOf(package)} was skipped as it's not compatible with a PS2").Concat(partial.Select(package => $"{NameOf(package)}: included {string.Join(" and ", parts[package])} {(parts[package].Count == 1 ? "folder was skipped as it's" : "folders were skipped as they're")} not compatible with a PS2"))
+            .Concat(needsPnach.Select(package => unused.Contains(package) ? $"{NameOf(package)} was skipped as it needs {PnachPlugin.PackageName}" : $"{NameOf(package)}: included pnach files were skipped as they need {PnachPlugin.PackageName}")).ToList();
         foreach (var line in lines)
             ParallelLogger.Log($"[WARNING] {line}");
         packages.RemoveAll(unused.Contains);
@@ -1610,7 +1610,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         if (!_hasIrxLoader) {
             InstallPcsx2Files(new List<string>(), null);
-            ParallelLogger.Log("[INFO] The last build needed the IRX loader, so it was removed. Build again to use your other packages.");
+            ParallelLogger.Log("[INFO] Removed the last build, it needed the IRX loader");
         }
         Config.p3fConfig!.isoBuildPath = "";
         UpdateConfig();
@@ -1620,7 +1620,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var isoDir = BuildDir!;
         if (!BuildsForConsole && Config.p3fConfig!.isoBuildPath != isoDir) {
             if (Directory.Exists(ModPath) && Path.GetFullPath(Path.TrimEndingDirectorySeparator(ModPath)) != isoDir && Directory.EnumerateFileSystemEntries(ModPath).Any())
-                ParallelLogger.Log($"[INFO] Mods are built in the ISO's folder now. The last build in {ModPath} is still there, but the game doesn't use it anymore.");
+                ParallelLogger.Log($"[INFO] Mods are now built in {isoDir}, not {ModPath}");
             Config.p3fConfig.isoBuildPath = isoDir;
             UpdateConfig();
         }
@@ -1628,7 +1628,7 @@ public partial class MainWindowViewModel : ObservableObject {
         Directory.Delete(StagingDir, true);
         var others = IsoFolder.FindOtherFolders(isoDir);
         if (others.Count > 0)
-            ParallelLogger.Log($"[WARNING] {string.Join(", ", others)} in {isoDir} also has files that aren't from this build. The game uses them too. If they're from an older build, delete them and build again.");
+            ParallelLogger.Log($"[WARNING] Files from outside this build in {isoDir}: {string.Join(", ", others)}");
     }
 
     private void SetLoaderDeclined(bool declined) {
@@ -1693,9 +1693,9 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<bool> CheckStrikersFolder() {
         if (SelectedGame != "Persona 5 Strikers" || global::AemulusModManager.Utilities.KT.Merger.IsGameFolder(ModPath)) return true;
         var folder = FileManagement.ResolveCase(ModPath!, "data", "motor_rsc");
-        var message = $"{ModPath} isn't the folder that holds Persona 5 Strikers' files. Set Output Folder in config to {(global::AemulusModManager.Utilities.KT.Merger.IsGameFolder(folder) ? folder : "data/motor_rsc in the game's folder")}.";
+        var message = $"{ModPath} isn't a Persona 5 Strikers folder. Set Output Folder to {(global::AemulusModManager.Utilities.KT.Merger.IsGameFolder(folder) ? folder : "the game's data/motor_rsc")}";
         AppendConsole($"[ERROR] {message}");
-        if (_dialogService != null) await _dialogService.ShowNotification(message);
+        if (_dialogService != null) await _dialogService.ShowNotification(message, true, "Wrong Output Folder");
         return false;
     }
 
@@ -2233,12 +2233,12 @@ public partial class MainWindowViewModel : ObservableObject {
             var source = game switch {
                 "Persona 5 Strikers" => ModPath,
                 "Persona 4 Golden" or "Persona 5" => Path.GetDirectoryName(GamePath),
-                "Persona 5 Royal (PS4)" or "Persona 5 Royal (Switch)" => await PickUnpackSource("Select the folder that holds the game's CPK files", true),
-                "Persona 4 Golden (Vita)" or "Persona Q" or "Persona Q2" => await PickUnpackSource("Select the game's data.cpk", false),
+                "Persona 5 Royal (PS4)" or "Persona 5 Royal (Switch)" => await PickUnpackSource("Select CPK Folder", true),
+                "Persona 4 Golden (Vita)" or "Persona Q" or "Persona Q2" => await PickUnpackSource("Select data.cpk", false),
                 _ => GamePath,
             };
             if (string.IsNullOrEmpty(source)) {
-                AppendConsole("[ERROR] There is nothing to unpack from. Please set the game path in config.");
+                AppendConsole("[ERROR] Nothing to unpack. Set the game path in config");
                 return;
             }
 
@@ -2382,7 +2382,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var name = SelectedPackage.name;
         await window.ShowDialog(_dialogService.OwnerWindow);
         if (window.IsSaved)
-            ParallelLogger.Log($"[INFO] Saved the settings of {name}. Build to use them in the game");
+            ParallelLogger.Log($"[INFO] Saved settings for {name}");
     }
 
     [RelayCommand]
@@ -2444,7 +2444,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (packages.Count > names.Count) names.Add($"- {packages.Count - names.Count} more");
         var confirmed = await _dialogService.ShowConfirmation(packages.Count == 1
             ? $"Are you sure you want to delete Packages/{SelectedGame}/{packages[0].path}?"
-            : $"Are you sure you want to delete these {packages.Count} packages from Packages/{SelectedGame}?\n\n{string.Join('\n', names)}");
+            : $"Are you sure you want to delete these {packages.Count} packages?\n\n{string.Join('\n', names)}");
         if (!confirmed) return;
 
         foreach (var package in packages) {
@@ -2536,7 +2536,7 @@ public partial class MainWindowViewModel : ObservableObject {
             package.hidden = hidden;
             foreach (var p in _packageList.Where(p => p.path == package.path))
                 p.hidden = hidden;
-            AppendConsole(hidden ? $"[INFO] Hid {package.name}. It won't be built until you unhide it" : $"[INFO] Unhid {package.name}");
+            AppendConsole(hidden ? $"[INFO] Hid {package.name}" : $"[INFO] Unhid {package.name}");
         }
         SavePackages();
         ApplySearch();
@@ -2629,7 +2629,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     index++;
                 }
                 if (await Task.Run(() => FileManagement.MoveFolder(file, dest))) dropped = true;
-                else problems.Add($"{Path.GetFileName(file)} couldn't be moved. The log says why.");
+                else problems.Add($"{Path.GetFileName(file)} couldn't be moved. Check log for details");
             }
             else if (IrxRelease.IsRelease(file)) {
                 if (await AddLoader(file) is { Length: > 0 } problem) problems.Add($"{Path.GetFileName(file)} {problem}");
@@ -2645,7 +2645,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (loadout != null) dropped = true;
             }
             else {
-                problems.Add($"{Path.GetFileName(file)} isn't a folder, .zip, .7z, .rar, or loadout xml.");
+                problems.Add($"{Path.GetFileName(file)} isn't a package or loadout");
             }
         }
         if (fetchDir != "") Directory.Delete(fetchDir, true);
@@ -2659,7 +2659,7 @@ public partial class MainWindowViewModel : ObservableObject {
         foreach (var problem in problems)
             AppendConsole($"[WARNING] {problem}");
         if (problems.Count > 0 && _dialogService != null)
-            await _dialogService.ShowNotification($"Some of it couldn't be added:\n\n{string.Join("\n", problems.Select(problem => $"- {problem}"))}");
+            await _dialogService.ShowNotification(string.Join("\n", problems), true, "Not Added");
 
         if (loadout != null) {
             _lastLoadout = loadout;
@@ -2673,7 +2673,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task<string?> FetchRemoteFile(string url, string folder, List<string> problems) {
         if (RemoteFiles.IsWebLink(url)) {
-            problems.Add($"{url} is a link. Download the file first, then drop it.");
+            problems.Add($"{url} is a web link");
             return null;
         }
         var name = RemoteFiles.NameOf(url);
@@ -2683,14 +2683,14 @@ public partial class MainWindowViewModel : ObservableObject {
         if (box != null) {
             box.Title = "Copying Package";
             box.FindControl<ProgressBar>("ProgressBar")!.IsIndeterminate = true;
-            await _dialogService!.UpdateProgress(box, 0, $"Copying {name} to this computer", "");
+            await _dialogService!.UpdateProgress(box, 0, $"Copying {name}", "");
             await _dialogService.ShowProgressBox(box);
         }
         try {
             return await RemoteFiles.Fetch(url, folder, cancellation.Token);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or System.ComponentModel.Win32Exception) {
-            problems.Add(ex is OperationCanceledException ? $"{name} was cancelled." : $"{name} is on another computer and couldn't be copied from there: {ex.Message.TrimEnd('.')}. Copy it to this computer first, then drop it.");
+            problems.Add(ex is OperationCanceledException ? $"{name} was cancelled" : $"{name} couldn't be copied: {ex.Message.TrimEnd('.')}");
             return null;
         }
         finally {
@@ -2706,7 +2706,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
         if (!await Task.Run(() => Archives.Extract(file, tempDir))) {
             Directory.Delete(tempDir, true);
-            return "couldn't be extracted. The log says why.";
+            return "couldn't be extracted. Check log for details";
         }
 
         // Determine destination
@@ -2732,7 +2732,7 @@ public partial class MainWindowViewModel : ObservableObject {
             Directory.Move(entries[0], dest);
             try { Directory.Delete(tempDir, true); } catch { }
         }
-        else return "has no package in it.";
+        else return "has no package";
         return "";
     }
 

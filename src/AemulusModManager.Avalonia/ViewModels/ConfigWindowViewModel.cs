@@ -62,7 +62,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     public bool ShowOutputFolder => !BuildsBesideIso && !BuildsForConsole;
     public bool ShowPcsx2Settings => ShowPcsx2 && !BuildsForConsole;
     public bool ShowPcsx2Loader => ShowIrxLoader && !BuildsForConsole;
-    public string ExeHint => ShowPcsx2Settings ? "With the IRX patch, mods are built in the ISO's folder" : ShowPcsx2 ? "Only needed for Unpack Base Files" : "";
+    public string ExeHint => ShowPcsx2Settings ? "Mods are built in the ISO's folder" : ShowPcsx2 ? "For Unpack Base Files" : "";
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";
     public string CheatsLabel { get; set; } = "Cheats Folder";
@@ -118,8 +118,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
             if (field.Label == "PCSX2 Config Folder") path = (Pcsx2Folder.Open(path) ?? Pcsx2Folder.Open(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))))?.Root ?? path;
             field.Set(path);
             var problem = PastedPath.FindProblem(path, field.IsFolder, field.IsWritten);
-            if (problem == "" && path != "" && field.Label == "PCSX2 Config Folder" && Pcsx2Folder.Open(path) == null) problem = "there are no PCSX2 settings in it. Pick the folder that has inis/PCSX2.ini, which PCSX2 makes when you start it for the first time";
-            if (problem == "" && path != "" && field.Label == "Output Folder" && PastedPath.HoldsHome(path)) problem = $"a build can empty this folder, and {path} holds more than mods. Pick a folder of its own";
+            if (problem == "" && path != "" && field.Label == "PCSX2 Config Folder" && Pcsx2Folder.Open(path) == null) problem = $"no inis/PCSX2.ini in {path}";
+            if (problem == "" && path != "" && field.Label == "Output Folder" && PastedPath.HoldsHome(path)) problem = $"{path} holds more than mods";
             if (problem != "" && field.IsShown) problems[field.Label] = $"{field.Label}: {problem}";
             else if (problem != "") field.Set(_knownPaths[field.Label]);
         }

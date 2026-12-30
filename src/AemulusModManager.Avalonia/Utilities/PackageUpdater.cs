@@ -56,13 +56,13 @@ public class PackageUpdater {
         var updated = false;
         var links = rows.Select(row => (Row: row, Site: Converters.UrlConverter.ConvertUrl(row.link), Link: ReadGameBananaLink(row.link))).ToList();
         foreach (var (row, _, _) in links.Where(entry => isChosen && !(entry.Site == "GitHub" || entry.Site == "GameBanana" && entry.Link.Id != "")))
-            ParallelLogger.Log($"[INFO] Can't check {row.name} for updates, because {(string.IsNullOrEmpty(row.link) ? "it has no link" : $"{row.link} isn't a mod on GameBanana or a repository on GitHub")}");
+            ParallelLogger.Log($"[INFO] Can't check {row.name} for updates ({(string.IsNullOrEmpty(row.link) ? "no link" : "unsupported link")})");
         foreach (var type in links.Where(entry => entry.Site == "GameBanana" && entry.Link.Id != "").GroupBy(entry => entry.Link.Type)) {
             try {
                 var items = await FetchGameBananaItems(type.Key, type.Select(entry => entry.Link.Id).Distinct());
                 foreach (var (row, _, link) in type) {
                     if (!items.TryGetValue(link.Id, out var item))
-                        ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't on GameBanana");
+                        ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates (not on GameBanana)");
                     else if (await OfferGameBananaUpdate(item, link, row, game, isChosen, cancellationToken))
                         updated = true;
                 }
@@ -143,7 +143,7 @@ public class PackageUpdater {
 
     private async Task<bool> OfferGameBananaUpdate(GameBananaAPIV4 item, (string Type, string Id) link, DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
         if (item.IsTrashed == true || item.IsPrivate == true || item.Files == null) {
-            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because its page on GameBanana was removed or is private");
+            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates (page removed or private)");
             return false;
         }
         var notes = UpdateNotes.Convert(item.Updates);
@@ -153,7 +153,7 @@ public class PackageUpdater {
                 notes = await UpdateNotes.FromGameBanana(client, link.Type, link.Id, VersionOf(row, game), cancellationToken.Token);
             }
             catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested) {
-                problem = "\n\nGameBanana didn't send all of the notes, so older ones can be missing.";
+                problem = "\n\nSome older notes are missing.";
                 ParallelLogger.Log($"[WARNING] Couldn't load all update notes of {row.name} ({e.Message})");
             }
         }
@@ -162,7 +162,7 @@ public class PackageUpdater {
         if (ShowNotes && problem == "") await LoadNotes();
 
         var version = UpdateNotes.NewestVersion(notes);
-        if (!await Confirm(row, game, version, notes, $"{(item.IsObsolete == true ? $"\n\n{(GameBananaRecord.ConvertHtmlToText(item.ObsolescenceNotice ?? "") is { Length: > 0 } notice ? notice : "Its page says that it's obsolete.")}" : "")}{problem}")) return false;
+        if (!await Confirm(row, game, version, notes, $"{(item.IsObsolete == true ? $"\n\n{(GameBananaRecord.ConvertHtmlToText(item.ObsolescenceNotice ?? "") is { Length: > 0 } notice ? notice : "This mod is obsolete.")}" : "")}{problem}")) return false;
 
         var files = item.Files.Where(file => file.ID != null && file.DownloadUrl != null && file.FileName != null && item.ModManagerIntegrations?.ContainsKey(file.ID) == true).ToList();
         if (files.Count == 0) return await OfferPage(row, version);
@@ -174,7 +174,7 @@ public class PackageUpdater {
 
     private async Task<bool> OfferGitHubUpdate(DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
         if (Regex.Match(CreateUri(row.link)?.AbsolutePath ?? "", "^/([^/]+)/([^/]+)") is not { Success: true } link) {
-            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates, because {row.link} isn't a repository");
+            ParallelLogger.Log($"[WARNING] Couldn't check {row.name} for updates (not a repository)");
             return false;
         }
         var (owner, repository) = (link.Groups[1].Value, link.Groups[2].Value);
@@ -198,13 +198,13 @@ public class PackageUpdater {
         var isUnknown = PackageVersion.Find(installed) == null;
         var skipped = isChosen ? "" : row.skippedVersion ?? "";
         if (version == "")
-            ParallelLogger.Log($"[INFO] {row.name} has no updates with a version on its page");
+            ParallelLogger.Log($"[INFO] {row.name} has no version on its page");
         else if (!isUnknown && !PackageVersion.IsNewer(version, installed))
             ParallelLogger.Log($"[INFO] {row.name} is up to date ({installed})");
         else if (skipped == "all" || skipped != "" && !PackageVersion.IsNewer(version, skipped))
-            ParallelLogger.Log($"[INFO] {row.name} has an update ({version}) that you skipped. Right-click it and check for updates to get it anyway");
+            ParallelLogger.Log($"[INFO] {row.name} {version} is skipped");
         else if (isUnknown && !isChosen)
-            ParallelLogger.Log($"[INFO] Can't tell if {row.name} is up to date, because it doesn't say its version. The newest is {version}. Right-click it and check for updates to get it");
+            ParallelLogger.Log($"[INFO] {row.name} has no version. Newest: {version}");
         else {
             ParallelLogger.Log($"[INFO] An update is available for {row.name} ({version})");
             return true;
@@ -215,7 +215,7 @@ public class PackageUpdater {
     private async Task<bool> Confirm(DisplayedMetadata row, string game, string version, List<UpdateNote> notes, string remark) {
         var installed = VersionOf(row, game);
         var isUnknown = PackageVersion.Find(installed) == null;
-        var question = isUnknown ? $"{row.name} doesn't say which version it is. The newest one is {version}. Would you like to install it over yours?" : $"Would you like to update {row.name} from version {installed} to {version}?";
+        var question = isUnknown ? $"Update {row.name} to {version}? Your version is unknown." : $"Update {row.name} from {installed} to {version}?";
         var answer = await _dialogService.ShowChangelog(row.name, question + remark, ShowNotes ? UpdateNotes.Since(notes, installed) : []);
         if (answer == UpdateAnswer.Yes) return true;
         if (answer == UpdateAnswer.Skip) PackageInstaller.SetElement(game, row.path, "skippedVersion", version);
@@ -223,8 +223,8 @@ public class PackageUpdater {
     }
 
     private async Task<bool> OfferPage(DisplayedMetadata row, string version) {
-        ParallelLogger.Log($"[INFO] {row.name} {version} has no file that Aemulus can install");
-        if (await _dialogService.ShowNotification($"{row.name} {version} has no file that Aemulus can install by itself.\n\nWould you like to open its page?", false))
+        ParallelLogger.Log($"[INFO] {row.name} {version} has no installable file");
+        if (await _dialogService.ShowNotification($"{row.name} {version} has no installable file.\n\nOpen its page?", false, "Manual Update"))
             Process.Start(new ProcessStartInfo(row.link) { UseShellExecute = true });
         return false;
     }
@@ -250,7 +250,7 @@ public class PackageUpdater {
             ParallelLogger.Log($"[INFO] Finished downloading {fileName}");
             await CloseProgress();
             if (await Task.Run(() => PackageInstaller.Update(filePath, game, row.path, row.id, version, wasPicked, DeleteOldVersions)) is { Length: > 0 } problem)
-                await _dialogService.ShowNotification(problem);
+                await _dialogService.ShowNotification(problem, true, "Mod Update");
             return true;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
@@ -259,7 +259,7 @@ public class PackageUpdater {
         catch (Exception e) {
             await CloseProgress();
             ParallelLogger.Log($"[ERROR] Couldn't update {row.name}: {e.Message}");
-            await _dialogService.ShowNotification($"{row.name} couldn't be updated, so your version stays as it is.\n\n{fileName}: {e.Message}");
+            await _dialogService.ShowNotification($"{row.name} couldn't be updated. Check log for details", true, "Mod Update");
             return false;
         }
         finally {

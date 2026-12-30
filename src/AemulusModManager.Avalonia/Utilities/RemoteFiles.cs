@@ -31,6 +31,6 @@ public static class RemoteFiles {
             if (process.ExitCode == 0 && Directory.EnumerateFileSystemEntries(folder).FirstOrDefault() is { } path) return path;
             if (error == "") error = (await errors).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()?.Replace($"{Path.GetFileName(tool)}: ", "") ?? $"{Path.GetFileName(tool)} failed";
         }
-        throw new IOException(error == "" ? "Aemulus needs KDE's kioclient or GNOME's gio for that" : error);
+        throw new IOException(error == "" ? "kioclient or gio isn't installed" : error);
     }
 }

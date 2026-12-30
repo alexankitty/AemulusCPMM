@@ -23,9 +23,9 @@ public class DialogService {
         DialogWindow = new DialogWindowViewModel("");
     }
 
-    public async Task<bool> ShowNotification(string message, bool isOkOnly = true) {
+    public async Task<bool> ShowNotification(string message, bool isOkOnly = true, string? title = null) {
         return await Dispatcher.UIThread.InvokeAsync(async () => {
-            var box = new NotificationBox(DialogWindow, message, isOkOnly);
+            var box = new NotificationBox(DialogWindow, message, isOkOnly, title: title);
             await box.ShowDialog(_owner);
             return box.YesNo;
         });

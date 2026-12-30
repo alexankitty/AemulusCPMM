@@ -75,7 +75,7 @@ public static class PspIso {
             entry.Children = Directory.GetFileSystemEntries(path).Select(child => Read(child, entry)).OrderBy(child => child.Name, StringComparer.Ordinal).ToList();
         else
             entry.Size = new FileInfo(path).Length;
-        if (entry.Size > uint.MaxValue || Encoding.UTF8.GetByteCount(entry.Name) > 190) throw new IOException($"{path} is too big, or its name too long, for a PSP disc");
+        if (entry.Size > uint.MaxValue || Encoding.UTF8.GetByteCount(entry.Name) > 190) throw new IOException($"{path} is too big or its name too long");
         return entry;
     }
 

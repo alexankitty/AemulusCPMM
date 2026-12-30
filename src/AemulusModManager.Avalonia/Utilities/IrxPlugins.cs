@@ -104,7 +104,7 @@ public static class IrxPlugins {
             return JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path)) ?? new Manifest();
         }
         catch (JsonException ex) {
-            ParallelLogger.Log($"[WARNING] Couldn't read {path} ({ex.Message}). Files already in the folder will be kept.");
+            ParallelLogger.Log($"[WARNING] Couldn't read {path} ({ex.Message})");
             return new Manifest();
         }
     }
@@ -153,14 +153,14 @@ public static class IrxPlugins {
         void Visit(string plugin) {
             if (!visited.Add(plugin)) return;
             if (!modules.TryGetValue(plugin, out var module)) {
-                ParallelLogger.Log($"[WARNING] {plugin} is listed in a package's {ListName}, but the file isn't there. Skipping it...");
+                ParallelLogger.Log($"[WARNING] Skipped {plugin} from {ListName} (missing)");
                 return;
             }
             foreach (var library in module.Imports) {
                 var provider = modules.Values.FirstOrDefault(other => other.Exports.Any(export => export.Name == library))?.FileName;
                 if (provider == null) {
                     if (!userLibraries.Contains(library))
-                        ParallelLogger.Log($"[WARNING] {plugin} needs the library {library}, which neither the loader nor an enabled package has. The game won't load the plugin.");
+                        ParallelLogger.Log($"[WARNING] {plugin} won't load, {library} is missing");
                     continue;
                 }
                 if (!provider.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase))
@@ -208,7 +208,7 @@ public static class IrxPlugins {
                 var isUntouched = wasInstalled && targetHash == installedHash;
                 var isUpdate = loaderFiles.Contains(name) || IsPlugin(name) && new IrxModule(source).IsNewerThan(new IrxModule(target));
                 if (!isUntouched && !isUpdate) {
-                    ParallelLogger.Log(wasInstalled ? $"[INFO] Keeping your changes to {name}" : $"[WARNING] {name} is already in {targetDir} and wasn't put there by Aemulus. Keeping it...");
+                    ParallelLogger.Log(wasInstalled ? $"[INFO] Kept your {name}" : $"[WARNING] Kept existing {name} in {targetDir}");
                     continue;
                 }
             }
@@ -229,7 +229,7 @@ public static class IrxPlugins {
             if (!File.Exists(target)) continue;
             var isUntouched = stamps.TryGetValue(name, out var stamp) && stamp.EndsWith($"|{StampOf(target)}") || HashOf(target) == hash;
             if (!isUntouched) {
-                ParallelLogger.Log($"[INFO] Leaving {name} in place because you changed it");
+                ParallelLogger.Log($"[INFO] Kept your {name}");
                 continue;
             }
             File.Delete(target);
@@ -267,7 +267,7 @@ public static class IrxPlugins {
             manifest.Settings[name] = new SettingsFile(last?.Source ?? HashOf(source!), now!.Text, last?.HasOwnComments == true || !CommentsOf(now.Text).SequenceEqual(CommentsOf(before!.Text)));
             manifest.Files[name] = HashOf(target);
             isChanged = true;
-            ParallelLogger.Log($"[INFO] {name} was changed beside the game. Aemulus keeps that as your settings: {string.Join(", ", adopted)}");
+            ParallelLogger.Log($"[INFO] Saved your changes to {name}: {string.Join(", ", adopted)}");
         }
 
         foreach (var line in ReadList(Path.Combine(targetDir, ListName)).Block.Select(line => line.Trim()).Where(line => !line.StartsWith('#'))) {
@@ -275,13 +275,13 @@ public static class IrxPlugins {
             settings.Options[plugin] = OptionsOf(line);
             manifest.Lines[known] = line;
             isChanged = true;
-            ParallelLogger.Log($"[INFO] {ListName} was changed beside the game. Aemulus keeps that as your settings: {line}");
+            ParallelLogger.Log($"[INFO] Saved your changes to {ListName}: {line}");
         }
         return isChanged;
     }
 
     private static bool InstallSettings(string name, string source, string target, Manifest manifest, ModSettings settings) {
-        var package = ReadSettings(source, message => $"[WARNING] Couldn't read the settings in {name} ({message}), so it's copied unchanged");
+        var package = ReadSettings(source, message => $"[WARNING] Couldn't read the settings in {name} ({message})");
         if (package == null) {
             manifest.Settings.Remove(name);
             return false;
@@ -293,7 +293,7 @@ public static class IrxPlugins {
         if (File.Exists(target)) {
             if (!wasInstalled && (HashOf(target) != sourceHash || finished.Text == package.Text)) return false;
             var isUntouched = HashOf(target) == installedHash;
-            current = ReadSettings(target, message => isUntouched ? null : $"[WARNING] Keeping your {name}, but Aemulus can't read it ({message}), so changes from Configure aren't in it");
+            current = ReadSettings(target, message => isUntouched ? null : $"[WARNING] Couldn't apply Configure to your {name} ({message})");
             if (current == null && !isUntouched) return true;
         }
 
@@ -308,7 +308,7 @@ public static class IrxPlugins {
             return true;
         }
         if (hasOwnComments && !isUpToDate)
-            ParallelLogger.Log($"[INFO] {name} is written anew from the package. Your settings are in it, but not the comments you added");
+            ParallelLogger.Log($"[INFO] Rewrote {name} with your settings, without your comments");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         TomlFile.Write(target + UnfinishedExtension, finished.Text);
         File.Move(target + UnfinishedExtension, target, true);
@@ -349,7 +349,7 @@ public static class IrxPlugins {
 
         var text = string.Join("\n", result) + "\n";
         if (Encoding.UTF8.GetByteCount(text) > MaxListSize)
-            ParallelLogger.Log($"[ERROR] {path} is longer than the {MaxListSize} bytes the loader reads, so the last plugins won't load. Remove comments from it or disable some packages.");
+            ParallelLogger.Log($"[ERROR] {path} is over {MaxListSize} bytes, the last plugins won't load");
         File.WriteAllText(path, text);
         foreach (var entry in entries)
             ParallelLogger.Log($"[INFO] IRX plugin: {entry}");

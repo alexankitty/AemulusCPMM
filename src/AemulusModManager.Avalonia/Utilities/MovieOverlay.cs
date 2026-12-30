@@ -18,7 +18,6 @@ public class MovieOverlay {
     private const string AutomaticRenderer = "-1";
     private const string RegistryPath = @"SOFTWARE\Khronos\Vulkan\ImplicitLayers";
     private const int SafeVersion = 2;
-    private const string UsesOwnMovies = "The game plays its own movies";
     private static readonly Dictionary<string, string> Renderers = new() { ["3"] = "Direct3D 11", ["12"] = "OpenGL", ["15"] = "Direct3D 12", ["17"] = "Metal" };
     private static readonly Dictionary<string, string> SystemRenderers = new() { [AutomaticRenderer] = "Automatic", ["11"] = "Null", ["13"] = "Software" };
 
@@ -68,10 +67,10 @@ public class MovieOverlay {
             var extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
             if (library != null && library.EndsWith(extension, StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(folder, library)))
                 return new MovieOverlay(folder, manifest!);
-            ParallelLogger.Log($"[WARNING] The movie overlay in {folder} has no version for this system. {UsesOwnMovies}.");
+            ParallelLogger.Log($"[WARNING] The movie overlay in {folder} doesn't support this system");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or IOException or UnauthorizedAccessException) {
-            ParallelLogger.Log($"[WARNING] Couldn't read {layerPath} ({ex.Message}). {UsesOwnMovies}.");
+            ParallelLogger.Log($"[WARNING] Couldn't read {layerPath} ({ex.Message})");
         }
         return null;
     }
@@ -80,20 +79,20 @@ public class MovieOverlay {
         if (pcsx2 == null) return;
         var renderer = new[] { new IniFile(pcsx2.GameSettingsPath(game)), pcsx2.Settings }.Select(settings => settings.GetAll("EmuCore/GS", "Renderer").LastOrDefault()).FirstOrDefault(value => !string.IsNullOrEmpty(value)) ?? AutomaticRenderer;
         if (renderer == VulkanRenderer || OperatingSystem.IsLinux() && !Renderers.ContainsKey(renderer)) return;
-        ParallelLogger.Log($"[WARNING] The movie overlay needs PCSX2's Vulkan renderer, but this game is set to {Renderers.GetValueOrDefault(renderer) ?? SystemRenderers.GetValueOrDefault(renderer, renderer)}. {UsesOwnMovies} until you pick Vulkan in PCSX2's graphics settings.");
+        ParallelLogger.Log($"[WARNING] The movie overlay needs the Vulkan renderer, not {Renderers.GetValueOrDefault(renderer) ?? SystemRenderers.GetValueOrDefault(renderer, renderer)}");
     }
 
     private bool Install(string? launcherPath) {
         var launcher = File.Exists(launcherPath) ? launcherPath : null;
         if (launcher != null && IsFlatpak(launcher)) {
-            ParallelLogger.Log($"[WARNING] The movie overlay can't be used with a Flatpak of PCSX2, because its player can't run inside it. {UsesOwnMovies}. The AppImage works.");
+            ParallelLogger.Log($"[WARNING] The movie overlay doesn't work with Flatpak PCSX2. Use the AppImage");
             return false;
         }
         var layer = _manifest["layer"]!;
         var isSafe = int.TryParse(layer["implementation_version"]?.ToString(), out var version) && version >= SafeVersion;
         if (!isSafe) {
             if (launcher == null || !IsAppImage(launcher)) {
-                ParallelLogger.Log($"[WARNING] {(OperatingSystem.IsLinux() ? "This version of the movie overlay only works with PCSX2's AppImage. Set PCSX2 Path in config to it and build again" : "This version of the movie overlay can't be added to PCSX2 here. It needs an updated package")}. {UsesOwnMovies}.");
+                ParallelLogger.Log($"[WARNING] {(OperatingSystem.IsLinux() ? "The movie overlay needs PCSX2's AppImage in PCSX2 Path" : "The movie overlay package is outdated")}");
                 return false;
             }
             layer["enable_environment"] = new JsonObject { ["APPIMAGE"] = RealPath(launcher) };
@@ -108,7 +107,7 @@ public class MovieOverlay {
             Register(path);
             RemoveManifests(path);
         }
-        ParallelLogger.Log($"[INFO] {(isSafe ? "PCSX2" : Path.GetFileName(launcher))} shows the movie overlay now, however you start it");
+        ParallelLogger.Log($"[INFO] Added the movie overlay to {(isSafe ? "PCSX2" : Path.GetFileName(launcher))}");
         return true;
     }
 
@@ -137,7 +136,7 @@ public class MovieOverlay {
     [SupportedOSPlatform("windows")]
     private static string PreparePlainFolder() {
         var folder = new DirectoryInfo(PlainFolder);
-        if (!Ascii.IsValid(folder.FullName)) throw new IOException($"Vulkan can't read it from {AppPaths.DataDir}, because of the special letters in that path");
+        if (!Ascii.IsValid(folder.FullName)) throw new IOException($"special letters in {AppPaths.DataDir}");
         var security = new DirectorySecurity();
         security.SetOwner(CurrentUser);
         security.SetAccessRuleProtection(true, false);
@@ -145,7 +144,7 @@ public class MovieOverlay {
             security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         if (!folder.Exists) folder.Create(security);
         folder.Refresh();
-        if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint) || !CurrentUser.Equals(folder.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)))) throw new IOException($"{folder.FullName} belongs to someone else. Delete it and build again");
+        if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint) || !CurrentUser.Equals(folder.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)))) throw new IOException($"{folder.FullName} belongs to another user");
         folder.SetAccessControl(security);
         return folder.FullName;
     }

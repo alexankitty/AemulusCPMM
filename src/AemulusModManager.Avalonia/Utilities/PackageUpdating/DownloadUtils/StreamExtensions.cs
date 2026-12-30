@@ -39,10 +39,10 @@ namespace AemulusModManager {
                 return await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
-                throw new IOException($"the server sent nothing for {StallLimit.TotalSeconds} seconds");
+                throw new IOException($"no data for {StallLimit.TotalSeconds} seconds");
             }
             catch (HttpIOException) {
-                throw new IOException("the connection broke off before the download was complete");
+                throw new IOException("connection lost");
             }
         }
 

@@ -74,7 +74,7 @@ public partial class ConfigWindow : Window {
         if (folders.Count == 0) return;
         _isAsking = true;
         try {
-            if (!await Ask(vm, $"{(folders.Count == 1 ? "This folder doesn't" : "These folders don't")} exist:\n- {string.Join("\n- ", folders)}\n\nCreate {(folders.Count == 1 ? "it" : "them")} now?", false)) {
+            if (!await Ask(vm, $"Create {(folders.Count == 1 ? "this folder" : "these folders")}?\n- {string.Join("\n- ", folders)}", false, "Folder Missing")) {
                 _declinedFolders.UnionWith(folders);
                 return;
             }
@@ -84,7 +84,7 @@ public partial class ConfigWindow : Window {
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                     _declinedFolders.Add(folder);
-                    await Ask(vm, $"Couldn't create {folder}: {ex.Message}", true);
+                    await Ask(vm, $"Couldn't create {folder}: {ex.Message}", true, "Folder Missing");
                 }
             }
         }
@@ -105,16 +105,16 @@ public partial class ConfigWindow : Window {
             Close();
             return;
         }
-        if (await AskAboutPaths(vm, problems, "\n\nGo back and change it? With No, what was there before is kept.", false)) return;
+        if (await AskAboutPaths(vm, problems, "\n\nChange it? No keeps the old path.", false)) return;
         vm.RestorePaths(problems.Keys);
         _isChecked = true;
         Close();
     }
 
-    private System.Threading.Tasks.Task<bool> AskAboutPaths(ConfigWindowViewModel vm, Dictionary<string, string> problems, string question, bool isOkOnly) => Ask(vm, $"This can't be used:\n- {string.Join("\n- ", problems.Values)}{question}", isOkOnly);
+    private System.Threading.Tasks.Task<bool> AskAboutPaths(ConfigWindowViewModel vm, Dictionary<string, string> problems, string question, bool isOkOnly) => Ask(vm, $"{string.Join("\n", problems.Values)}{question}", isOkOnly, "Invalid Path");
 
-    private async System.Threading.Tasks.Task<bool> Ask(ConfigWindowViewModel vm, string message, bool isOkOnly) {
-        var box = new NotificationBox(new DialogWindowViewModel(vm.GameTitle), message, isOkOnly);
+    private async System.Threading.Tasks.Task<bool> Ask(ConfigWindowViewModel vm, string message, bool isOkOnly, string title) {
+        var box = new NotificationBox(new DialogWindowViewModel(vm.GameTitle), message, isOkOnly, title: title);
         await box.ShowDialog(this);
         return box.YesNo;
     }
@@ -176,7 +176,7 @@ public partial class ConfigWindow : Window {
         if (pcsx2 != null)
             vm.Pcsx2Path = pcsx2.Root;
         else
-            await new NotificationBox(new DialogWindowViewModel(vm.GameTitle), "There are no PCSX2 settings in this folder. Pick the folder that has inis/PCSX2.ini in it. PCSX2 makes it when you start it for the first time.").ShowDialog(this);
+            await new NotificationBox(new DialogWindowViewModel(vm.GameTitle), "No inis/PCSX2.ini in this folder.", title: "Invalid Path").ShowDialog(this);
     }
 
     private async void BrowseTexturesClick(object? sender, RoutedEventArgs e) {

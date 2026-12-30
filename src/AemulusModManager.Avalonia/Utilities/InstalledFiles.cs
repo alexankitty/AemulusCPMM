@@ -38,7 +38,7 @@ public static class InstalledFiles {
             return JsonSerializer.Deserialize<T>(File.ReadAllText(PathOf(name)));
         }
         catch (JsonException ex) {
-            ParallelLogger.Log($"[WARNING] Couldn't read {PathOf(name)} ({ex.Message}). Files of mods you turned off can stay.");
+            ParallelLogger.Log($"[WARNING] Couldn't read {PathOf(name)} ({ex.Message})");
             return null;
         }
     }

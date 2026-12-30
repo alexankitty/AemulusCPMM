@@ -30,7 +30,7 @@ public static class FileManagement {
                 file.CopyTo(copy);
                 progress.Add(file.Length);
             }
-            ParallelLogger.Log($"[INFO] {source} is on another drive, so it was copied. You can delete it there.");
+            ParallelLogger.Log($"[INFO] Copied {source}. The original is still there");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {

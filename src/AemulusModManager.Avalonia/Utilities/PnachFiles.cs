@@ -42,7 +42,7 @@ public class PnachFiles {
             }
             var name = Path.GetFileNameWithoutExtension(pnach);
             if (irxLoader != null && IrxLoader.ConflictsWith(irxLoader, pnach)) {
-                ParallelLogger.Log($"[INFO] Skipping {name}.pnach, because it uses the same memory as the IRX loader");
+                ParallelLogger.Log($"[INFO] Skipped {name}.pnach (conflicts with the IRX loader)");
                 continue;
             }
             var lines = File.ReadAllLines(pnach).ToList();
@@ -57,7 +57,7 @@ public class PnachFiles {
             Files.Add(target);
             ParallelLogger.Log($"[INFO] Copied {Path.GetFileName(target)} to {targetDir}");
             if (!game.Loads(target)) {
-                ParallelLogger.Log($"[WARNING] {name}.pnach isn't for this version of the game. PCSX2 only loads files that start with {game.Crc} for it.");
+                ParallelLogger.Log($"[WARNING] {name}.pnach is for another game version, not {game.Crc}");
                 continue;
             }
             isUsed = true;

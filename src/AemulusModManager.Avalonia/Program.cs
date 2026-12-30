@@ -36,7 +36,7 @@ class Program {
                         new IPCService().SendMessage(args[0]);
                     }
                     catch (TimeoutException) {
-                        BuildAvaloniaApp().Start(Error, [$"{Info.Name} is already running, but it doesn't answer. Please restart it and try the link again."]);
+                        BuildAvaloniaApp().Start(Error, [$"{Info.Name} is already running but not responding."]);
                     }
                     return;
                 }

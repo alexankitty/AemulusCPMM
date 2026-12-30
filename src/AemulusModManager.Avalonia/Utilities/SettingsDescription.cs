@@ -25,7 +25,7 @@ public static class SettingsDescription {
             return XElement.Load(path).Elements().Where(file => file.Name.LocalName is "File" or "Plugin").Select(ReadFile).ToList();
         }
         catch (Exception ex) when (ex is XmlException or FormatException) {
-            ParallelLogger.Log($"[WARNING] Couldn't read {path} ({ex.Message}), so its settings are shown without names");
+            ParallelLogger.Log($"[WARNING] Couldn't read {path} ({ex.Message})");
             return new List<DescribedFile>();
         }
     }

@@ -102,7 +102,7 @@ public static class FlowMerger {
                     MergedScripts.CopyFile(ownBf, newBf);
                     compiledFiles.Add([filePath, dir, ownBf]);
                     if (new[] { ogPath, baseBf }.Where(File.Exists).Any(other => File.ReadAllBytes(ownBf).AsSpan().SequenceEqual(File.ReadAllBytes(other))))
-                        ParallelLogger.Log($"[WARNING] {ownBf} is the same as the game's or another package's. Older versions of Aemulus could replace it by mistake, so reinstall this package if it doesn't work.");
+                        ParallelLogger.Log($"[WARNING] {ownBf} is the same as the game's or another package's");
                     continue;
                 }
 

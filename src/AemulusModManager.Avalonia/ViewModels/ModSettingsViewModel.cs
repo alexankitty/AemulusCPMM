@@ -59,7 +59,7 @@ public class ModSettingsViewModel {
 
     public bool Save() {
         foreach (var setting in _fileSettings)
-            setting.Item.Error = setting.Item.Value != null ? "" : setting.Item is NumberItem ? "Enter a number" : "This isn't valid. Write it as in the settings file";
+            setting.Item.Error = setting.Item.Value != null ? "" : setting.Item is NumberItem ? "Enter a number" : "Invalid value";
         if (_fileSettings.Any(setting => setting.Item.Error != "")) return false;
 
         foreach (var file in _fileSettings.GroupBy(setting => setting.File)) {
@@ -86,14 +86,14 @@ public class ModSettingsViewModel {
             package = TomlFile.Read(Path.Combine(pluginDir, file));
         }
         catch (FormatException ex) {
-            Items.Add(new SettingNote($"{file} can't be shown, because it has a mistake in {ex.Message}. It's copied to the game unchanged."));
+            Items.Add(new SettingNote($"{file} can't be read: {ex.Message}"));
             return;
         }
 
         var current = _settings.ApplyTo(file, package);
         var described = description?.Settings ?? new List<DescribedSetting>();
         foreach (var missing in described.Where(setting => package.Find(setting.Key) == null))
-            ParallelLogger.Log($"[WARNING] {SettingsDescription.FileName} describes {missing.Key}, but {file} doesn't have it");
+            ParallelLogger.Log($"[WARNING] {file} has no {missing.Key} from {SettingsDescription.FileName}");
         string? group = null;
         foreach (var setting in described.Where(setting => package.Find(setting.Key) != null)) {
             if (setting.Group != null && setting.Group != group) Items.Add(new SettingGroup(setting.Group));
@@ -127,7 +127,7 @@ public class ModSettingsViewModel {
         if (hasHeading) Items.Add(new SettingHeading(description?.Name ?? plugin));
         var options = _settings.Options.GetValueOrDefault(plugin, defaults);
         if (description == null) {
-            AddOption(plugin, new TextItem(TomlKind.Text) { Name = "Options", Help = $"Written after {plugin} in plugins.txt" }, options);
+            AddOption(plugin, new TextItem(TomlKind.Text) { Name = "Options", Help = $"Options for {plugin} in plugins.txt" }, options);
             return;
         }
         string? group = null;

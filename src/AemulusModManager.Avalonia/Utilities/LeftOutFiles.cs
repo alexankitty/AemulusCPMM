@@ -53,7 +53,7 @@ public sealed class LeftOutFiles : IDisposable {
             DeleteEmptyFolders(StoreDir);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            ParallelLogger.Log($"[ERROR] Couldn't put back every file that the build left out: {ex.Message}. They're in {StoreDir}, and Aemulus tries again at the next build or start.");
+            ParallelLogger.Log($"[ERROR] Couldn't restore left out files ({ex.Message}). Backup: {StoreDir}");
         }
     }
 

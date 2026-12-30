@@ -315,15 +315,14 @@ public partial class MainWindow : Window {
         var paths = GetDroppedPaths(e.DataTransfer);
         var mayBeClipboard = OperatingSystem.IsLinux() && IsX11Window && X11Drop.MayBeClipboard();
         if (mayBeClipboard && ViewModel.IsUiEnabled && _dialogService != null) {
-            const string advice = "To drop another file, copy it in your file manager first and then drop it, or add it with the + button.";
             if (paths.Length == 0) {
-                await _dialogService.ShowNotification($"Hyprland gave Aemulus what you last copied instead of what you dropped, so nothing was added.\n\n{advice}");
+                await _dialogService.ShowNotification("Hyprland sent the wrong files. Copy the files first, then drop them.", true, "Drop Failed");
                 return;
             }
-            if (!await _dialogService.ShowNotification($"Hyprland can mix up what you drop with what you last copied. Did you drop {(paths.Length == 1 ? "this" : "these")}?\n\n{string.Join("\n", paths.Select(path => Uri.UnescapeDataString(Path.GetFileName(path.TrimEnd('/')))))}\n\n{advice}", false)) return;
+            if (!await _dialogService.ShowNotification($"Hyprland may have sent the wrong files. Add {(paths.Length == 1 ? "this" : "these")}?\n\n{string.Join("\n", paths.Select(path => Uri.UnescapeDataString(Path.GetFileName(path.TrimEnd('/')))))}", false, "Check Dropped Files")) return;
         }
         if (paths.Length == 0 || !ViewModel.IsUiEnabled) {
-            if (_dialogService != null) await _dialogService.ShowNotification(paths.Length == 0 ? "Aemulus couldn't find a file in what you dropped. Drop a package's folder, .zip, .7z or .rar, or a loadout's .xml." : "Aemulus is still busy. Drop it again once that's done.");
+            if (_dialogService != null) await _dialogService.ShowNotification(paths.Length == 0 ? "No package or loadout was dropped." : "Aemulus is busy.", true, "Drop Failed");
             return;
         }
 
@@ -395,7 +394,7 @@ public partial class MainWindow : Window {
     }
 
     private async Task AskToRegisterProtocol(DialogService dialogService) {
-        var box = new NotificationBox(dialogService.DialogWindow, "The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.\n\nYou can also register it later in the config window.", false, true);
+        var box = new NotificationBox(dialogService.DialogWindow, "The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.", false, true);
         await box.ShowDialog(this);
         if (box.Never) {
             ViewModel.Config.skipProtocolPrompt = true;
@@ -407,7 +406,7 @@ public partial class MainWindow : Window {
 
     private static async Task RegisterProtocol(DialogService dialogService, Window owner) {
         var registered = await Task.Run(ProtocolRegistration.RegisterProtocol);
-        await new NotificationBox(dialogService.DialogWindow, registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check the console for details.").ShowDialog(owner);
+        await new NotificationBox(dialogService.DialogWindow, registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check log for details").ShowDialog(owner);
     }
 
     private void SetupGuide_Click(object? sender, PointerPressedEventArgs e) {

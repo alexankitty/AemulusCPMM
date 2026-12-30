@@ -59,17 +59,17 @@ public class PackageDownloader {
     public async Task Download(string line, bool running) {
         var link = Regex.Match(Uri.UnescapeDataString(line), @"^aemulus:[^,]*?(\d+),([A-Za-z]+),(\d+)");
         if (!link.Success) {
-            await _dialogService.ShowNotification($"{line} isn't a 1-Click Install link of a mod.", true);
+            await _dialogService.ShowNotification($"Invalid 1-Click link: {line}", true, "Download Failed");
             return;
         }
         if (await GetData(link.Groups[2].Value, link.Groups[3].Value) is not { } mod) return;
         if (mod.Files?.FirstOrDefault(x => x.ID == link.Groups[1].Value) is not { DownloadUrl: { } url, FileName: { } fileName } file) {
-            await _dialogService.ShowNotification($"GameBanana doesn't have this file of {mod.Title} anymore.", true);
+            await _dialogService.ShowNotification($"{mod.Title} file no longer exists.", true, "Download Failed");
             return;
         }
         if (!await _dialogService.ShowDownloadConfirm(mod.Title ?? "Unknown", mod.Owner?.Name, mod.Image)) return;
         if (MainWindow.GameNameOf(mod.Game?.ID) is not { } gameName) {
-            await _dialogService.ShowNotification($"{mod.Title} is for {mod.Game?.Name}, which Aemulus doesn't support.", true);
+            await _dialogService.ShowNotification($"{mod.Game?.Name} isn't supported.", true, "Download Failed");
             return;
         }
         await Install(url, fileName, gameName, file.Md5);

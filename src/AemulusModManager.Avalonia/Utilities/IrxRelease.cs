@@ -36,7 +36,7 @@ public class IrxRelease {
         PatchPath = Directory.GetFiles(folder, $"*{PatchSuffix}").Single();
         (PatchLabel, Serial, Crc) = ReadPatch(PatchPath);
         if (PatchLabel == "" || Serial == "" || !uint.TryParse(Crc, NumberStyles.HexNumber, null, out _))
-            throw new InvalidDataException($"{PatchName} doesn't look like a loader patch.");
+            throw new InvalidDataException($"{PatchName} isn't a loader patch");
     }
 
     public static (string Label, string Serial, string Crc) ReadPatch(string path) {
@@ -57,7 +57,7 @@ public class IrxRelease {
             return new IrxRelease(folder);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException) {
-            ParallelLogger.Log($"[ERROR] The IRX loader in {folder} can't be used ({ex.Message}). Please install it again.");
+            ParallelLogger.Log($"[ERROR] The IRX loader in {folder} is broken ({ex.Message})");
             return null;
         }
     }
@@ -99,8 +99,8 @@ public class IrxRelease {
                 }
             }
             if (!File.Exists(Path.Combine(newFolder, FolderName, CoreName)))
-                throw new InvalidDataException(File.Exists(Path.Combine(newFolder, Ps2Launcher.ProgramName)) ? "it's the one for playing without a mod manager. Pick the one for Aemulus from the same release, like ps2-irx-me-for-aemulus.zip" : $"it has no {CoreName} for {gameId}");
-            if (Directory.GetFiles(newFolder, $"*{PatchSuffix}").Length != 1) throw new InvalidDataException("it has no loader patch for PCSX2");
+                throw new InvalidDataException(File.Exists(Path.Combine(newFolder, Ps2Launcher.ProgramName)) ? "use ps2-irx-me-for-aemulus.zip instead" : $"no {CoreName} for {gameId}");
+            if (Directory.GetFiles(newFolder, $"*{PatchSuffix}").Length != 1) throw new InvalidDataException("no PCSX2 patch");
             _ = new IrxRelease(newFolder);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.Move(newFolder, folder);
@@ -108,7 +108,7 @@ public class IrxRelease {
             return new IrxRelease(folder);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) {
-            problem = $"can't be used as the IRX loader for this game: {ex.Message.TrimEnd('.')}.";
+            problem = $"can't be used: {ex.Message.TrimEnd('.')}";
             ParallelLogger.Log($"[ERROR] {Path.GetFileName(archivePath)} {problem}");
             if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
             return null;

@@ -34,7 +34,7 @@ public static class IsoFolder {
             var target = Path.Combine(isoDir, name);
             var hash = HashOf(source);
             if (!CanHold(isoDir, target)) {
-                ParallelLogger.Log($"[ERROR] {name} can't be put in {isoDir}, because there is a file or folder with a name it needs");
+                ParallelLogger.Log($"[ERROR] Couldn't put {name} in {isoDir} (name is taken)");
                 sources.Remove(name);
                 continue;
             }
@@ -54,7 +54,7 @@ public static class IsoFolder {
             var target = Path.Combine(isoDir, name);
             if (manifest.Files[name].Backup is { } backup) {
                 Move(target, Path.Combine(isoDir, backup));
-                ParallelLogger.Log($"[INFO] {name} was already in {isoDir}, so it's kept in {backup} until the next build without it");
+                ParallelLogger.Log($"[INFO] Backed up your {name} to {backup}");
             }
             Move(source, $"{target}.aemulus");
             File.Move($"{target}.aemulus", target);
@@ -74,12 +74,12 @@ public static class IsoFolder {
                 File.Delete(target);
             if (File.Exists(target)) {
                 if (backup == null || File.Exists(backup))
-                    ParallelLogger.Log($"[INFO] Leaving {name} in {isoDir} because you changed it{(backup == null ? "" : $". The file from before is in {entry.Backup}")}");
+                    ParallelLogger.Log($"[INFO] Kept your {name} in {isoDir}{(backup == null ? "" : $". Backup: {entry.Backup}")}");
             }
             else if (File.Exists(backup) && CanHold(isoDir, target))
                 Move(backup, target);
             else if (File.Exists(backup))
-                ParallelLogger.Log($"[WARNING] Couldn't put your own {name} back, because there is a file or folder with a name it needs. It's in {entry.Backup}");
+                ParallelLogger.Log($"[WARNING] Couldn't restore your {name} (name is taken). Backup: {entry.Backup}");
         }
         File.Delete(ManifestPath(isoDir));
         DeleteEmptyFolders(Path.Combine(isoDir, FolderName));
@@ -94,7 +94,7 @@ public static class IsoFolder {
             return JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath(isoDir))) ?? new Manifest();
         }
         catch (JsonException ex) {
-            ParallelLogger.Log($"[WARNING] Couldn't read {ManifestPath(isoDir)} ({ex.Message}). Files from the last build are kept.");
+            ParallelLogger.Log($"[WARNING] Couldn't read {ManifestPath(isoDir)} ({ex.Message})");
             return new Manifest();
         }
     }

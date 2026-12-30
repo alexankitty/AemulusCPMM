@@ -21,9 +21,9 @@ public static class Neutrino {
     public static async Task<string> Install(IrxRelease loader, string folder) {
         var version = await Download();
         if (version == null)
-            ParallelLogger.Log("[ERROR] Neutrino, which starts the game on a PS2, couldn't be downloaded and there is no earlier download. Build again when you're online, or add Neutrino to the PS2 yourself.");
+            ParallelLogger.Log("[ERROR] Couldn't download Neutrino");
         if (!Directory.Exists(loader.NeutrinoDir))
-            ParallelLogger.Log("[WARNING] The IRX loader you added has no files for Neutrino. Click Install/Update IRX Loader in config and pick a release that has a neutrino folder.");
+            ParallelLogger.Log("[WARNING] The IRX loader release has no neutrino folder");
         Copy(version == null ? null : Path.Combine(CacheDir, version), loader.NeutrinoDir, Path.Combine(folder, IrxRelease.NeutrinoName));
         if (version != null) ParallelLogger.Log($"[INFO] Neutrino version: {version} installed.");
         return version ?? "";
@@ -55,11 +55,11 @@ public static class Neutrino {
             if (isExtracted) Directory.Move($"{target}.new", target);
             foreach (var folder in Directory.GetDirectories(CacheDir).Where(folder => folder != (isExtracted ? target : Path.Combine(CacheDir, last ?? ""))))
                 Directory.Delete(folder, true);
-            if (!isExtracted) ParallelLogger.Log($"[WARNING] Neutrino {newest} isn't packed as expected");
+            if (!isExtracted) ParallelLogger.Log($"[WARNING] Couldn't unpack Neutrino {newest}");
             return isExtracted ? newest : last;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException) {
-            ParallelLogger.Log($"[WARNING] Couldn't look for a newer Neutrino ({ex.Message})");
+            ParallelLogger.Log($"[WARNING] Couldn't check for a newer Neutrino ({ex.Message})");
             return last;
         }
     }
@@ -79,7 +79,7 @@ public static class Neutrino {
             if (File.Exists(copy) && HashOf(copy) is var current && current != hash) {
                 var isKnown = last.TryGetValue(name, out var lastHash);
                 if (name.StartsWith("config/") && !file.StartsWith(loaderDir) && (!isKnown || current != lastHash)) {
-                    ParallelLogger.Log($"[INFO] Keeping your own {IrxRelease.NeutrinoName}/{name}");
+                    ParallelLogger.Log($"[INFO] Kept your {IrxRelease.NeutrinoName}/{name}");
                     if (lastHash != null) written[name] = lastHash;
                     continue;
                 }

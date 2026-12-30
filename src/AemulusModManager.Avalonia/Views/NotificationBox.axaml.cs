@@ -13,13 +13,14 @@ public partial class NotificationBox : Window {
         InitializeComponent();
     }
 
-    public NotificationBox(DialogWindowViewModel dialogVm, string message, bool ok = true, bool never = false) {
+    public NotificationBox(DialogWindowViewModel dialogVm, string message, bool ok = true, bool never = false, string? title = null) {
         InitializeComponent();
         DataContext = dialogVm;
         foreach (var prop in dialogVm.AccentProps) {
             this.Resources[prop] = dialogVm.GetType().GetProperty(prop)?.GetValue(dialogVm);
         }
         Notification.Text = message;
+        Title = title ?? Title;
         if (ok) {
             OkButton.IsVisible = true;
         }

@@ -76,7 +76,7 @@ public static class ProtocolRegistration {
         if (updateDatabase != null)
             ExternalTools.Run(updateDatabase, new[] { ApplicationsDir });
 
-        var xdgMime = ExternalTools.FindInPath("xdg-mime") ?? throw new FileNotFoundException("xdg-mime isn't installed. Please install xdg-utils.");
+        var xdgMime = ExternalTools.FindInPath("xdg-mime") ?? throw new FileNotFoundException("xdg-mime isn't installed");
         if (ExternalTools.Run(xdgMime, new[] { "default", DesktopFileName, $"x-scheme-handler/{ProtocolName}" }) != 0)
             throw new InvalidOperationException("xdg-mime couldn't set the default handler.");
     }

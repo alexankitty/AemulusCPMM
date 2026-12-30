@@ -24,7 +24,7 @@ namespace AemulusModManager {
                     var relativeProgress = progress == null || !contentLength.HasValue ? null : new Progress<long>(totalBytes => progress.Report(new DownloadProgress((float)totalBytes / contentLength.Value, totalBytes, contentLength.Value, fileName)));
                     // Use extension method to report progress while downloading
                     await download.CopyToAsync(destination, 81920, relativeProgress, cancellationToken, hash);
-                    if (!string.IsNullOrEmpty(md5) && !Convert.ToHexString(hash.GetHashAndReset()).Equals(md5, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("the download is damaged. Please try again");
+                    if (!string.IsNullOrEmpty(md5) && !Convert.ToHexString(hash.GetHashAndReset()).Equals(md5, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("damaged download");
                     if (contentLength.HasValue) progress?.Report(new DownloadProgress(1, contentLength.Value, contentLength.Value, fileName));
                 }
             }

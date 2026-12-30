@@ -50,9 +50,9 @@ public static class Dependencies {
     }
 
     private static string FindProblem(DisplayedMetadata package, string? version) {
-        if (PackageVersion.IsNewer(version, package.version)) return $"only version {package.version}, but {version} is needed";
+        if (PackageVersion.IsNewer(version, package.version)) return $"version {package.version}, needs {version}";
         if (package.hidden) return "hidden";
-        if (package.needsLoader) return "not usable without the IRX patch";
+        if (package.needsLoader) return "no IRX patch";
         return package.enabled ? "" : "turned off";
     }
 }

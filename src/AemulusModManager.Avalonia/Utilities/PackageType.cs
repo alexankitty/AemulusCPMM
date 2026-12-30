@@ -6,9 +6,9 @@ using AemulusModManager.Avalonia.Utilities;
 namespace AemulusModManager.Utilities;
 
 public record PackageType(string Name, string Description, bool HasPlugins = false) {
-    public static readonly PackageType Legacy = new("Legacy", "Only has files and patches, which work without the IRX loader");
-    public static readonly PackageType Irx = new("IRX", "Has plugins for the IRX loader", HasPlugins: true);
-    public static readonly PackageType IrxWithFiles = new("IRX + HostFS", "Has plugins for the IRX loader, and files that are built like any other package's", HasPlugins: true);
+    public static readonly PackageType Legacy = new("Legacy", "Works without the IRX loader");
+    public static readonly PackageType Irx = new("IRX", "IRX plugins", HasPlugins: true);
+    public static readonly PackageType IrxWithFiles = new("IRX + HostFS", "IRX plugins and game files", HasPlugins: true);
 
     public static PackageType Find(string package, string gameId) {
         var pluginDir = FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId);

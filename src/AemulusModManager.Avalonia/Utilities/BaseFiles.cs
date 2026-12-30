@@ -25,8 +25,8 @@ public static class BaseFiles {
     public static string FindProblem(string game, string variant) {
         if (!HasFiles(game)) return "Base files not found";
         return ReadMarker(game) switch {
-            Unfinished => "The last unpack of the base files didn't finish",
-            { } unpacked when unpacked != variant => $"The base files are for {unpacked}, not {variant}",
+            Unfinished => "Base files are incomplete",
+            { } unpacked when unpacked != variant => $"Base files are for {unpacked}, not {variant}",
             _ => "",
         };
     }
