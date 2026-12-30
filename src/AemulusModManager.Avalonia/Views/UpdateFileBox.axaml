@@ -8,7 +8,7 @@
     <Grid RowDefinitions="Auto,Auto,Auto,Auto">
         <TextBlock Grid.Row="0" x:Name="TitleBox" FontSize="20" FontWeight="Bold"
                    Foreground="#f2f2f2" HorizontalAlignment="Center" Margin="10" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="1" Text="Multiple downloads were found, choose one:"
+        <TextBlock Grid.Row="1" x:Name="Question" Text="Multiple downloads were found, choose one:"
                    Foreground="#a2a2a2" HorizontalAlignment="Center" FontSize="14" Margin="5"/>
         <ListBox Grid.Row="2" x:Name="FileList" MaxHeight="500" Background="#202020"
                  Margin="10" SelectionMode="Single">
@@ -35,8 +35,13 @@
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
-        <Button Grid.Row="3" x:Name="CancelButton" Content="Cancel" Background="#494949"
-                Foreground="#f2f2f2" FontSize="14" Height="30" Width="100"
-                HorizontalAlignment="Center" Margin="10" Click="CancelButton_Click"/>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button x:Name="PageButton" Content="Open page" Background="#494949" IsVisible="False"
+                    Foreground="#f2f2f2" FontSize="14" Height="30" Width="100"
+                    HorizontalContentAlignment="Center" Margin="10" Click="PageButton_Click"/>
+            <Button x:Name="CancelButton" Content="Cancel" Background="#494949"
+                    Foreground="#f2f2f2" FontSize="14" Height="30" Width="100"
+                    HorizontalContentAlignment="Center" Margin="10" Click="CancelButton_Click"/>
+        </StackPanel>
     </Grid>
 </Window>

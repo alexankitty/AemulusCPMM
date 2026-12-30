@@ -56,18 +56,18 @@ public class DialogService {
     }
 
     public async Task<(string? url, string? fileName)> ShowFileSelector(
-        List<GameBananaItemFile> files, string packageName) {
+        List<GameBananaItemFile> files, string packageName, string? page = null, bool hasOtherSources = false) {
         return await Dispatcher.UIThread.InvokeAsync(async () => {
-            var box = new UpdateFileBox(DialogWindow, files, packageName);
+            var box = new UpdateFileBox(DialogWindow, files, packageName) { Page = page, HasOtherSources = hasOtherSources };
             await box.ShowDialog(_owner);
             return (box.ChosenFileUrl, box.ChosenFileName);
         });
     }
 
     public async Task<(string? url, string? fileName)> ShowFileSelector(
-        IReadOnlyList<ReleaseAsset> files, string packageName) {
+        IReadOnlyList<ReleaseAsset> files, string packageName, string? page = null) {
         return await Dispatcher.UIThread.InvokeAsync(async () => {
-            var box = new UpdateFileBox(DialogWindow, files, packageName);
+            var box = new UpdateFileBox(DialogWindow, files, packageName) { Page = page };
             await box.ShowDialog(_owner);
             return (box.ChosenFileUrl, box.ChosenFileName);
         });

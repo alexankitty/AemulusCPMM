@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Octokit;
@@ -10,6 +11,8 @@ public partial class UpdateFileBox : Window {
     public string? ChosenFileUrl { get; set; }
     public string? ChosenFileName { get; set; }
     public string Host { get; set; } = "";
+    public string? Page { get; init => PageButton.IsVisible = (field = value) != null; }
+    public bool HasOtherSources { init => Question.Text = value ? "Choose a download. More are on its page:" : Question.Text; }
 
     public UpdateFileBox() {
         InitializeComponent();
@@ -61,6 +64,12 @@ public partial class UpdateFileBox : Window {
                 ChosenFileName = ghFile.FileName;
             }
         }
+        Close();
+    }
+
+    private void PageButton_Click(object? sender, RoutedEventArgs e) {
+        ChosenFileUrl = Page;
+        Process.Start(new ProcessStartInfo(Page!) { UseShellExecute = true });
         Close();
     }
 

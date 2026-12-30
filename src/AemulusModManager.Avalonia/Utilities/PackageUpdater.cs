@@ -102,7 +102,7 @@ public class PackageUpdater {
         foreach (var chunk in ids.Chunk(100)) {
             var wanted = chunk.ToList();
             while (wanted.Count > 0) {
-                using var response = await client.GetAsync($"https://gamebanana.com/apiv6/{type}/Multi?_csvProperties=_idRow,_bIsTrashed,_bIsPrivate,_bIsObsolete,_sObsolescenceNotice,_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles&_csvRowIds={string.Join(',', wanted)}");
+                using var response = await client.GetAsync($"https://gamebanana.com/apiv6/{type}/Multi?_csvProperties=_idRow,_bIsTrashed,_bIsPrivate,_bIsObsolete,_sObsolescenceNotice,_aModManagerIntegrations,_sName,_bHasUpdates,_aLatestUpdates,_aFiles,_aAlternateFileSources&_csvRowIds={string.Join(',', wanted)}");
                 var text = await response.Content.ReadAsStringAsync();
                 if (response.IsSuccessStatusCode) {
                     foreach (var item in JsonConvert.DeserializeObject<List<GameBananaAPIV4>>(text.Replace("\"_aModManagerIntegrations\": []", "\"_aModManagerIntegrations\": {}")) ?? new())
@@ -171,7 +171,7 @@ public class PackageUpdater {
 
         var files = FilesOf(item);
         if (files.Count == 0) return await OfferPage($"{row.name} {version}", row.link, "Manual Update");
-        return await Pick(files, row.name) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
+        return await Pick(files, row.name, row.link, item.AlternateFileSources?.Count > 0) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
     }
 
     private async Task<bool> OfferGitHubUpdate(DisplayedMetadata row, string game, bool isChosen, CancellationTokenSource cancellationToken) {
@@ -187,20 +187,23 @@ public class PackageUpdater {
         if (!await Confirm(row, game, version, notes, "")) return false;
 
         if (release.Assets.Count == 0) return await OfferPage($"{row.name} {version}", row.link, "Manual Update");
-        return await Pick(release.Assets, row.name) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
+        return await Pick(release.Assets, row.name, row.link) is { } file ? await Update(file, row, game, version, cancellationToken) : Cancel(row.name);
     }
 
     private static List<GameBananaItemFile> FilesOf(GameBananaAPIV4 item) => (item.Files ?? []).Where(file => file.ID != null && file.DownloadUrl != null && file.FileName != null && item.ModManagerIntegrations?.ContainsKey(file.ID) == true).ToList();
 
-    private async Task<ModFile?> Pick(List<GameBananaItemFile> files, string name) {
+    private async Task<ModFile?> Pick(List<GameBananaItemFile> files, string name, string page, bool hasOtherSources) {
         var url = files[0].DownloadUrl;
-        if (files.Count > 1) (url, _) = await _dialogService.ShowFileSelector(files, name);
-        return files.Find(file => file.DownloadUrl == url) is { } chosen ? new ModFile(chosen.DownloadUrl!, chosen.FileName!, chosen.Md5, files.Count > 1) : null;
+        var isAsked = files.Count > 1 || hasOtherSources;
+        if (isAsked) (url, _) = await _dialogService.ShowFileSelector(files, name, page, hasOtherSources);
+        HasNoFile = url == page;
+        return files.Find(file => file.DownloadUrl == url) is { } chosen ? new ModFile(chosen.DownloadUrl!, chosen.FileName!, chosen.Md5, isAsked) : null;
     }
 
-    private async Task<ModFile?> Pick(IReadOnlyList<ReleaseAsset> assets, string name) {
+    private async Task<ModFile?> Pick(IReadOnlyList<ReleaseAsset> assets, string name, string page) {
         var url = assets[0].BrowserDownloadUrl;
-        if (assets.Count > 1) (url, _) = await _dialogService.ShowFileSelector(assets, name);
+        if (assets.Count > 1) (url, _) = await _dialogService.ShowFileSelector(assets, name, page);
+        HasNoFile = url == page;
         return assets.FirstOrDefault(asset => asset.BrowserDownloadUrl == url) is { } chosen ? new ModFile(chosen.BrowserDownloadUrl, chosen.Name, WasPicked: assets.Count > 1) : null;
     }
 
@@ -209,16 +212,17 @@ public class PackageUpdater {
         ParallelLogger.Log($"[INFO] Looking for {name} at {link}");
         try {
             List<GameBananaItemFile> files = [];
+            var hasOtherSources = false;
             IReadOnlyList<ReleaseAsset> assets = [];
             if (Converters.UrlConverter.ConvertUrl(link) == "GitHub") {
                 if (Regex.Match(CreateUri(link)?.AbsolutePath ?? "", "^/([^/]+)/([^/]+)") is { Success: true } repository)
                     assets = await FindAssets(repository.Groups[1].Value, repository.Groups[2].Value);
             }
             else if (ReadGameBananaLink(link) is { Id: not "" } page && (await FetchGameBananaItems(page.Type, [page.Id])).TryGetValue(page.Id, out var item) && item.IsTrashed != true && item.IsPrivate != true)
-                files = FilesOf(item);
+                (files, hasOtherSources) = (FilesOf(item), item.AlternateFileSources?.Count > 0);
             if (files.Count + assets.Count > 0) {
-                if (await (files.Count > 0 ? Pick(files, name) : Pick(assets, name)) is not { } file) {
-                    ParallelLogger.Log($"[INFO] Cancelled {name}");
+                if (await (files.Count > 0 ? Pick(files, name, link, hasOtherSources) : Pick(assets, name, link)) is not { } file) {
+                    ParallelLogger.Log($"[INFO] {(HasNoFile ? "Opened the page of" : "Cancelled")} {name}");
                     return [];
                 }
                 if (await Fetch(file, name, $"Installing {name}", title, "installed", path => PackageInstaller.Install(path, game), cancellationToken) is not { } installed) return [];
