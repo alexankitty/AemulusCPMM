@@ -52,7 +52,7 @@
   </Target>
 
   <Target Name="BuildRdbTool">
-    <Exec Command="cargo build $(CargoTargetFlag) &quot;--manifest-path=$(ModulesFolder)/rdb_tool/Cargo.toml&quot; -r" />
+    <Exec Command="cargo build --config &quot;build.warnings='allow'&quot; $(CargoTargetFlag) &quot;--manifest-path=$(ModulesFolder)/rdb_tool/Cargo.toml&quot; -r" />
     <Copy SourceFiles="$(CargoOutput)" DestinationFolder="$(DependenciesFolder)/rdb_tool" />
   </Target>
 
