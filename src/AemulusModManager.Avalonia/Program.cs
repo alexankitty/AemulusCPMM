@@ -31,8 +31,12 @@ class Program {
         if (!createdNew) {
             if (args.Length >= 1) {
                 if (args[0].Contains("://")) {
-                    var ipc = new IPCService();
-                    ipc.SendMessage(args[0]);
+                    try {
+                        new IPCService().SendMessage(args[0]);
+                    }
+                    catch (TimeoutException) {
+                        BuildAvaloniaApp().Start(Error, [$"{Info.Name} is already running, but it doesn't answer. Please restart it and try the link again."]);
+                    }
                     return;
                 }
             }
@@ -42,7 +46,7 @@ class Program {
             BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
         }
-        _mutex.ReleaseMutex();
+        if (createdNew) _mutex.ReleaseMutex();
     }
 
 

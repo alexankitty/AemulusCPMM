@@ -338,7 +338,7 @@ public partial class MainWindow : Window {
 
     private void SetupConsoleRedirect() {
         var logPath = Path.Combine(Utilities.AppPaths.DataDir, "Aemulus.log");
-        var sw = new StreamWriter(logPath, false, Encoding.UTF8, 4096);
+        var sw = new StreamWriter(logPath, false, Encoding.UTF8, 4096) { AutoFlush = true };
         _outputter = new TextBoxOutputter(sw);
         _outputter.WriteEvent += OnConsoleWrite;
         _outputter.WriteLineEvent += OnConsoleWriteLine;
@@ -363,10 +363,10 @@ public partial class MainWindow : Window {
         if (!ProtocolRegistration.CheckRegistration()) {
             _dialogService.ShowConfirmation("The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.").ContinueWith(t => {
                 if (t.Result) {
-                    ProtocolRegistration.RegisterProtocol();
+                    var registered = ProtocolRegistration.RegisterProtocol();
                     Dispatcher.UIThread.InvokeAsync(() => {
                         ViewModel.UpdateGameAccentColor();
-                        _ = _dialogService.ShowNotification("Protocol registered! You may now use 1-Click Install links.");
+                        _ = _dialogService.ShowNotification(registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check the console for details.");
                     });
                 }
             });

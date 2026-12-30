@@ -59,7 +59,7 @@ public class IPCService {
 
     public void SendMessage(string message) {
         using var pipeClient = new NamedPipeClientStream(".", $"{Info.Name}", PipeDirection.Out);
-        pipeClient.Connect();
+        pipeClient.Connect(5000);
         if (pipeClient.IsConnected) {
             using var writer = new StreamWriter(pipeClient) { AutoFlush = true };
             writer.WriteLine(message);

@@ -36,6 +36,12 @@
     <Guid>a59441db-e6e5-41a0-81db-a833ccd49939</Guid>
   </PropertyGroup>
 
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>$(Guid)</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <!-- Publish settings (applied via dotnet publish) -->
   <PropertyGroup Condition="'$(PublishSingleFile)' == 'true' Or '$(SelfContained)' == 'true'">
     <SelfContained>true</SelfContained>

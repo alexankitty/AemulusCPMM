@@ -1,102 +1,83 @@
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
+using AemulusModManager.Utilities;
+using Microsoft.Win32;
 
 namespace AemulusModManager.Avalonia.Utilities;
 
 public static class ProtocolRegistration {
     private static readonly string ProtocolName = "aemulus";
+    private static readonly string RegistryPath = $@"SOFTWARE\Classes\{ProtocolName}";
+    private static readonly string DesktopFileName = $"{ProtocolName}-handler.desktop";
 
-    public static void RegisterProtocol() {
-#if WINDOWS
-        try
-        {
-            Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
-                $"SOFTWARE\\Classes\\{ProtocolName}"
-            );
-            key.SetValue("", "URL:Aemulus Protocol");
-            key.SetValue("URL Protocol", "");
-            key.CreateSubKey(@"shell\open\command")
-                .SetValue("", $"\"{Process.GetCurrentProcess().MainModule.FileName}\" \"%1\"");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Failed to register protocol: {ex}");
-        }
-#else
-        string desktopFileContent =
-            $"[Desktop Entry]\n"
-            + $"Name=Aemulus Protocol Handler\n"
-            + $"Exec={Process.GetCurrentProcess().MainModule.FileName} %u\n"
-            + $"Type=Application\n"
-            + $"MimeType=x-scheme-handler/{ProtocolName}\n";
+    private static string ExecutablePath => Environment.GetEnvironmentVariable("APPIMAGE") ?? Environment.ProcessPath ?? "";
+    private static string WindowsCommand => $"\"{ExecutablePath}\" \"%1\"";
+    private static string ApplicationsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "applications");
+    private static string DesktopFilePath => Path.Combine(ApplicationsDir, DesktopFileName);
 
-        string desktopFilePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".local",
-            "share",
-            "applications",
-            $"{ProtocolName}-handler.desktop"
-        );
+    private static string DesktopFileContent {
+        get {
+            var quotedPath = Regex.Replace(ExecutablePath, @"[""`$\\]", @"\\$0").Replace("%", "%%");
+            return "[Desktop Entry]\n"
+                + "Name=Aemulus Protocol Handler\n"
+                + $"Exec=\"{quotedPath}\" %u\n"
+                + "Type=Application\n"
+                + "NoDisplay=true\n"
+                + $"MimeType=x-scheme-handler/{ProtocolName};\n";
+        }
+    }
+
+    public static bool RegisterProtocol() {
         try {
-            File.WriteAllText(desktopFilePath, desktopFileContent);
-            // Update the MIME database (this may require additional permissions)
-            Process.Start(
-                "update-desktop-database",
-                $"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "applications")}"
-            );
-            Process.Start(
-                "xdg-mime",
-                $"default {ProtocolName}-handler.desktop x-scheme-handler/{ProtocolName}"
-            );
+            if (OperatingSystem.IsWindows())
+                RegisterWindows();
+            else
+                RegisterDesktopFile();
+            return true;
         }
         catch (Exception ex) {
-            Console.WriteLine($"Failed to register protocol: {ex}");
+            ParallelLogger.Log($"[ERROR] Failed to register protocol: {ex.Message}");
+            return false;
         }
-#endif
     }
 
     public static bool CheckRegistration() {
-#if WINDOWS
-
-        try
-        {
-            Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                $"SOFTWARE\\Classes\\{ProtocolName}"
-            );
-            if (key == null || key.GetValue("")?.ToString() != "URL:Aemulus Protocol")
-            {
-                return false;
+        try {
+            if (OperatingSystem.IsWindows()) {
+                using var key = Registry.CurrentUser.OpenSubKey($@"{RegistryPath}\shell\open\command");
+                if (key == null) return false;
+                return key.GetValue("")?.ToString() == WindowsCommand || RegisterProtocol();
             }
+            if (!File.Exists(DesktopFilePath)) return false;
+            return File.ReadAllText(DesktopFilePath) == DesktopFileContent || RegisterProtocol();
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Failed to check protocol registration: {ex}");
+        catch (Exception ex) {
+            ParallelLogger.Log($"[ERROR] Failed to check protocol registration: {ex.Message}");
             return false;
         }
+    }
 
-        return true;
+    [SupportedOSPlatform("windows")]
+    private static void RegisterWindows() {
+        using var key = Registry.CurrentUser.CreateSubKey(RegistryPath);
+        key.SetValue("", "URL:Aemulus Protocol");
+        key.SetValue("URL Protocol", "");
+        using var command = key.CreateSubKey(@"shell\open\command");
+        command.SetValue("", WindowsCommand);
+    }
 
-#else
+    private static void RegisterDesktopFile() {
+        Directory.CreateDirectory(ApplicationsDir);
+        File.WriteAllText(DesktopFilePath, DesktopFileContent);
 
-        string desktopFilePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".local",
-            "share",
-            "applications",
-            $"{ProtocolName}-handler.desktop"
-        );
+        var updateDatabase = ExternalTools.FindInPath("update-desktop-database");
+        if (updateDatabase != null)
+            ExternalTools.Run(updateDatabase, new[] { ApplicationsDir });
 
-        if (!File.Exists(desktopFilePath)) {
-            return false;
-        }
-
-        string desktopFileContent = File.ReadAllText(desktopFilePath);
-        return desktopFileContent.Contains($"MimeType=x-scheme-handler/{ProtocolName}");
-#endif
+        var xdgMime = ExternalTools.FindInPath("xdg-mime") ?? throw new FileNotFoundException("xdg-mime isn't installed. Please install xdg-utils.");
+        if (ExternalTools.Run(xdgMime, new[] { "default", DesktopFileName, $"x-scheme-handler/{ProtocolName}" }) != 0)
+            throw new InvalidOperationException("xdg-mime couldn't set the default handler.");
     }
 }
