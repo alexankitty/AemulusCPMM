@@ -88,7 +88,9 @@ public partial class MainWindow : Window {
     }
 
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
-        e.Row.Classes.Set("hidden", e.Row.DataContext is DisplayedMetadata { hidden: true });
+        var hidden = e.Row.DataContext is DisplayedMetadata { hidden: true };
+        e.Row.Classes.Set("hidden", hidden);
+        ToolTip.SetTip(e.Row, hidden ? "Hidden packages aren't built" : null);
         e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);

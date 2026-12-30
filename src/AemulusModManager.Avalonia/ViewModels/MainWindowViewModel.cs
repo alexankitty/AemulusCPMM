@@ -736,7 +736,9 @@ public partial class MainWindowViewModel : ObservableObject {
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
             foreach (var m in _packageList.ToList()) {
-                if (m.enabled) {
+                if (m.enabled && m.hidden)
+                    ParallelLogger.Log($"[INFO] Skipping {m.path} because it's hidden");
+                else if (m.enabled) {
                     packages.Add(Path.Combine(assemblyLocation, "Packages", game, m.path ?? ""));
                     ParallelLogger.Log($"[INFO] Using {m.path} in loadout");
                     // P4G auto-detect CPK structure
@@ -1890,7 +1892,7 @@ public partial class MainWindowViewModel : ObservableObject {
         SelectedPackage.hidden = true;
         foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
             p.hidden = true;
-        AppendConsole($"[INFO] Hid {SelectedPackage.name}");
+        AppendConsole($"[INFO] Hid {SelectedPackage.name}. It won't be built until you unhide it");
         SavePackages();
         ApplySearch();
     }
@@ -2291,7 +2293,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private void ShowStats() {
         var version = _appVersion[.._appVersion.LastIndexOf('.')];
-        PackageStats = $"{_packageList.Count} packages \u2022 {_packageList.Count(x => x.enabled)} enabled \u2022 {_fileStats}v{version}";
+        var hidden = _packageList.Count(x => x.hidden);
+        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => x.enabled && !x.hidden)} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
     }
 }
 
