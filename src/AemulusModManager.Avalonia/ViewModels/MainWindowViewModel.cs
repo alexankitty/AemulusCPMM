@@ -602,6 +602,7 @@ public partial class MainWindowViewModel : ObservableObject {
             name = m.name,
             id = m.id,
             author = m.author,
+            version = m.version,
             description = m.description,
             link = m.link,
             skippedVersion = m.skippedVersion,
@@ -609,8 +610,6 @@ public partial class MainWindowViewModel : ObservableObject {
             depends = m.depends,
             optdepends = m.optdepends
         };
-        if (Version.TryParse(m.version, out _))
-            dm.version = m.version;
         return dm;
     }
 

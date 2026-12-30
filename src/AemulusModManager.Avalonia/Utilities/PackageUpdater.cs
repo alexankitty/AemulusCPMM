@@ -132,11 +132,7 @@ public class PackageUpdater {
             Uri? uri = CreateUri("https://github.com/TekkaGB/AemulusModManager");
             if (uri == null) return false;
             Release release = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
-            Match onlineVersionMatch = Regex.Match(release.TagName, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-            string? onlineVersion = null;
-            if (onlineVersionMatch.Success) {
-                onlineVersion = onlineVersionMatch.Groups["version"].Value;
-            }
+            string? onlineVersion = PackageVersion.Find(release.TagName);
             if (PackageVersion.IsNewer(onlineVersion, aemulusVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for Aemulus ({onlineVersion})");
                 var yes = await _dialogService.ShowNotification(
@@ -168,16 +164,13 @@ public class PackageUpdater {
             int updateIndex = 0;
             string? onlineVersion = ExtractVersion(updates, ref updateIndex);
 
-            Match localVersionMatch = Regex.Match(row.version ?? "", @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-            string? localVersion = localVersionMatch.Success ? localVersionMatch.Groups["version"].Value : null;
-
             if (row.skippedVersion != null) {
                 if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
                     AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] No updates available for {row.name}");
                     return false;
                 }
             }
-            if (PackageVersion.IsNewer(onlineVersion, localVersion)) {
+            if (PackageVersion.IsNewer(onlineVersion, row.version)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion})");
                 var packageXmlPath = Utilities.FileManagement.ResolveCase(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
                 var (yesNo, _) = await _dialogService.ShowChangelog(updates[updateIndex], row.name,
@@ -207,17 +200,12 @@ public class PackageUpdater {
     }
 
     private string? ExtractVersion(GameBananaItemUpdate[] updates, ref int updateIndex) {
-        string? onlineVersion = null;
-        Match match;
         for (int i = 0; i < Math.Min(updates.Length, 2); i++) {
-            if (updates[i].Version is string version) {
-                match = Regex.Match(version, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-                if (match.Success) { updateIndex = i; return match.Groups["version"].Value; }
-            }
-            match = Regex.Match(updates[i].Title ?? "", @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-            if (match.Success) { updateIndex = i; return match.Groups["version"].Value; }
+            if ((PackageVersion.Find(updates[i].Version) ?? PackageVersion.Find(updates[i].Title)) is not { } version) continue;
+            updateIndex = i;
+            return version;
         }
-        return onlineVersion;
+        return null;
     }
 
     private async Task GameBananaDownload(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing, GameBananaItemUpdate[]? updates, string? onlineVersion, int updateIndex) {
@@ -255,11 +243,7 @@ public class PackageUpdater {
             }
         }
         else {
-            Match onlineVersionMatch = Regex.Match(release.TagName, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-            string? onlineVersion = onlineVersionMatch.Success ? onlineVersionMatch.Groups["version"].Value : null;
-
-            Match localVersionMatch = Regex.Match(row.version ?? "", @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
-            string? localVersion = localVersionMatch.Success ? localVersionMatch.Groups["version"].Value : null;
+            string? onlineVersion = PackageVersion.Find(release.TagName);
 
             if (row.skippedVersion != null) {
                 if (row.skippedVersion == "all" || !PackageVersion.IsNewer(onlineVersion, row.skippedVersion)) {
@@ -267,7 +251,7 @@ public class PackageUpdater {
                     return false;
                 }
             }
-            if (PackageVersion.IsNewer(onlineVersion, localVersion)) {
+            if (PackageVersion.IsNewer(onlineVersion, row.version)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({release.TagName})");
                 var yes = await _dialogService.ShowNotification(
                     $"{row.name} has an update ({release.TagName}):\n{release.Body}\n\nWould you like to update?", false);
