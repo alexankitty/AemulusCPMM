@@ -54,7 +54,7 @@ MyPackage/
             plugins.txt
 ```
 
-* `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` is loaded.
+* `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` and `.ram` is loaded.
 * Libraries another plugin needs are loaded first. When two packages bring the same library, the newer one is used.
 * Loose files in the package's top folder, like a readme, aren't copied to the game.
 * Changes you make to `.toml` files and to `plugins.txt` beside the game are kept as your settings, also when the mod is updated. Other files you change are left alone.

@@ -20,10 +20,8 @@ public record PackageType(string Name, string Description, bool HasPlugins = fal
     public static PackageType Find(string package, string gameId) {
         var pluginDir = FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId);
         if (!Directory.Exists(pluginDir))
-            return FindPlugins(FileManagement.ResolveCase(package, OldFolder)).Any() ? OldIrx : Legacy;
-        if (FindPlugins(pluginDir).Any(plugin => new IrxModule(plugin).Imports.Contains(OldLibrary))) return OldIrx;
+            return IrxPlugins.FindIn(FileManagement.ResolveCase(package, OldFolder)).Any() ? OldIrx : Legacy;
+        if (IrxPlugins.FindIn(pluginDir).Any(plugin => new IrxModule(plugin).Imports.Contains(OldLibrary))) return OldIrx;
         return Directory.GetDirectories(package).Any(folder => !PluginFolders.Contains(Path.GetFileName(folder), StringComparer.OrdinalIgnoreCase) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any()) ? IrxWithFiles : Irx;
     }
-
-    private static IEnumerable<string> FindPlugins(string folder) => Directory.Exists(folder) ? FileManagement.FindFiles(folder, "*.irx") : [];
 }

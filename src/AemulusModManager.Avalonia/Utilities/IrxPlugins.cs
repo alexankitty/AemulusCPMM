@@ -126,7 +126,7 @@ public static class IrxPlugins {
             if (!loaderFiles.Contains(Path.GetRelativePath(pluginDir, file)))
                 AddFile(files, Path.GetRelativePath(pluginDir, file), file);
 
-        var entries = File.Exists(listPath) ? File.ReadAllLines(listPath).Where(line => !line.TrimStart().StartsWith('#')) : FileManagement.FindFiles(pluginDir, "*.irx", false).Order(StringComparer.Ordinal).Select(Path.GetFileName);
+        var entries = File.Exists(listPath) ? File.ReadAllLines(listPath).Where(line => !line.TrimStart().StartsWith('#')) : FindIn(pluginDir, false).Order(StringComparer.Ordinal).Select(Path.GetFileName);
         foreach (var line in entries) {
             var plugin = PluginOf(line!);
             if (plugin != null && !plugin.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase))
@@ -134,10 +134,12 @@ public static class IrxPlugins {
         }
     }
 
-    private static bool IsPlugin(string name) => Path.GetExtension(name).Equals(".irx", StringComparison.OrdinalIgnoreCase);
+    public static IEnumerable<string> FindIn(string folder, bool recursive = true) => Directory.Exists(folder) ? FileManagement.FindFiles(folder, "*", recursive).Where(IsPlugin) : [];
+
+    private static bool IsPlugin(string name) => Path.GetExtension(name).ToLowerInvariant() is ".irx" or ".ram";
 
     private static string? PluginOf(string line) {
-        var match = Regex.Match(line, @"^[\s#]*(\S+\.irx)(\s|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(line, @"^[\s#]*(\S+\.(?:irx|ram))(\s|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value : null;
     }
 
