@@ -9,6 +9,10 @@
       <Setter Property="Background" Value="#303030" />
       <Setter Property="Foreground" Value="#f2f2f2" />
     </Style>
+    <Style Selector="WrapPanel.Buttons > Button">
+      <Setter Property="Width" Value="190" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
     <Style Selector="TextBox">
       <Setter Property="Background" Value="#202020" />
       <Setter Property="BorderBrush" Value="#424242" />
@@ -110,13 +114,13 @@
         </StackPanel>
       </WrapPanel>
 
-      <WrapPanel HorizontalAlignment="Center" ItemSpacing="10" LineSpacing="6" Margin="0,6">
-        <Button Classes="Dark" Content="Register 1-Click Install Links" Click="RegisterProtocolClick" />
-        <Button Classes="Dark" Content="Install or Update IRX Loader" Click="InstallIrxLoaderClick" IsVisible="{Binding ShowIrxLoader}" />
+      <WrapPanel Classes="Buttons" HorizontalAlignment="Center" ItemSpacing="10" LineSpacing="6" Margin="0,6">
+        <Button Classes="Dark" Content="Register 1-Click Links" Click="RegisterProtocolClick" />
+        <Button Classes="Dark" Content="Install/Update IRX Loader" Click="InstallIrxLoaderClick" IsVisible="{Binding ShowIrxLoader}" />
         <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" IsVisible="{Binding ShowIrxLoader}" />
 
         <!-- Unpack Button -->
-        <Button Classes="accent" Content="Unpack Base Files" FontWeight="Bold" Padding="20,8" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
+        <Button Classes="accent" Content="Unpack Base Files" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
       </WrapPanel>
     </StackPanel>
   </ScrollViewer>
