@@ -29,12 +29,16 @@ public class IrxRelease {
     private IrxRelease(string folder) {
         PluginDir = Path.Combine(folder, FolderName);
         PatchPath = Directory.GetFiles(folder, $"*{PatchSuffix}").Single();
-        Crc = PatchName[..^PatchSuffix.Length];
-        var patch = File.ReadAllText(PatchPath);
-        PatchLabel = Regex.Match(patch, @"^\[(.+)\]", RegexOptions.Multiline).Groups[1].Value.Trim();
-        Serial = Regex.Match(patch, @"^gametitle=.*\((\w+-\d{5})\)", RegexOptions.Multiline).Groups[1].Value;
+        (PatchLabel, Serial, Crc) = ReadPatch(PatchPath);
         if (PatchLabel == "" || Serial == "" || !uint.TryParse(Crc, NumberStyles.HexNumber, null, out _))
             throw new InvalidDataException($"{PatchName} doesn't look like a loader patch.");
+    }
+
+    public static (string Label, string Serial, string Crc) ReadPatch(string path) {
+        var patch = File.ReadAllText(path);
+        var label = Regex.Match(patch, @"^\[(.+)\]", RegexOptions.Multiline).Groups[1].Value.Trim();
+        var serial = Regex.Match(patch, @"^gametitle=.*\((\w+-\d{5})\)", RegexOptions.Multiline).Groups[1].Value;
+        return (label, serial, Path.GetFileName(path).Split('.')[0]);
     }
 
     public static string? GameIdOf(string game) => GameIds.GetValueOrDefault(game);

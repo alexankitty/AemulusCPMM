@@ -77,7 +77,8 @@ public partial class ChangelogBox : Window {
                 version = _row.version,
                 link = _row.link,
                 description = _row.description,
-                skippedVersion = _version
+                skippedVersion = _version,
+                replaces = _row.replaces
             };
             try {
                 using var streamWriter = File.Create(_path);

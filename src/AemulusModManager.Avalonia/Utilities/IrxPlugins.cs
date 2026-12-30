@@ -16,16 +16,15 @@ public static class IrxPlugins {
     private const string BlockStart = "# Aemulus begin";
     private const string BlockEnd = "# Aemulus end";
     private const int MaxListSize = 2047;
-    private static readonly string[] LoaderFolders = { IrxRelease.FolderName, "p3irx" };
 
     private class Manifest {
         public Dictionary<string, string> Files { get; set; } = new();
         public Dictionary<string, string> Lines { get; set; } = new();
     }
 
-    public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && LoaderFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+    public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && PackageType.PluginFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
 
-    public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => Directory.Exists(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId)));
+    public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => PackageType.Find(package, gameId).HasPlugins);
 
     public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release) {
         var targetDir = PrepareFolder(PrepareFolder(hostDir, IrxRelease.FolderName), gameId);
@@ -38,7 +37,7 @@ public static class IrxPlugins {
         if (release != null)
             CollectFiles(release.PluginDir, files, lines, new HashSet<string>());
         var loaderFiles = files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var package in packages)
+        foreach (var package in packages.Where(package => PackageType.Find(package, gameId).HasPlugins))
             CollectFiles(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId), files, lines, loaderFiles);
 
         Directory.CreateDirectory(targetDir);

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -62,8 +63,11 @@ public partial class MainWindow : Window {
         ViewModel.PropertyChanged += (_, e) => {
             if (e.PropertyName == nameof(ViewModel.GameAccentColor))
                 Resources["GameAccentIndicator"] = ViewModel.GameAccentColor;
+            else if (e.PropertyName == nameof(ViewModel.SelectedGame))
+                ShowTypeColumn();
         };
         Resources["GameAccentIndicator"] = ViewModel.GameAccentColor;
+        ShowTypeColumn();
         ViewModel.ConsoleEntries.CollectionChanged += (_, e) => {
             var tb = this.FindControl<SelectableTextBlock>("ConsoleText");
             if (tb == null) return;
@@ -87,9 +91,12 @@ public partial class MainWindow : Window {
         PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    private void ShowTypeColumn() => PackageGrid.Columns.Single(column => column.Header is "Type").IsVisible = IrxRelease.GameIdOf(ViewModel.SelectedGame) != null;
+
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
         var hidden = e.Row.DataContext is DisplayedMetadata { hidden: true };
         e.Row.Classes.Set("hidden", hidden);
+        e.Row.BindClass("needsLoader", new Binding(nameof(DisplayedMetadata.needsLoader)), null!);
         ToolTip.SetTip(e.Row, hidden ? "Hidden packages aren't built" : null);
         e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -324,14 +331,19 @@ public partial class MainWindow : Window {
         ViewModel.SetDialogService(_dialogService);
         // Required to ensure colors get set once the dialog service is available.
         ViewModel.UpdateGameAccentColor();
-        if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
-            _ = AskToRegisterProtocol(_dialogService);
+        _ = AskForSetup(_dialogService);
 
         if (Args != null && Args.Length >= 1) {
             if (Args[0].Contains("://")) {
                 _ = _packageDownloader.DownloadTaskIPC(Args[0]);
             }
         }
+    }
+
+    private async Task AskForSetup(DialogService dialogService) {
+        if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
+            await AskToRegisterProtocol(dialogService);
+        await ViewModel.AskForIrxLoader();
     }
 
     private async Task AskToRegisterProtocol(DialogService dialogService) {
@@ -383,6 +395,8 @@ public partial class MainWindow : Window {
         await configWindow.ShowDialog(this);
         ViewModel.ApplyConfigChanges(configVm);
     }
+
+    private async void IrxWarning_Click(object? sender, RoutedEventArgs e) => await ViewModel.SetUpIrxLoader();
 
     private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
+using AemulusModManager.Utilities;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AemulusModManager;
@@ -269,6 +270,7 @@ public class Metadata {
     public string link { get; set; } = "";
     public string description { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
+    public string? replaces { get; set; }
 }
 
 [Serializable, XmlRoot("Mod")]
@@ -287,6 +289,7 @@ public class ModXmlMetadata {
 public class DisplayedMetadata : ObservableObject {
     private bool _enabled;
     private bool _hidden;
+    private bool _needsLoader;
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -296,5 +299,8 @@ public class DisplayedMetadata : ObservableObject {
     public string link { get; set; } = "";
     public string path { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
+    public string? replaces { get; set; }
+    public PackageType? type { get; set; }
+    public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
 }

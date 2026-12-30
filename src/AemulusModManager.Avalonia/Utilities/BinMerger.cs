@@ -159,6 +159,7 @@ public static class binMerge {
 
             var modList = getModList(mod);
             var aemIgnore = FileManagement.ReadIgnoreList(mod);
+            var hasPlugins = IrxRelease.GameIdOf(game) is { } gameId && PackageType.Find(mod, gameId).HasPlugins;
             var originalDir = Path.Combine(DataDir, "Original", game);
             var cpkFolder = Path.GetFileNameWithoutExtension(cpkLang);
             string CpkPath(string path) => useCpk ? Regex.Replace(Regex.Replace(path, "data0000[0-6]", cpkFolder), "movie0000[0-2]", "movie") : path;
@@ -172,6 +173,7 @@ public static class binMerge {
                 if (SkipExtensions.Contains(ext)) continue;
                 if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) continue;
                 if (fileName == "preview") continue;
+                if (hasPlugins && !relFromMod.Contains(Path.DirectorySeparatorChar)) continue;
                 if (IrxPlugins.IsPluginFolder(relFromMod.Split(Path.DirectorySeparatorChar)[0], game)) continue;
                 if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) continue;
                 if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) continue;

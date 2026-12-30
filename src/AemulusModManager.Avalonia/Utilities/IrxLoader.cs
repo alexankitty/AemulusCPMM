@@ -49,6 +49,11 @@ public static class IrxLoader {
         return File.Exists(Path.Combine(PatchesDir(dataDir), release.PatchName)) && settings.GetAll("Patches", "Enable").Contains(release.PatchLabel);
     }
 
+    public static bool IsSetUpByHand(string dataDir, string pluginDir) {
+        if (!File.Exists(FileManagement.ResolveCase(pluginDir, IrxRelease.CoreName)) || !Directory.Exists(PatchesDir(dataDir))) return false;
+        return FileManagement.FindFiles(PatchesDir(dataDir), "*.IrxLoader*.pnach", false).Select(IrxRelease.ReadPatch).Any(patch => new IniFile(GameSettingsPath(patch.Serial, patch.Crc, dataDir)).GetAll("Patches", "Enable").Contains(patch.Label));
+    }
+
     public static bool Install(IrxRelease release, string dataDir) {
         try {
             var state = ReadState(release);
@@ -193,7 +198,9 @@ public static class IrxLoader {
 
     private static string PatchesDir(string dataDir) => SettingsFolder(dataDir, "Patches", "patches");
 
-    private static string GameSettingsPath(IrxRelease release, string dataDir) => Path.Combine(SettingsFolder(dataDir, "GameSettings", "gamesettings"), $"{release.Serial}_{release.Crc}.ini");
+    private static string GameSettingsPath(IrxRelease release, string dataDir) => GameSettingsPath(release.Serial, release.Crc, dataDir);
+
+    private static string GameSettingsPath(string serial, string crc, string dataDir) => Path.Combine(SettingsFolder(dataDir, "GameSettings", "gamesettings"), $"{serial}_{crc}.ini");
 
     private static string SettingsFolder(string dataDir, string key, string defaultName) {
         return Path.Combine(dataDir, new IniFile(SettingsPath(dataDir)).GetAll("Folders", key).LastOrDefault() ?? defaultName);

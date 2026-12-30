@@ -82,6 +82,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _loadoutChanging;
     private bool _starting = true;
     private int _statsRequest;
+    private bool _askedForLoader;
     private string _fileStats = "";
     [ObservableProperty] private bool _bottomUpPriority;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
@@ -566,11 +567,18 @@ public partial class MainWindowViewModel : ObservableObject {
             tempDisplayed.Add(displayedMeta);
         }
 
+        var irxGameId = IrxRelease.GameIdOf(SelectedGame);
+        if (irxGameId != null)
+            foreach (var package in tempDisplayed)
+                package.type = PackageType.Find(Path.Combine(packagesDir, package.path), irxGameId);
+
         _allPackages = tempDisplayed;
         NoPackages = _allPackages.Count == 0;
+        UpdateLoaderState();
         ApplySearch();
         SavePackages();
         UpdateStats();
+        _ = AskForIrxLoader();
     }
 
     public DisplayedMetadata InitDisplayedMetadata(Metadata m) {
@@ -580,7 +588,8 @@ public partial class MainWindowViewModel : ObservableObject {
             author = m.author,
             description = m.description,
             link = m.link,
-            skippedVersion = m.skippedVersion
+            skippedVersion = m.skippedVersion,
+            replaces = m.replaces
         };
         if (Version.TryParse(m.version, out _))
             dm.version = m.version;
@@ -732,12 +741,15 @@ public partial class MainWindowViewModel : ObservableObject {
                 return;
 
             // Build package list (paths to enabled package dirs)
+            UpdateLoaderState();
             var packages = new List<string>();
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
             foreach (var m in _packageList.ToList()) {
                 if (m.enabled && m.hidden)
                     ParallelLogger.Log($"[INFO] Skipping {m.path} because it's hidden");
+                else if (m.enabled && NeedsLoader(m))
+                    ParallelLogger.Log($"[WARNING] Skipping {m.path}: No IRX Patch Present");
                 else if (m.enabled) {
                     packages.Add(Path.Combine(assemblyLocation, "Packages", game, m.path ?? ""));
                     ParallelLogger.Log($"[INFO] Using {m.path} in loadout");
@@ -1046,27 +1058,50 @@ public partial class MainWindowViewModel : ObservableObject {
         SetLoaderDeclined(true);
     }
 
+    private bool HasIrxLoader() {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        var dataDir = FindPcsx2Dir();
+        var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
+        return FindInstalledLoader() != null || gameId != null && dataDir != null && !string.IsNullOrEmpty(hostDir) && IrxLoader.IsSetUpByHand(dataDir, Path.Combine(hostDir, IrxRelease.FolderName, gameId));
+    }
+
+    private bool NeedsLoader(Package package) => _allPackages.Any(other => other.path == package.path && other.needsLoader);
+
+    private void UpdateLoaderState() {
+        var isMissing = _allPackages.Any(package => package.type?.HasPlugins == true) && !HasIrxLoader();
+        foreach (var package in _allPackages)
+            package.needsLoader = isMissing && package.type?.HasPlugins == true;
+        ShowStats();
+    }
+
+    public async Task AskForIrxLoader() {
+        if (_dialogService == null || _askedForLoader || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && !package.hidden)) return;
+        _askedForLoader = true;
+        if (await _dialogService.ShowNotification("You have IRX mods, which need the IRX patch from PS2-IRX-ME. Install it now? It adds a patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off.", false))
+            await SetUpIrxLoader();
+        else
+            SetLoaderDeclined(true);
+    }
+
+    public async Task SetUpIrxLoader() {
+        if (FindPcsx2Dir() == null && _dialogService != null)
+            await _dialogService.ShowNotification("Couldn't find PCSX2's settings. Start PCSX2 once, or set the Cheats Folder in config, then click the warning on the package.");
+        else
+            await InstallIrxLoader(false);
+    }
+
     private void SetLoaderDeclined(bool declined) {
         Config.p3fConfig ??= new ConfigP3F();
         Config.p3fConfig.irxLoaderDeclined = declined;
         UpdateConfig();
+        UpdateLoaderState();
     }
 
     private async Task<IrxRelease?> InstallIrxPlugins(List<string> packages) {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
         if (gameId == null) return null;
+        CheckIrxPackages();
         var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
-        if (hasPlugins && FindInstalledLoader() == null) {
-            if (Config.p3fConfig?.irxLoaderDeclined != true && FindPcsx2Dir() != null && _dialogService != null) {
-                if (await _dialogService.ShowNotification("This loadout has IRX plugins, which need the PS2-IRX-ME loader. Set it up now? It adds a patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off.", false))
-                    await InstallIrxLoader(false);
-                else
-                    SetLoaderDeclined(true);
-            }
-            if (FindInstalledLoader() == null)
-                ParallelLogger.Log("[WARNING] IRX plugins won't load without the IRX loader. You can install it in config, once PCSX2 has been started at least once.");
-        }
-
         var release = FindInstalledLoader();
         var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
         if (hostDir == null) return release;
@@ -1075,6 +1110,17 @@ public partial class MainWindowViewModel : ObservableObject {
             IrxPlugins.Install(packages, gameId, hostDir, release);
         });
         return release;
+    }
+
+    private void CheckIrxPackages() {
+        var enabled = _allPackages.Where(package => package.enabled && !package.hidden && !package.needsLoader).ToList();
+        foreach (var package in enabled.Where(package => package.type?.IsOutdated == true))
+            ParallelLogger.Log($"[WARNING] {package.name} was made for the older p3irx loader, so its plugins are left out. It needs an updated version.");
+        foreach (var package in enabled.Where(package => package.type?.HasPlugins == true && !string.IsNullOrEmpty(package.replaces))) {
+            var replaced = package.replaces!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.TrimEnd('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var other in enabled.Where(other => other != package && (replaced.Contains(other.id) || replaced.Contains(other.link.TrimEnd('/')))))
+                ParallelLogger.Log($"[WARNING] {package.name} replaces {other.name}, but both are enabled. They change the same thing, so disable one of them.");
+        }
     }
 
     private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => Directory.Exists(FileManagement.ResolveCase(package, folder)));
@@ -1611,6 +1657,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         ApplyLastLoadoutConfig();
         UpdateConfig();
+        UpdateLoaderState();
         AppendConsole("[INFO] Config saved");
     }
 
@@ -1781,6 +1828,7 @@ public partial class MainWindowViewModel : ObservableObject {
         await window.ShowDialog(_dialogService.OwnerWindow);
 
         if (window.ResultMetadata != null) {
+            window.ResultMetadata.replaces = SelectedPackage.replaces;
             try {
                 using var stream = File.Create(xmlPath);
                 _xsp.Serialize(stream, window.ResultMetadata);
@@ -2157,7 +2205,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public void ToggleSelectedPackageEnabled() {
-        if (SelectedPackage == null) return;
+        if (SelectedPackage == null || SelectedPackage.needsLoader) return;
         var newState = !SelectedPackage.enabled;
         TogglePackageEnabled(SelectedPackage, newState);
     }
@@ -2294,7 +2342,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private void ShowStats() {
         var version = _appVersion[.._appVersion.LastIndexOf('.')];
         var hidden = _packageList.Count(x => x.hidden);
-        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => x.enabled && !x.hidden)} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
+        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => x.enabled && !x.hidden && !NeedsLoader(x))} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
     }
 }
 

@@ -55,9 +55,21 @@ MyPackage/
 
 * `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` is loaded.
 * Libraries another plugin needs are loaded first. When two packages bring the same library, the newer one is used.
+* Loose files in the package's top folder, like a readme, aren't copied to the game.
 * Changes you make to settings files and to `plugins.txt` beside the game are kept.
 
-The first build with a plugin asks for the loader. Pick the PS2-IRX-ME release archive for the game, and Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+The `Type` column shows what a package holds:
+
+| Type | Contents |
+|---|---|
+| Legacy | Only files and patches, which work without the loader |
+| IRX | Plugins in `irxme/p3fes` |
+| IRX + files | Plugins, and other files that are built like any other package's |
+| Old IRX | Plugins for the older p3irx loader. They're left out of the build until there's an updated version |
+
+Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and clicking that text installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+
+A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The build then warns if both are enabled.
 
 PCSX2 has to be started once before, so its settings exist. The loader also replaces files from `DATA`, `BTL` and `BGM`, like the HostFS patch did.
 

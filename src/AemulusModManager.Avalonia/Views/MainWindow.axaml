@@ -134,6 +134,25 @@
             <Setter Property="Opacity" Value="0.5" />
         </Style>
 
+        <Style Selector="DataGridRow.needsLoader:not(:selected) TextBlock">
+            <Setter Property="Foreground" Value="Gray" />
+        </Style>
+        <Style Selector="Button.IrxWarning">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent">
+                        <TextBlock Text="{TemplateBinding Content}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.IrxWarning TextBlock, Button.IrxWarning /template/ TextBlock, TextBlock.Type.outdated">
+            <Setter Property="Foreground" Value="Orange" />
+        </Style>
+
         <!-- Active tab indicator matches game accent color -->
         <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
             <Setter Property="Background" Value="{DynamicResource GameAccentIndicator}" />
@@ -398,16 +417,37 @@
                                                                 CanUserResize="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}"
+                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !needsLoader}"
                                                               HorizontalAlignment="Center"
                                                               IsCheckedChanged="OnPackageCheckedChanged"/>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="Name"
-                                                            Binding="{Binding name}" Width="*"
-                                                            CanUserResize="True"
-                                                            IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="Name" Width="*"
+                                                                CanUserResize="True"
+                                                                IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center" Margin="12,0">
+                                                        <TextBlock Text="{Binding name}" />
+                                                        <Button Content="No IRX Patch Present" Classes="IrxWarning" IsVisible="{Binding needsLoader}"
+                                                                ToolTip.Tip="Can't be used without the IRX patch. Click to install it" Click="IrxWarning_Click" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="Type" Width="95"
+                                                                CanUserResize="True"
+                                                                IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="Transparent" ToolTip.Tip="{Binding type.Description}">
+                                                        <TextBlock Text="{Binding type.Name}" Classes="Type" Classes.outdated="{Binding type.IsOutdated, FallbackValue=False}"
+                                                                   VerticalAlignment="Center" Margin="12,0" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="Author"
                                                             Binding="{Binding author}" Width="120"
                                                             CanUserResize="True"
