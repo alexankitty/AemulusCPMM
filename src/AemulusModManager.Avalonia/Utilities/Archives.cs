@@ -15,15 +15,22 @@ public static class Archives {
     public static bool Extract(string archivePath, string outputDir) {
         try {
             Directory.CreateDirectory(outputDir);
-            using var archive = ArchiveFactory.OpenArchive(archivePath, new ReaderOptions());
+            var progress = new ProgressLog($"Extracting {Path.GetFileName(archivePath)}");
+            using var archive = ArchiveFactory.OpenArchive(archivePath, new ReaderOptions { Progress = progress });
+            progress.Total = archive.Entries.Sum(entry => entry.Size);
             if (archive.IsSolid || archive.Type == ArchiveType.SevenZip) {
                 using var reader = archive.ExtractAllEntries();
-                while (reader.MoveToNextEntry())
-                    if (!reader.Entry.IsDirectory) reader.WriteEntryToFile(PrepareTarget(outputDir, reader.Entry), Options);
+                while (reader.MoveToNextEntry()) {
+                    if (reader.Entry.IsDirectory) continue;
+                    reader.WriteEntryToFile(PrepareTarget(outputDir, reader.Entry), Options);
+                    progress.Add(reader.Entry.Size);
+                }
             }
             else {
-                foreach (var entry in archive.Entries.Where(entry => !entry.IsDirectory))
+                foreach (var entry in archive.Entries.Where(entry => !entry.IsDirectory)) {
                     entry.WriteToFile(PrepareTarget(outputDir, entry), Options);
+                    progress.Add(entry.Size);
+                }
             }
             return true;
         }

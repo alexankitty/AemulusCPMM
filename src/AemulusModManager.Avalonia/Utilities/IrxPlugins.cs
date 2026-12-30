@@ -15,11 +15,13 @@ public static class IrxPlugins {
     private const string ManifestName = "aemulus.json";
     private const string BlockStart = "# Aemulus begin";
     private const string BlockEnd = "# Aemulus end";
+    private const string UnfinishedExtension = ".aemulus";
     private const int MaxListSize = 2047;
 
     private class Manifest {
         public Dictionary<string, string> Files { get; set; } = new();
         public Dictionary<string, string> Lines { get; set; } = new();
+        public Dictionary<string, string> Stamps { get; set; } = new();
     }
 
     public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && PackageType.PluginFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
@@ -53,7 +55,7 @@ public static class IrxPlugins {
         if (files.Count == 0 && manifest.Files.Count == 0)
             File.Delete(manifestPath);
         else
-            File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            WriteManifest(manifestPath, manifest);
         foreach (var folder in new[] { targetDir, Path.GetDirectoryName(targetDir)! }.Where(folder => !Directory.EnumerateFileSystemEntries(folder).Any()))
             Directory.Delete(folder);
     }
@@ -76,6 +78,8 @@ public static class IrxPlugins {
             return new Manifest();
         }
     }
+
+    private static void WriteManifest(string path, Manifest manifest) => File.WriteAllText(path, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
     private static void AddFile(Dictionary<string, string> files, string name, string source) {
         if (files.TryGetValue(name, out var current) && IsPlugin(name)) {
@@ -140,35 +144,53 @@ public static class IrxPlugins {
 
     private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles) {
         var installed = new Dictionary<string, string>(manifest.Files, StringComparer.OrdinalIgnoreCase);
-        manifest.Files.Clear();
+        var stamps = new Dictionary<string, string>(manifest.Stamps, StringComparer.OrdinalIgnoreCase);
+        var progress = new ProgressLog("Checking and copying IRX files") { Total = files.Values.Sum(source => new FileInfo(source).Length) };
+        manifest.Files = new Dictionary<string, string>(installed, StringComparer.OrdinalIgnoreCase);
+        manifest.Stamps = new Dictionary<string, string>(stamps, StringComparer.OrdinalIgnoreCase);
+        foreach (var unfinished in Directory.GetFiles(targetDir, $"*{UnfinishedExtension}", SearchOption.AllDirectories))
+            File.Delete(unfinished);
         foreach (var (name, source) in files) {
+            progress.Add(new FileInfo(source).Length);
             var target = FileManagement.ResolveCase(targetDir, name);
+            if (stamps.TryGetValue(name, out var stamp) && installed.ContainsKey(name) && stamp == StampOf(source, target)) {
+                installed.Remove(name);
+                continue;
+            }
             var sourceHash = HashOf(source);
             var wasInstalled = installed.Remove(name, out var installedHash);
             if (File.Exists(target)) {
                 var targetHash = HashOf(target);
                 if (targetHash == sourceHash) {
-                    if (wasInstalled) manifest.Files[name] = sourceHash;
+                    if (wasInstalled) {
+                        manifest.Files[name] = sourceHash;
+                        manifest.Stamps[name] = StampOf(source, target);
+                    }
                     continue;
                 }
                 var isUntouched = wasInstalled && targetHash == installedHash;
                 var isUpdate = loaderFiles.Contains(name) || IsPlugin(name) && new IrxModule(source).IsNewerThan(new IrxModule(target));
                 if (!isUntouched && !isUpdate) {
                     ParallelLogger.Log(wasInstalled ? $"[INFO] Keeping your changes to {name}" : $"[WARNING] {name} is already in {targetDir} and wasn't put there by Aemulus. Keeping it...");
-                    if (wasInstalled) manifest.Files[name] = installedHash!;
                     continue;
                 }
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target, true);
+            File.Copy(source, target + UnfinishedExtension);
+            File.Move(target + UnfinishedExtension, target, true);
             manifest.Files[name] = sourceHash;
+            manifest.Stamps[name] = StampOf(source, target);
+            WriteManifest(Path.Combine(targetDir, ManifestName), manifest);
             ParallelLogger.Log($"[INFO] Copied {name} to {targetDir}");
         }
 
         foreach (var (name, hash) in installed) {
+            manifest.Files.Remove(name);
+            manifest.Stamps.Remove(name);
             var target = FileManagement.ResolveCase(targetDir, name);
             if (!File.Exists(target)) continue;
-            if (HashOf(target) != hash) {
+            var isUntouched = stamps.TryGetValue(name, out var stamp) && stamp.EndsWith($"|{StampOf(target)}") || HashOf(target) == hash;
+            if (!isUntouched) {
                 ParallelLogger.Log($"[INFO] Leaving {name} in place because you changed it");
                 continue;
             }
@@ -216,5 +238,16 @@ public static class IrxPlugins {
             ParallelLogger.Log($"[INFO] IRX plugin: {entry}");
     }
 
-    private static string HashOf(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    private static string StampOf(string source, string target) => $"{source}|{StampOf(source)}|{StampOf(target)}";
+
+    private static string StampOf(string path) {
+        if (!File.Exists(path)) return "missing";
+        var file = new FileInfo(File.ResolveLinkTarget(path, true)?.FullName ?? path);
+        return $"{file.Length}:{file.LastWriteTimeUtc.Ticks}";
+    }
+
+    private static string HashOf(string path) {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
 }
