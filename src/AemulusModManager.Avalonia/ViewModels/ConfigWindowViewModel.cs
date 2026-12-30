@@ -26,6 +26,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _createIso;
     [ObservableProperty] private bool _advancedLaunchOptions;
     [ObservableProperty] private bool _hasIrxLoader;
+    [ObservableProperty] private bool _buildsBesideIso;
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;
@@ -57,6 +58,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     private string? _resolutionRoot;
 
+    public string ExeHint => ShowPcsx2 ? "With the IRX patch, mods are built in the ISO's folder" : "";
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";
     public string CheatsLabel { get; set; } = "Cheats Folder";
@@ -66,6 +68,10 @@ public partial class ConfigWindowViewModel : ObservableObject {
     public List<string> Languages { get; set; } = new();
     public List<string> CpkFormats { get; set; } = new();
     public List<string> Versions { get; set; } = new();
+
+    partial void OnHasIrxLoaderChanged(bool value) => BuildsBesideIso = value;
+
+    partial void OnBuildsBesideIsoChanged(bool value) => ShowElfPath = ShowPcsx2 && !value;
 
     partial void OnShowPcsx2Changed(bool value) => ShowPcsx2Folders();
 
@@ -77,6 +83,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     private void ShowPcsx2Folders() {
         if (!ShowPcsx2) return;
+        ShowElfPath = !BuildsBesideIso;
         ShowCheatsPath = ShowPatchesPath = ShowTexturesPath = SeparateFolders;
         var pcsx2 = Pcsx2Folder.Open(Pcsx2Path);
         if (pcsx2 == null || Resolution == null || pcsx2.Root != _resolutionRoot)

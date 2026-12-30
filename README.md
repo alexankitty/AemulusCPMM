@@ -71,7 +71,15 @@ Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon
 
 A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The build then warns if both are enabled.
 
-PCSX2 has to be started once before, so its settings exist. The loader also replaces files from `DATA`, `BTL` and `BGM`, like the HostFS patch did.
+PCSX2 has to be started once before, so its settings exist.
+
+## Where P3 FES mods are built
+With the loader installed, mods are built in the folder that holds the ISO, and the game starts from the ISO. The loader reads `irxme`, `DATA`, `BTL` and `BGM` from there, so Output Folder and ELF Path aren't needed and are hidden in config.
+
+* Aemulus only removes files that it put there and that haven't changed since. The ISO, other games and your own files stay.
+* If a mod needs a file that you already have there, yours is kept in `aemulus/backup` and comes back when the mod is off.
+* An older build in a separate output folder stays where it is, but the game doesn't use it anymore.
+* Without the loader, Output Folder and ELF Path come back with the values they had.
 
 # PCSX2 (Persona 3 FES)
 Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak and for a portable PCSX2. You can also pick it in config. Its cheats, patches and textures folders are used from there, also when you moved them in PCSX2. To use other folders, tick `Advanced` in config.

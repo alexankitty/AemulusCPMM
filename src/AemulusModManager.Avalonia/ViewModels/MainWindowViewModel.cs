@@ -84,6 +84,11 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _starting = true;
     private int _statsRequest;
     private bool _askedForLoader;
+    private bool _hasIrxLoader;
+    private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
+    private string? OutputDir => _hasIrxLoader ? IsoDir : ModPath;
+    private string? BootElf => _hasIrxLoader ? null : ElfPath;
+    private string StagingDir => Path.Combine(_dataDir, "Build");
     private string _fileStats = "";
     [ObservableProperty] private bool _bottomUpPriority;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
@@ -734,17 +739,28 @@ public partial class MainWindowViewModel : ObservableObject {
         IsBuildEnabled = false;
         IsUiEnabled = false;
         try {
-            if (string.IsNullOrEmpty(ModPath) || !Directory.Exists(ModPath)) {
+            UpdateLoaderState();
+            if (_hasIrxLoader && IsoDir == null) {
+                AppendConsole("[ERROR] ISO path not set or doesn't exist. With the IRX patch, mods are built beside the ISO.");
+                if (_dialogService != null)
+                    await _dialogService.ShowNotification("Pick the P3F ISO Path in config first. With the IRX patch, mods are built in the ISO's folder.");
+                return;
+            }
+            if (!_hasIrxLoader && (string.IsNullOrEmpty(ModPath) || !Directory.Exists(ModPath))) {
                 AppendConsole("[ERROR] Output folder not set or doesn't exist. Please configure it first.");
                 return;
             }
+
+            ModPath ??= "";
 
             // Check for base files and unpack if needed
             if (!await EnsureBaseFilesExist())
                 return;
 
             // Build package list (paths to enabled package dirs)
-            UpdateLoaderState();
+            LeaveIsoFolder();
+            if (_hasIrxLoader && Directory.Exists(StagingDir))
+                Directory.Delete(StagingDir, true);
             var packages = new List<string>();
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
@@ -776,7 +792,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var emptyPath = GetOutputPath(game);
 
                 // BuildWarning confirmation
-                if (BuildWarning && Directory.Exists(emptyPath) && Directory.EnumerateFileSystemEntries(emptyPath).Any()) {
+                if (BuildWarning && !_hasIrxLoader && Directory.Exists(emptyPath) && Directory.EnumerateFileSystemEntries(emptyPath).Any()) {
                     if (_dialogService != null) {
                         var yes = await _dialogService.ShowNotification(
                             $"Confirm DELETING THE ENTIRE CONTENTS of {emptyPath} before building?", false);
@@ -798,6 +814,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 else
                     binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
                 InstallPcsx2Files(packages, await InstallIrxPlugins(packages));
+                if (_hasIrxLoader)
+                    IsoFolder.Clear(IsoDir!);
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
                     await _dialogService.ShowNotification("Finished emptying output folder!");
@@ -806,7 +824,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
             // BuildWarning confirmation for full build
             var buildPath = GetOutputPath(game);
-            if (BuildWarning && Directory.Exists(buildPath) && Directory.EnumerateFileSystemEntries(buildPath).Any()) {
+            if (BuildWarning && !_hasIrxLoader && Directory.Exists(buildPath) && Directory.EnumerateFileSystemEntries(buildPath).Any()) {
                 if (_dialogService != null) {
                     var yes = await _dialogService.ShowNotification(
                         $"Confirm DELETING THE ENTIRE CONTENTS of {buildPath} before building?", false);
@@ -970,6 +988,8 @@ public partial class MainWindowViewModel : ObservableObject {
             // P3F uppercase
             if (game == "Persona 3 FES")
                 global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game));
+            if (_hasIrxLoader)
+                await PublishToIsoFolder();
 
             // Restore backup files from script merging
             FileMerging.ScriptCompiler.RestoreBackups(packages);
@@ -1016,7 +1036,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var cheatsDir = FolderOr(CheatsPath, pcsx2?.Cheats);
         var patchesDir = FolderOr(PatchesPath, pcsx2?.Patches);
         PnachFiles.Clean(new[] { cheatsDir, patchesDir, Config.p3fConfig?.cheatsWSPath });
-        var pcsx2Game = Pcsx2Game.Read(ElfPath, GamePath) ?? Pcsx2Game.Persona3Fes;
+        var pcsx2Game = Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes;
         var pnaches = new PnachFiles();
         pnaches.Install(packages, pcsx2Game, cheatsDir, patchesDir, irxLoader);
         var settings = new List<Pcsx2Setting>();
@@ -1079,21 +1099,23 @@ public partial class MainWindowViewModel : ObservableObject {
         if (release != null)
             IrxLoader.Uninstall(release, FindPcsx2()!);
         SetLoaderDeclined(true);
+        LeaveIsoFolder();
     }
 
     private bool HasIrxLoader() {
         var gameId = IrxRelease.GameIdOf(SelectedGame);
         var pcsx2 = FindPcsx2();
-        var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
-        return FindInstalledLoader() != null || gameId != null && pcsx2 != null && !string.IsNullOrEmpty(hostDir) && IrxLoader.IsSetUpByHand(pcsx2, Path.Combine(hostDir, IrxRelease.FolderName, gameId));
+        return FindInstalledLoader() != null || gameId != null && pcsx2 != null && IsoDir != null && IrxLoader.IsSetUpByHand(pcsx2, Path.Combine(IsoDir, IrxRelease.FolderName, gameId));
     }
 
     private bool NeedsLoader(Package package) => _allPackages.Any(other => other.path == package.path && other.needsLoader);
 
     private void UpdateLoaderState() {
-        var isMissing = _allPackages.Any(package => package.type?.HasPlugins == true) && !HasIrxLoader();
+        _hasIrxLoader = HasIrxLoader();
         foreach (var package in _allPackages)
-            package.needsLoader = isMissing && package.type?.HasPlugins == true;
+            package.needsLoader = !_hasIrxLoader && package.type?.HasPlugins == true;
+        if (IsUiEnabled)
+            IsBuildEnabled = _hasIrxLoader || !string.IsNullOrEmpty(ModPath);
         ShowStats();
     }
 
@@ -1113,6 +1135,37 @@ public partial class MainWindowViewModel : ObservableObject {
             await InstallIrxLoader(false);
     }
 
+    private void LeaveIsoFolder() {
+        var oldDir = Config.p3fConfig?.isoBuildPath;
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null || string.IsNullOrEmpty(oldDir) || oldDir == (_hasIrxLoader ? IsoDir : null)) return;
+        if (Directory.Exists(oldDir)) {
+            IsoFolder.Clear(oldDir);
+            IrxPlugins.Install(new List<string>(), gameId, oldDir, null);
+        }
+        if (!_hasIrxLoader) {
+            InstallPcsx2Files(new List<string>(), null);
+            ParallelLogger.Log("[INFO] The last build needed the IRX loader, so it was removed. Build again to use your other packages.");
+        }
+        Config.p3fConfig!.isoBuildPath = "";
+        UpdateConfig();
+    }
+
+    private async Task PublishToIsoFolder() {
+        var isoDir = IsoDir!;
+        if (Config.p3fConfig!.isoBuildPath != isoDir) {
+            if (Directory.Exists(ModPath) && Path.GetFullPath(Path.TrimEndingDirectorySeparator(ModPath)) != isoDir && Directory.EnumerateFileSystemEntries(ModPath).Any())
+                ParallelLogger.Log($"[INFO] Mods are built in the ISO's folder now. The last build in {ModPath} is still there, but the game doesn't use it anymore.");
+            Config.p3fConfig.isoBuildPath = isoDir;
+            UpdateConfig();
+        }
+        await Task.Run(() => IsoFolder.Publish(StagingDir, isoDir));
+        Directory.Delete(StagingDir, true);
+        var others = IsoFolder.FindOtherFolders(isoDir);
+        if (others.Count > 0)
+            ParallelLogger.Log($"[WARNING] {string.Join(", ", others)} beside the ISO also has files that aren't from this build. The game uses them too. If they're from an older build, delete them.");
+    }
+
     private void SetLoaderDeclined(bool declined) {
         Config.p3fConfig ??= new ConfigP3F();
         Config.p3fConfig.irxLoaderDeclined = declined;
@@ -1126,10 +1179,10 @@ public partial class MainWindowViewModel : ObservableObject {
         CheckIrxPackages();
         var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
         var release = FindInstalledLoader();
-        var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
-        if (hostDir == null) return release;
+        var hostDir = _hasIrxLoader ? IsoDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
+        if (string.IsNullOrEmpty(hostDir)) return release;
         await Task.Run(() => {
-            if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(ElfPath, GamePath));
+            if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
             IrxPlugins.Install(packages, gameId, hostDir, release);
         });
         return release;
@@ -1158,6 +1211,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private string GetOutputPath(string game) {
         var modPath = ModPath!;
         return game switch {
+            "Persona 3 FES" when _hasIrxLoader => StagingDir,
             "Persona 5" => Path.Combine(modPath, Config.p5Config?.CpkName ?? "mod"),
             "Persona 3 Portable" => Path.Combine(modPath, (Config.p3pConfig?.cpkName ?? "data.cpk").Replace(".cpk", "")),
             "Persona 4 Golden (Vita)" => Path.Combine(modPath, (Config.p4gVitaConfig?.cpkName ?? "data.cpk").Replace(".cpk", "")),
@@ -1295,7 +1349,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     break;
                 case "Persona 3 FES":
                     if (!string.IsNullOrEmpty(GamePath)) {
-                        var elf = !string.IsNullOrEmpty(ElfPath) ? ElfPath : null;
+                        var elf = !string.IsNullOrEmpty(BootElf) ? BootElf : null;
                         // PCSX2 version detection was removed, upgrade already or else.
                         var launcherName = Path.GetFileNameWithoutExtension(LauncherPath).ToLowerInvariant();
                         if (elf != null)
@@ -1347,10 +1401,10 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void OpenModDir() {
-        if (!string.IsNullOrEmpty(ModPath) && Directory.Exists(ModPath)) {
+        if (!string.IsNullOrEmpty(OutputDir) && Directory.Exists(OutputDir)) {
             try {
                 Process.Start(new ProcessStartInfo {
-                    FileName = ModPath,
+                    FileName = OutputDir,
                     UseShellExecute = true
                 });
             }
@@ -1394,6 +1448,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ShowUnpack = SelectedGame != "Persona 5 Strikers",
             ShowIrxLoader = IrxRelease.GameIdOf(SelectedGame) != null,
             HasIrxLoader = FindInstalledLoader() != null,
+            BuildsBesideIso = _hasIrxLoader,
         };
 
         switch (SelectedGame) {
@@ -1411,11 +1466,10 @@ public partial class MainWindowViewModel : ObservableObject {
             case "Persona 3 FES":
                 vm.ShowExePath = true;
                 vm.ExeLabel = "P3F ISO Path";
-                vm.ShowElfPath = true;
                 vm.ElfLabel = "P3F ELF Path";
                 vm.ShowLauncherPath = true;
                 vm.LauncherLabel = "PCSX2 Path";
-                vm.Pcsx2Game = Pcsx2Game.Read(ElfPath, GamePath) ?? Pcsx2Game.Persona3Fes;
+                vm.Pcsx2Game = Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes;
                 vm.ShowPcsx2 = true;
                 vm.SeparateFolders = new[] { CheatsPath, PatchesPath, TexturesPath }.Any(path => !string.IsNullOrEmpty(path));
                 vm.ShowAdvancedLaunch = true;

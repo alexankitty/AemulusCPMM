@@ -105,6 +105,7 @@ public class ConfigP1PSP {
 public class ConfigP3F {
     public string modDir { get; set; } = "";
     public string isoPath { get; set; } = "";
+    public string isoBuildPath { get; set; } = "";
     public string elfPath { get; set; } = "";
     public string launcherPath { get; set; } = "";
     public string pcsx2Path { get; set; } = "";

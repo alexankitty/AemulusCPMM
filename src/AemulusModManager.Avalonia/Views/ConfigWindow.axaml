@@ -39,14 +39,14 @@
     <StackPanel Margin="10" Spacing="6">
       <!-- Path fields grid -->
       <Grid ColumnDefinitions="120,*,75" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-        <!-- Output Folder (always shown) -->
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="Output Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" />
-        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding OutputFolder}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" />
-        <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseOutputClick" />
+        <!-- Output Folder (beside the ISO with the IRX loader) -->
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="Output Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding !BuildsBesideIso}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding OutputFolder}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding !BuildsBesideIso}" />
+        <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseOutputClick" IsVisible="{Binding !BuildsBesideIso}" />
 
         <!-- Exe Path -->
         <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding ExeLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowExePath}" />
-        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ExePath}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowExePath}" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ExePath}" PlaceholderText="{Binding ExeHint}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowExePath}" />
         <Button Classes="Dark" Grid.Row="1" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseExeClick" IsVisible="{Binding ShowExePath}" />
 
         <!-- ELF Path (P3F) -->
