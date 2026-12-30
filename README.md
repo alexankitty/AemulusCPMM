@@ -26,7 +26,7 @@ These are the Arch package names. A newer .NET SDK builds it too, but running yo
 
 `dotnet build src/AemulusModManager.Avalonia` builds everything. Add `-p:SkipDependencies=true` to skip the bundled tools when they are already built.
 
-`src/AemulusModManager.Avalonia/publish.sh` makes the release files.
+`src/AemulusModManager.Avalonia/publish.sh` makes the release files. Pushing a tag like `v0.5.0` builds them on GitHub with that version, and puts them in a draft release.
 
 ## Runtime
 Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `mono` and `7z` are no longer needed.

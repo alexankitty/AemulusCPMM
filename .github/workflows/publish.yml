@@ -30,7 +30,9 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 
       - name: Publish all targets
-        run: src/AemulusModManager.Avalonia/publish.sh --all
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export ReleaseVersion="${GITHUB_REF_NAME#v}"; fi
+          src/AemulusModManager.Avalonia/publish.sh --all
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
@@ -54,5 +56,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          draft: true
           generate_release_notes: true
           files: artifacts/*
