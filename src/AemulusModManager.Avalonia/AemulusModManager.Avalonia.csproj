@@ -90,7 +90,7 @@
 
     <!-- Cross-platform packages from original project -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="SharpCompress" Version="1.0.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="Octokit" Version="0.49.0" />
     <PackageReference Include="NVorbis" Version="0.10.3" />
     <PackageReference Include="CriFsV2Lib" Version="2.1.0" />

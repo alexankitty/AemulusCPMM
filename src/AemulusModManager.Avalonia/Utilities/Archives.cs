@@ -15,7 +15,7 @@ public static class Archives {
     public static bool Extract(string archivePath, string outputDir) {
         try {
             Directory.CreateDirectory(outputDir);
-            using var archive = ArchiveFactory.Open(archivePath, new ReaderOptions());
+            using var archive = ArchiveFactory.OpenArchive(archivePath, new ReaderOptions());
             if (archive.IsSolid || archive.Type == ArchiveType.SevenZip) {
                 using var reader = archive.ExtractAllEntries();
                 while (reader.MoveToNextEntry())
