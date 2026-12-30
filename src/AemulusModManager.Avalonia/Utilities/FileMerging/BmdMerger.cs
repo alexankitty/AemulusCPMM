@@ -13,7 +13,7 @@ namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 public static class BmdMerger {
     private static readonly string DataDir = AppPaths.DataDir;
 
-    public static void Merge(List<string> ModList, string game, string? language) {
+    public static void Merge(List<string> ModList, string game, string? language, MergedScripts merged) {
 
         var foundBmds = new List<string[]>();
 
@@ -28,29 +28,20 @@ public static class BmdMerger {
                 if (previousFile != null) {
                     string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                         ScriptCompiler.GetRelativePath(file, dir, game, false));
-                    MergeBmds(new[] { previousFile, file }, ogPath, game, language);
+                    MergeBmds(merged, previousFile, file, ogPath, game, language, Path.GetFileName(dir));
                 }
-                foundBmds.Add(new[] { filePath, dir, file });
+                foundBmds.Add(new[] { filePath, dir, merged.Find(file) });
             }
         }
     }
 
-    private static void MergeBmds(string[] bmds, string ogPath, string game, string? language) {
+    private static void MergeBmds(MergedScripts merged, string previousFile, string file, string ogPath, string game, string? language, string modName) {
         if (!File.Exists(ogPath)) {
             ParallelLogger.Log($"[WARNING] Cannot find {ogPath}. Make sure you have unpacked the game's files if merging is needed.");
             return;
         }
 
-        // Decompile the original and both mod BMDs to MSG text
-        var ogMessages = DecompileAndGetMessages(ogPath, game, language);
-        var messages0 = DecompileAndGetMessages(bmds[0], game, language);
-        var messages1 = DecompileAndGetMessages(bmds[1], game, language);
-
-        if (ogMessages == null || messages0 == null || messages1 == null)
-            return;
-
-        // Text-level merge using the shared MergeFiles utility
-        ScriptCompiler.MergeFiles(game, bmds, new[] { messages0, messages1 }, ogMessages, language);
+        ScriptCompiler.MergeWithPrevious(merged, previousFile, file, ogPath, game, language, modName, path => DecompileAndGetMessages(path, game, language));
     }
 
     private static Dictionary<string, string>? DecompileAndGetMessages(string bmdPath, string game, string? language) {

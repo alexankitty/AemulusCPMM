@@ -40,6 +40,7 @@ Welcome partner, you're in for a wild ride of testing this software. I don't hav
 # Known Issues
 * Creating an ISO for Persona 1 (PSP) isn't supported yet.
 * A `prebuild.bat` in a package only runs on Windows. Add a `prebuild.sh` for Linux.
+* On Linux, older versions could replace a package's own `.bf` scripts with the game's. Most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
 
 # IRX Plugins
 Persona 3 FES can load plugins made for PS2-IRX-ME. In a package, put them where they go beside the game:

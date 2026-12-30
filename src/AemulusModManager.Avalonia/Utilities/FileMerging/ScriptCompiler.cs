@@ -25,17 +25,17 @@ public static class ScriptCompiler {
         ["Persona Q2"] = ("pq2", "SJ", "V2", "V1"),
     };
 
-    private static void RunCompiler(string args) {
+    private static int RunCompiler(string args) {
         Directory.CreateDirectory(LogsDir);
-        ExternalTools.Run(ExternalTools.AtlusScriptCompiler, args, workingDir: LogsDir);
+        return ExternalTools.Run(ExternalTools.AtlusScriptCompiler, args, workingDir: LogsDir);
     }
 
-    public static void RunPm1Editor(string path, string game) {
+    public static int RunPm1Editor(string path, string game) {
         if (!GameInfo.TryGetValue(game, out var info)) {
             ParallelLogger.Log($"[ERROR] No compiler info for game {game}");
-            return;
+            return -1;
         }
-        ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { path, info.Encoding });
+        return ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { path, info.Encoding });
     }
 
     /// <summary>
@@ -56,14 +56,16 @@ public static class ScriptCompiler {
             return false;
         }
 
-        ParallelLogger.Log($"[INFO] Compiling {inFilePath}");
+        var name = $"{modName}{(modName == "" ? "" : " - ")}{Path.GetFileName(inFilePath)}";
+        var exitCode = 0;
+        ParallelLogger.Log($"[INFO] Compiling {name}");
         string extension = Path.GetExtension(outFile).ToLowerInvariant();
 
         if (extension == ".pm1") {
             var compiledFile = Path.ChangeExtension(inFilePath, "pm1");
             if (compiledFile != outFile)
                 File.Copy(outFile, compiledFile, true);
-            RunPm1Editor(inFilePath, game);
+            exitCode = RunPm1Editor(inFilePath, game);
             if (compiledFile != outFile)
                 File.Move(compiledFile, outFile, true);
         }
@@ -84,7 +86,7 @@ public static class ScriptCompiler {
                 encoding = "P5R_EFIGS";
 
             var args = $"\"{inFilePath}\" -Compile -OutFormat {outFormat} -Library {info.Library} -Encoding {encoding} -Out \"{outFile}\" -Hook";
-            RunCompiler(args);
+            exitCode = RunCompiler(args);
         }
         else if (extension == ".bmd") {
             var encoding = info.Encoding;
@@ -93,7 +95,7 @@ public static class ScriptCompiler {
                 encoding = "P5R_EFIGS";
 
             var args = $"\"{inFilePath}\" -Compile -OutFormat {info.MsgFormat} -Library {info.Library} -Encoding {encoding} -Out \"{outFile}\"";
-            RunCompiler(args);
+            exitCode = RunCompiler(args);
         }
         else {
             ParallelLogger.Log($"[ERROR] {extension} is not a supported file type");
@@ -101,18 +103,18 @@ public static class ScriptCompiler {
         }
 
         // Check if the file was written to (successfully compiled)
-        if (File.Exists(outFile) && File.GetLastWriteTime(outFile) > lastModified) {
-            ParallelLogger.Log($"[INFO] Finished compiling {inFilePath}");
+        if (exitCode == 0 && File.Exists(outFile) && File.GetLastWriteTime(outFile) > lastModified) {
+            ParallelLogger.Log($"[INFO] Finished compiling {name}");
             return true;
         }
         else {
             var logFile = Path.Combine(LogsDir, "AtlusScriptCompiler.log");
-            var newLog = Path.Combine(LogsDir, $"{modName}{(modName == "" ? "" : " - ")}{Path.GetFileName(inFilePath)}.log");
+            var newLog = Path.Combine(LogsDir, $"{name}.log");
             if (File.Exists(logFile)) {
                 if (File.Exists(newLog)) File.Delete(newLog);
                 File.Move(logFile, newLog);
             }
-            ParallelLogger.Log($"[ERROR] Error compiling {inFilePath}. Check {newLog} for details.");
+            ParallelLogger.Log($"[ERROR] Error compiling {name}. Check {newLog} for details.");
             return false;
         }
     }
@@ -186,8 +188,8 @@ public static class ScriptCompiler {
     /// Text-level merge of two MSG files against an original, then recompile.
     /// Used for BMD and PM1 merging.
     /// </summary>
-    public static void MergeFiles(string game, string[] files, Dictionary<string, string>[] messages,
-        Dictionary<string, string> ogMessages, string? language) {
+    public static bool MergeFiles(string game, string[] files, Dictionary<string, string>[] messages,
+        Dictionary<string, string> ogMessages, string? language, string modName) {
         var changedMessages = new Dictionary<string, string>();
         foreach (var ogMessage in ogMessages) {
             foreach (var messageArr in messages) {
@@ -207,14 +209,14 @@ public static class ScriptCompiler {
         }
 
         if (changedMessages.Count <= 0)
-            return;
+            return false;
 
         string msgFile = Path.ChangeExtension(files[1], "msg");
         string fileContent;
         try { fileContent = File.ReadAllText(msgFile); }
         catch (Exception e) {
             ParallelLogger.Log($"[ERROR] Error reading {msgFile}: {e.Message}");
-            return;
+            return false;
         }
 
         var newLine = fileContent.Contains("\r\n") ? "\r\n" : "\n";
@@ -225,22 +227,23 @@ public static class ScriptCompiler {
                 fileContent = fileContent.Replace($"{message.Key}{newLine}{ogMessage}", $"{message.Key}{newLine}{message.Value}");
         }
 
-        try { File.Copy(files[1], files[1] + ".back", true); }
-        catch (Exception e) {
-            ParallelLogger.Log($"[ERROR] Error backing up {files[1]}: {e.Message}");
-            return;
-        }
-
         try { File.WriteAllText(msgFile, fileContent); }
         catch (Exception e) {
             ParallelLogger.Log($"[ERROR] Error writing changes to {msgFile}: {e.Message}");
-            return;
+            return false;
         }
-        Compile(msgFile, files[1], game, language);
+        return Compile(msgFile, files[1], game, language, modName);
+    }
+
+    public static void MergeWithPrevious(MergedScripts merged, string previousFile, string file, string ogPath, string game, string? language, string modName, Func<string, Dictionary<string, string>?> getMessages) {
+        var copies = new[] { previousFile, file, ogPath }.Select(source => MergedScripts.CopyFile(source, Path.Combine(merged.AddFolder(), Path.GetFileName(source)))).ToArray();
+        var messages = copies.Select(getMessages).OfType<Dictionary<string, string>>().ToArray();
+        if (messages.Length == copies.Length && MergeFiles(game, copies[..2], messages[..2], messages[2], language, modName))
+            merged.Add(file, copies[1]);
     }
 
     /// <summary>
-    /// Restore .*.back files to their original names after merging.
+    /// Restore .*.back files to their original names.
     /// </summary>
     public static void RestoreBackups(List<string> modList) {
         foreach (string modDir in modList) {

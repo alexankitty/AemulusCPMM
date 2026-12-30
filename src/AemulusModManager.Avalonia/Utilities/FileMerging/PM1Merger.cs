@@ -12,7 +12,7 @@ namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 public static class PM1Merger {
     private static readonly string DataDir = AppPaths.DataDir;
 
-    public static void Merge(List<string> ModList, string game, string? language) {
+    public static void Merge(List<string> ModList, string game, string? language, MergedScripts merged) {
 
         var foundFiles = new List<string[]>();
 
@@ -27,27 +27,20 @@ public static class PM1Merger {
                 if (previousFile != null) {
                     string ogPath = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game),
                         ScriptCompiler.GetRelativePath(file, dir, game, false));
-                    MergePm1s(new[] { previousFile, file }, ogPath, game, language);
+                    MergePm1s(merged, previousFile, file, ogPath, game, language, Path.GetFileName(dir));
                 }
-                foundFiles.Add(new[] { filePath, dir, file });
+                foundFiles.Add(new[] { filePath, dir, merged.Find(file) });
             }
         }
     }
 
-    private static void MergePm1s(string[] files, string ogPath, string game, string? language) {
+    private static void MergePm1s(MergedScripts merged, string previousFile, string file, string ogPath, string game, string? language, string modName) {
         if (!File.Exists(ogPath)) {
             ParallelLogger.Log($"[WARNING] Cannot find {ogPath}. Make sure you have unpacked the game's files if merging is needed");
             return;
         }
 
-        var messages0 = GetPm1Messages(files[0], game);
-        var messages1 = GetPm1Messages(files[1], game);
-        var ogMessages = GetPm1Messages(ogPath, game);
-
-        if (messages0 == null || messages1 == null || ogMessages == null)
-            return;
-
-        ScriptCompiler.MergeFiles(game, files, new[] { messages0, messages1 }, ogMessages, language);
+        ScriptCompiler.MergeWithPrevious(merged, previousFile, file, ogPath, game, language, modName, path => GetPm1Messages(path, game));
     }
 
     private static Dictionary<string, string>? GetPm1Messages(string file, string game) {

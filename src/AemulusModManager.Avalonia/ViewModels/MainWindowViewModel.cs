@@ -905,16 +905,18 @@ public partial class MainWindowViewModel : ObservableObject {
                     ? (game == "Persona 5 Royal (Switch)" ? Config.p5rSwitchConfig?.language : Config.p5rConfig?.language)
                     : null;
 
+                using var scripts = new FileMerging.MergedScripts();
                 await Task.Run(() => {
-                    FileMerging.FlowMerger.Merge(packages, game, scriptLang);
-                    FileMerging.BmdMerger.Merge(packages, game, scriptLang);
-                    FileMerging.PM1Merger.Merge(packages, game, scriptLang);
+                    FileMerging.ScriptCompiler.RestoreBackups(packages);
+                    FileMerging.FlowMerger.Merge(packages, game, scriptLang, scripts);
+                    FileMerging.BmdMerger.Merge(packages, game, scriptLang, scripts);
+                    FileMerging.PM1Merger.Merge(packages, game, scriptLang, scripts);
                 });
 
                 await Task.Run(() => {
                     binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
                     AwbMerger.Merge(packages, game, path);
-                    binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
+                    binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game, scripts);
 
                     if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
@@ -990,9 +992,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game));
             if (_hasIrxLoader)
                 await PublishToIsoFolder();
-
-            // Restore backup files from script merging
-            FileMerging.ScriptCompiler.RestoreBackups(packages);
 
             buildTimer.Stop();
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");

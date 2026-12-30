@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using AemulusModManager.Avalonia.Utilities;
+using AemulusModManager.Avalonia.Utilities.FileMerging;
 using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.AwbMerging;
 using AemulusModManager.Utilities.FileMerging;
@@ -128,7 +129,7 @@ public static class binMerge {
         }
     }
 
-    public static void Unpack(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game) {
+    public static void Unpack(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game, MergedScripts? merged = null) {
         var pakPackAvailable = PAKPackHelper.IsAvailable();
         if (!pakPackAvailable) {
             ParallelLogger.Log("[WARNING] PAKPack not available - archive unpacking will be skipped, but loose files will still be copied.");
@@ -164,7 +165,7 @@ public static class binMerge {
             var cpkFolder = Path.GetFileNameWithoutExtension(cpkLang);
             string CpkPath(string path) => useCpk ? Regex.Replace(Regex.Replace(path, "data0000[0-6]", cpkFolder), "movie0000[0-2]", "movie") : path;
 
-            foreach (var file in Directory.GetFiles(mod, "*", SearchOption.AllDirectories)) {
+            foreach (var file in Directory.GetFiles(mod, "*", SearchOption.AllDirectories).Concat(merged?.FindNew(mod) ?? [])) {
                 var ext = Path.GetExtension(file).ToLower();
                 var fileName = Path.GetFileNameWithoutExtension(file).ToLower();
                 var relFromMod = Path.GetRelativePath(mod, file);
@@ -207,14 +208,14 @@ public static class binMerge {
                         }
                     }
                 }
-                CopyToOutput(file, binPath);
+                CopyToOutput(merged?.Find(file) ?? file, binPath);
             }
 
             // Copy over loose files specified by mods.aem
             foreach (var m in modList) {
                 var srcFile = FileManagement.ResolveCase(mod, m);
                 if (File.Exists(srcFile)) {
-                    CopyToOutput(srcFile, OutputPath(modDir, originalDir, CpkPath(NormalizePath(m))));
+                    CopyToOutput(merged?.Find(srcFile) ?? srcFile, OutputPath(modDir, originalDir, CpkPath(NormalizePath(m))));
                     ParallelLogger.Log($"[INFO] Copying over {srcFile} as specified by mods.aem");
                 }
             }
