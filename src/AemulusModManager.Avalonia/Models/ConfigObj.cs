@@ -143,7 +143,6 @@ public class ConfigP3F {
     public bool updateConfirm { get; set; } = true;
     public bool updateChangelog { get; set; } = true;
     public bool updateAll { get; set; } = true;
-    public bool advancedLaunchOptions { get; set; }
     public bool deleteOldVersions { get; set; }
     public bool updatesEnabled { get; set; } = true;
     public string loadout { get; set; } = "";

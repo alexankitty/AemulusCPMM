@@ -63,7 +63,6 @@ public partial class MainWindowViewModel : ObservableObject {
     public bool UpdatesEnabled { get; set; }
     public bool DeleteOldVersions { get; set; }
     public bool CreateIso { get; set; }
-    public bool AdvancedLaunchOptions { get; set; }
 
     [ObservableProperty] private string _windowTitle = "Aemulus Package Manager";
     [ObservableProperty] private ObservableCollection<DisplayedMetadata> _displayedPackages = new();
@@ -290,7 +289,7 @@ public partial class MainWindowViewModel : ObservableObject {
         // Reset optional fields
         CheatsPath = null; PatchesPath = null; Pcsx2Path = null; TexturesPath = null;
         ElfPath = null; CpkName = null; GameVersion = null; ConsolePath = null; BuildsForConsole = false;
-        EmptySND = false; UseCpk = false; CreateIso = false; AdvancedLaunchOptions = false;
+        EmptySND = false; UseCpk = false; CreateIso = false;
 
         switch (SelectedGame) {
             case "Persona 1 (PSP)":
@@ -322,7 +321,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 TexturesPath = Config.p3fConfig.texturesPath;
                 ConsolePath = Config.p3fConfig.consolePath;
                 BuildsForConsole = Config.p3fConfig.consoleBuild;
-                AdvancedLaunchOptions = Config.p3fConfig.advancedLaunchOptions;
                 BuildFinished = Config.p3fConfig.buildFinished;
                 BuildWarning = Config.p3fConfig.buildWarning;
                 UpdateChangelog = Config.p3fConfig.updateChangelog;
@@ -2040,7 +2038,6 @@ public partial class MainWindowViewModel : ObservableObject {
             EmptySND = EmptySND,
             UseCpk = UseCpk,
             CreateIso = CreateIso,
-            AdvancedLaunchOptions = AdvancedLaunchOptions,
             BuildFinished = BuildFinished,
             BuildWarning = BuildWarning,
             UpdateChangelog = UpdateChangelog,
@@ -2219,7 +2216,6 @@ public partial class MainWindowViewModel : ObservableObject {
         EmptySND = configVm.EmptySND;
         UseCpk = configVm.UseCpk;
         CreateIso = configVm.CreateIso;
-        AdvancedLaunchOptions = configVm.AdvancedLaunchOptions;
         BuildFinished = configVm.BuildFinished;
         BuildWarning = configVm.BuildWarning;
         UpdateChangelog = configVm.UpdateChangelog;
@@ -2252,7 +2248,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 Config.p3fConfig.consolePath = ConsolePath ?? "";
                 if (BuildsForConsole && !Config.p3fConfig.consoleBuild) Config.p3fConfig.pnachPluginDeclined = false;
                 Config.p3fConfig.consoleBuild = BuildsForConsole;
-                Config.p3fConfig.advancedLaunchOptions = AdvancedLaunchOptions;
                 Config.p3fConfig.buildFinished = BuildFinished;
                 Config.p3fConfig.buildWarning = BuildWarning;
                 Config.p3fConfig.updateChangelog = UpdateChangelog;

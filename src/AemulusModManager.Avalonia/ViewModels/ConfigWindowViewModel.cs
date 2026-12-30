@@ -26,7 +26,6 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _emptySND;
     [ObservableProperty] private bool _useCpk;
     [ObservableProperty] private bool _createIso;
-    [ObservableProperty] private bool _advancedLaunchOptions;
     [ObservableProperty] private bool _hasIrxLoader;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder))] private bool _buildsBesideIso;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint))] private bool _buildsForConsole;
@@ -56,7 +55,6 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showCpkFormat;
     [ObservableProperty] private bool _showVersion;
     [ObservableProperty] private bool _showCreateIso;
-    [ObservableProperty] private bool _showAdvancedLaunch;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowPcsx2Loader))] private bool _showIrxLoader;
 
     public bool ShowOutputFolder => !BuildsBesideIso && !BuildsForConsole;
@@ -129,7 +127,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     private void ShowPcsx2Folders() {
         if (!ShowPcsx2) return;
         ShowElfPath = ShowOutputFolder;
-        ShowLauncherPath = ShowAdvancedLaunch = ShowPcsx2Settings;
+        ShowLauncherPath = ShowPcsx2Settings;
         ShowCheatsPath = ShowPatchesPath = ShowTexturesPath = ShowPcsx2Settings && SeparateFolders;
         var pcsx2 = Pcsx2Folder.Open(Pcsx2Path);
         DefaultCheats = pcsx2?.Cheats ?? "";
