@@ -134,20 +134,31 @@ public static class IrxLoader {
     }
 
     private static List<string> FindConflictingLabels(IrxRelease release, string patchPath) {
-        var loaderAddresses = ReadAddresses(release.PatchPath).Select(patch => patch.Address).ToHashSet();
-        return ReadAddresses(patchPath).Where(patch => loaderAddresses.Contains(patch.Address)).Select(patch => patch.Label).Distinct().Order(StringComparer.Ordinal).ToList();
+        var loaderBytes = ReadPatches(release.PatchPath).SelectMany(patch => (patch.Bytes ?? []).Select((value, offset) => (Address: patch.Address + offset, value))).ToLookup(entry => entry.Address, entry => entry.value);
+        return ReadPatches(patchPath).Where(patch => patch.Bytes?.Where((value, offset) => loaderBytes[patch.Address + offset].Any(loaderValue => loaderValue != value)).Any() ?? loaderBytes.Contains(patch.Address)).Select(patch => patch.Label).Distinct().Order(StringComparer.Ordinal).ToList();
     }
 
-    private static List<(string Label, int Address)> ReadAddresses(string patchPath) {
-        var result = new List<(string, int)>();
+    private static List<(string Label, int Address, byte[]? Bytes)> ReadPatches(string patchPath) {
+        var result = new List<(string, int, byte[]?)>();
         var label = "";
         foreach (var line in File.ReadLines(patchPath)) {
             var section = Regex.Match(line, @"^\s*\[(.+)\]");
             if (section.Success) label = section.Groups[1].Value.Trim();
-            var patch = Regex.Match(line, @"^\s*patch\s*=\s*\d+\s*,\s*EE\s*,\s*[0-9A-F]?([0-9A-F]{7})\s*,", RegexOptions.IgnoreCase);
-            if (patch.Success) result.Add((label, Convert.ToInt32(patch.Groups[1].Value, 16)));
+            var patch = Regex.Match(line, @"^\s*patch\s*=\s*\d+\s*,\s*EE\s*,\s*([0-9A-F]?)([0-9A-F]{7})\s*,\s*(\w+)\s*,\s*([0-9A-F]{1,16})?", RegexOptions.IgnoreCase);
+            if (patch.Success) result.Add((label, Convert.ToInt32(patch.Groups[2].Value, 16), ReadBytes(patch.Groups[1].Value, patch.Groups[3].Value.ToLowerInvariant(), patch.Groups[4].Value)));
         }
         return result;
+    }
+
+    private static byte[]? ReadBytes(string code, string type, string value) {
+        var size = (type, code) switch {
+            ("byte", _) or ("extended", "" or "0") => 1,
+            ("short", _) or ("extended", "1") => 2,
+            ("word", _) or ("extended", "2") => 4,
+            ("double", _) => 8,
+            _ => 0
+        };
+        return size == 0 || value == "" ? null : BitConverter.GetBytes(Convert.ToUInt64(value, 16))[..size];
     }
 
     private static string GameSettingsPath(IrxRelease release, Pcsx2Folder pcsx2) => pcsx2.GameSettingsPath(new Pcsx2Game(release.Serial, release.Crc));
