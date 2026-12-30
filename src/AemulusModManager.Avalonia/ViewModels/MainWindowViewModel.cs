@@ -91,6 +91,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private const long NeutrinoWork = 200_000_000;
     private const long LaterWork = 2_000_000_000;
     private bool _askedForLoader;
+    private bool _checkedLoader;
     private readonly HashSet<string> _addedPackages = new();
     private Task _replacing = Task.CompletedTask;
     private bool _hasIrxLoader;
@@ -1218,15 +1219,38 @@ public partial class MainWindowViewModel : ObservableObject {
         return release != null && pcsx2 != null && IrxLoader.IsInstalled(release, pcsx2) ? release : null;
     }
 
-    private async Task<string?> GetLoaderArchive() {
-        var url = Config.p3fConfig?.irxLoaderUrl;
-        if (string.IsNullOrEmpty(url))
-            return _dialogService == null ? null : await _dialogService.ShowOpenFileDialog("Select PS2-IRX-ME Release", "Zip archive", "*.zip");
-        ParallelLogger.Log($"[INFO] Downloading the IRX loader from {url}");
-        var path = Path.Combine(Directory.CreateTempSubdirectory("aemulus-irx-").FullName, "loader.zip");
-        using var client = new HttpClient();
-        await File.WriteAllBytesAsync(path, await client.GetByteArrayAsync(url));
-        return path;
+    private async Task<List<string>> GetLoaderArchives(string folder) {
+        var problem = "";
+        try {
+            if (await IrxDownload.FindNewest(Config.p3fConfig?.irxLoaderUrl) is { } download) {
+                ParallelLogger.Log($"[INFO] Downloading the IRX loader {download.Version}");
+                return await download.Fetch(folder);
+            }
+            problem = "has no release yet";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException) {
+            ParallelLogger.Log($"[WARNING] Couldn't download the IRX loader ({ex.Message})");
+            problem = "couldn't be downloaded";
+        }
+        if (_dialogService == null || !await _dialogService.ShowNotification($"PS2-IRX-ME {problem}.\n\nPick its zip?", false, "IRX Loader")) return new();
+        return await _dialogService.ShowOpenFileDialog("Select PS2-IRX-ME Release", "Zip archive", "*.zip") is { } picked ? [picked] : new();
+    }
+
+    private async Task CheckForLoaderUpdate() {
+        if (_dialogService == null || _checkedLoader || !UpdatesEnabled || IrxRelease.GameIdOf(SelectedGame) == null || FindLoader() is not { } loader) return;
+        _checkedLoader = true;
+        try {
+            if (await IrxDownload.FindNewest(Config.p3fConfig?.irxLoaderUrl) is not { Version: not "" } newest || newest.Version == Config.p3fConfig?.irxLoaderSkipped || loader.Version != "" && !PackageVersion.IsNewer(newest.Version, loader.Version)) return;
+            if (await _dialogService.ShowNotification($"PS2-IRX-ME {newest.Version} is out.\n\nUpdate?", false, "IRX Loader")) {
+                await InstallIrxLoader(true);
+                return;
+            }
+            Config.p3fConfig!.irxLoaderSkipped = newest.Version;
+            UpdateConfig();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) {
+            ParallelLogger.Log($"[INFO] Couldn't check for a newer IRX loader ({ex.Message})");
+        }
     }
 
     public async Task<bool> InstallIrxLoader(bool replace) {
@@ -1237,19 +1261,19 @@ public partial class MainWindowViewModel : ObservableObject {
             ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Set it in config");
             return false;
         }
+        var folder = Directory.CreateTempSubdirectory("aemulus-irx-").FullName;
         try {
             var release = replace ? null : IrxRelease.Load(gameId);
             if (release == null) {
-                var archive = await GetLoaderArchive();
-                if (archive == null) return false;
-                release = IrxRelease.Import(archive, gameId, out var problem);
-                if (release == null && _dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} {problem}", true, "IRX Loader");
+                var archives = await GetLoaderArchives(folder);
+                if (archives.Count == 0) return false;
+                release = IrxRelease.Import(archives, gameId, out var problem);
+                if (release == null && _dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archives[0])} {problem}", true, "IRX Loader");
             }
             if (release == null || pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return false;
         }
-        catch (HttpRequestException ex) {
-            ParallelLogger.Log($"[ERROR] Couldn't download the IRX loader ({ex.Message})");
-            return false;
+        finally {
+            Directory.Delete(folder, true);
         }
         if (BuildsForConsole) UpdateLoaderState();
         else SetLoaderDeclined(false);
@@ -1258,7 +1282,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task<string> AddLoader(string archive) {
         if (IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return "is an IRX loader. Add it in Persona 3 FES";
-        if (IrxRelease.Import(archive, gameId, out var problem) is not { } release) return problem;
+        if (IrxRelease.Import([archive], gameId, out var problem) is not { } release) return problem;
         var pcsx2 = BuildsForConsole ? null : FindPcsx2();
         if (pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return "couldn't be installed. Check log for details";
         if (pcsx2 != null) SetLoaderDeclined(false);
@@ -1380,7 +1404,7 @@ public partial class MainWindowViewModel : ObservableObject {
             return;
         }
         var needsToolchain = IrxBuilder.FindToolchain() == null;
-        var question = $"Rebuild {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}{(HasSdkSource ? "" : "\n\nPick your PS2-IRX-ME repository next.")}";
+        var question = $"Rebuild {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}";
         if (!await _dialogService.ShowNotification(question, false, "Rebuild IRX")) return;
 
         IsUiEnabled = false;
@@ -1393,7 +1417,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var folder = IrxBuilder.PrepareSource(source, PackageDirOf(package), download, workDir);
                 return plugins.Select(plugin => (Plugin: plugin, Folder: IrxBuilder.FindSource(plugin, plugins.Count == 1, folder, workDir))).ToList();
             });
-            if (!await PrepareSdk(workDir)) return;
+            await PrepareSdk(workDir, loader);
             if (needsToolchain) {
                 var archive = await DownloadWithProgress(IrxBuilder.ToolchainUrl, Path.Combine(workDir, "ps2dev.tar.gz"), "PS2 compiler");
                 AppendConsole("[INFO] Unpacking the PS2 compiler...");
@@ -1425,30 +1449,24 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    private string SdkUrl => Config.p3fConfig?.irxSdkUrl ?? "";
-
-    private bool HasSdkSource => SdkUrl != "" || IrxBuilder.HasSdk || IrxBuilder.IsSdk(Config.p3fConfig?.irxSdkPath ?? "");
-
-    private async Task<bool> PrepareSdk(string workDir) {
+    private async Task PrepareSdk(string workDir, IrxRelease loader) {
         var folder = Config.p3fConfig?.irxSdkPath ?? "";
-        if (IrxBuilder.IsSdk(folder)) {
+        if (IrxBuilder.IsSdk(folder) && !PackageVersion.IsNewer(loader.Version, IrxBuilder.VersionOf(folder))) {
             await Task.Run(() => IrxBuilder.InstallSdk(folder));
-            return true;
+            return;
         }
-        if (SdkUrl != "") {
-            var archive = await DownloadWithProgress(SdkUrl, Path.Combine(workDir, "sdk.zip"), "PS2-IRX-ME");
-            await Task.Run(() => IrxBuilder.InstallSdk(IrxBuilder.PrepareSource(new IrxSource(SdkUrl, SdkUrl, ""), "", archive, Directory.CreateDirectory(Path.Combine(workDir, "sdk")).FullName)));
-            return true;
+        if (IrxBuilder.HasSdk && loader.Version != "" && IrxBuilder.SdkVersion == loader.Version) return;
+        foreach (var url in IrxDownload.SourcesOf(Config.p3fConfig?.irxSdkUrl, loader.Version)) {
+            try {
+                var archive = await DownloadWithProgress(url, Path.Combine(workDir, "sdk.zip"), "PS2-IRX-ME");
+                await Task.Run(() => IrxBuilder.InstallSdk(IrxBuilder.PrepareSource(new IrxSource(url, url, ""), "", archive, Directory.CreateDirectory(Path.Combine(workDir, "sdk")).FullName)));
+                return;
+            }
+            catch (HttpRequestException ex) {
+                ParallelLogger.Log($"[WARNING] Couldn't download {url} ({ex.Message})");
+            }
         }
-        if (IrxBuilder.HasSdk) return true;
-        var picked = await _dialogService!.ShowOpenFolderDialog("Select PS2-IRX-ME Repository");
-        if (picked == null) return false;
-        if (!IrxBuilder.IsSdk(picked)) throw new InvalidDataException($"{picked} isn't PS2-IRX-ME 0.10.0 or newer");
-        Config.p3fConfig ??= new ConfigP3F();
-        Config.p3fConfig.irxSdkPath = picked;
-        UpdateConfig();
-        await Task.Run(() => IrxBuilder.InstallSdk(picked));
-        return true;
+        if (!IrxBuilder.HasSdk) throw new InvalidDataException("PS2-IRX-ME couldn't be downloaded");
     }
 
     private async Task<string> DownloadWithProgress(string url, string path, string name) {
@@ -1818,6 +1836,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private async Task AskForIrxLoader() {
+        await CheckForLoaderUpdate();
         if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && package.platformProblem == "" && !package.hidden)) return;
         _askedForLoader = true;
         if (await _dialogService.ShowNotification("Your IRX mods need the IRX patch.\n\nInstall it in PCSX2?", false, "No IRX Patch Present"))
@@ -1870,7 +1889,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await _dialogService.ShowNotification("Set PS2 Folder in config.", true, "PS2 Folder Missing");
             return false;
         }
-        if (_hasIrxLoader || _dialogService != null && await _dialogService.ShowNotification("PS2 builds need PS2-IRX-ME.\n\nPick its release?", false, "IRX Loader Missing") && await InstallIrxLoader(false)) return true;
+        if (_hasIrxLoader && Directory.Exists(FindLoader()?.NeutrinoDir) || _dialogService != null && await _dialogService.ShowNotification($"PS2 builds need PS2-IRX-ME{(_hasIrxLoader ? "'s console.zip" : "")}.\n\nInstall it?", false, "IRX Loader Missing") && await InstallIrxLoader(_hasIrxLoader)) return true;
         AppendConsole("[ERROR] The IRX loader isn't installed");
         return false;
     }
@@ -2907,7 +2926,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var problems = new List<string>();
         var fetchDir = "";
 
-        foreach (var name in fileList) {
+        foreach (var name in fileList.OrderBy(IrxRelease.IsConsoleOnly)) {
             var file = name;
             if (RemoteFiles.IsUrl(name)) {
                 if (fetchDir == "") fetchDir = Directory.CreateTempSubdirectory("aemulus-remote-").FullName;

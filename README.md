@@ -74,7 +74,7 @@ The `Type` column shows what a package holds:
 | IRX | Plugins in `irxme/p3fes` |
 | IRX + HostFS | Plugins, and other files that are built like any other package's |
 
-Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and the button in their description installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and the button in their description installs the patch. Aemulus downloads the newest [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me/releases) for it, asks when there is a newer one, and also takes its zips when you drop them in. It adds the patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
 
 A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The list and the build then warn if both are on.
 
@@ -119,7 +119,7 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 ## Building for a PS2
 This is experimental, and parts of it are still being developed. Tick `Console Build` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
 
-The game is started by [Neutrino](https://github.com/ps2max32/neutrino). Each build looks for its newest version, betas included, and downloads it when you don't have it yet. Without internet it uses the last one it downloaded. The loader has to be the PS2-IRX-ME release for Aemulus, `ps2-irx-me-for-aemulus.zip`. This is what you get:
+The game is started by [Neutrino](https://github.com/ps2max32/neutrino). Each build looks for its newest version, betas included, and downloads it when you don't have it yet. Without internet it uses the last one it downloaded. The loader comes from the same PS2-IRX-ME release as for PCSX2. When you add its zips yourself, add both, `pcsx2` and `console`. This is what you get:
 
 ```
 PS2 Folder/
@@ -159,7 +159,7 @@ A package shows it in orange when its IRX or RAM file doesn't work with the inst
 
 * It's a folder in the package, a GitHub repository like `https://github.com/author/mymod` or a folder in one, or a link to a `.zip`, `.7z` or `.rar`.
 * For `mymod.irx`, the source is in a folder called `mymod`. A mod with one plugin can also have it right where the link points. It has to be C++ for PS2-IRX-ME 0.10.0 or later, because the build tool can't use older source in C.
-* It works on Linux for now. It asks before it downloads ps2dev's compiler (275 MB, once), and for your copy of the PS2-IRX-ME repository. When `PS2DEV` is set, it uses that compiler. Making the build tool the first time also needs `g++` 13 or later.
+* It works on Linux for now. It asks before it downloads ps2dev's compiler (275 MB, once), and downloads PS2-IRX-ME's source for the loader you have. When `PS2DEV` is set, it uses that compiler. Making the build tool the first time also needs `g++` 13 or later.
 * Only PS2-IRX-ME's own build tool runs, never a Makefile or script of the mod. A normal build never compiles anything.
 * The package itself isn't changed. The rebuilt file is used until the mod is updated, or until you pick `Use Original IRX`.
 

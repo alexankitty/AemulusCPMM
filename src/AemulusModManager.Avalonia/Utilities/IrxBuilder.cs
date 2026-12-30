@@ -44,11 +44,15 @@ public static class IrxBuilder {
         }
     }
 
+    public static string SdkVersion => VersionOf(SdkDir);
+
+    public static string VersionOf(string sdk) => File.Exists(Path.Combine(sdk, "VERSION")) ? File.ReadAllText(Path.Combine(sdk, "VERSION")).Trim() : "";
+
     public static void InstallSdk(string folder) {
         if (Path.GetFullPath(folder) == SdkDir) return;
         var tool = Path.Combine(SdkDir, ToolName);
         var keptTool = $"{SdkDir}.tool";
-        if (File.Exists(tool)) File.Move(tool, keptTool, true);
+        if (File.Exists(tool) && VersionOf(folder) == SdkVersion) File.Move(tool, keptTool, true);
         if (Directory.Exists(SdkDir)) Directory.Delete(SdkDir, true);
         foreach (var entry in Directory.GetDirectories(folder).Where(entry => !Path.GetFileName(entry).StartsWith('.') && !SkippedSdkFolders.Contains(Path.GetFileName(entry))))
             CopyFolder(entry, Path.Combine(SdkDir, Path.GetFileName(entry)));
