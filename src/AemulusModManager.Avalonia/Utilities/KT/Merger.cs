@@ -148,7 +148,7 @@ namespace AemulusModManager.Utilities.KT {
                 }
 
                 // Copy over .files, hashing them when neccessary
-                foreach (var file in Directory.GetFiles(dataDir, "*", SearchOption.AllDirectories)) {
+                foreach (var file in Directory.GetFiles(dataDir, "*", SearchOption.AllDirectories).Where(file => !FileManagement.IsVersionControl(Path.GetRelativePath(dataDir, file)))) {
                     string fileName = Path.GetFileName(file);
                     if (Path.GetExtension(file).ToLower() != ".file")
                         fileName = Hash(Path.GetFileName(file));

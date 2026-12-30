@@ -19,7 +19,7 @@ public static class ConsoleFolder {
 
     public static List<string> FindPcsx2Parts(string package, bool usesPnach) => Pcsx2Folders.Where(folder => !(usesPnach && IsPnachFolder(folder)) && HasFiles(FileManagement.ResolveCase(package, folder))).ToList();
 
-    public static bool HasOtherParts(string package, bool usesPnach) => Directory.GetDirectories(package).Any(folder => (!Pcsx2Folders.Contains(Path.GetFileName(folder).ToLowerInvariant()) || usesPnach && IsPnachFolder(Path.GetFileName(folder))) && HasFiles(folder));
+    public static bool HasOtherParts(string package, bool usesPnach) => Directory.GetDirectories(package).Any(folder => (!Pcsx2Folders.Contains(Path.GetFileName(folder).ToLowerInvariant()) || usesPnach && IsPnachFolder(Path.GetFileName(folder))) && !FileManagement.IsVersionControl(Path.GetFileName(folder)) && HasFiles(folder));
 
     public static void Check(string hostDir) {
         if (!Directory.Exists(hostDir)) return;

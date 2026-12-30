@@ -175,6 +175,7 @@ public static class binMerge {
 
                 // Skip metadata/excluded files
                 if (SkipExtensions.Contains(ext)) continue;
+                if (FileManagement.IsVersionControl(relFromMod)) continue;
                 if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) continue;
                 if (fileName == "preview") continue;
                 if (hasPlugins && !relFromMod.Contains(Path.DirectorySeparatorChar)) continue;

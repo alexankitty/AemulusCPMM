@@ -59,6 +59,8 @@ public static class FileManagement {
         return Directory.GetFiles(directory, pattern, options);
     }
 
+    public static bool IsVersionControl(string relativePath) => relativePath.Split('/', '\\').Any(part => part.StartsWith(".git", StringComparison.OrdinalIgnoreCase) || part.ToLowerInvariant() is ".svn" or ".hg");
+
     public static string[] ReadIgnoreList(string mod) {
         var ignoreFile = ResolveCase(mod, "Ignore.aem");
         if (!File.Exists(ignoreFile)) return Array.Empty<string>();

@@ -13,6 +13,6 @@ public record PackageType(string Name, string Description, bool HasPlugins = fal
     public static PackageType Find(string package, string gameId) {
         var pluginDir = FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId);
         if (!Directory.Exists(pluginDir)) return Legacy;
-        return Directory.GetDirectories(package).Any(folder => !Path.GetFileName(folder).Equals(IrxRelease.FolderName, StringComparison.OrdinalIgnoreCase) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any()) ? IrxWithFiles : Irx;
+        return Directory.GetDirectories(package).Any(folder => !Path.GetFileName(folder).Equals(IrxRelease.FolderName, StringComparison.OrdinalIgnoreCase) && !FileManagement.IsVersionControl(Path.GetFileName(folder)) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any()) ? IrxWithFiles : Irx;
     }
 }

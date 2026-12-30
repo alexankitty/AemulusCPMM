@@ -123,7 +123,7 @@ public static class IrxPlugins {
     private static void CollectFiles(string pluginDir, Dictionary<string, string> files, Dictionary<string, string> lines, HashSet<string> loaderFiles) {
         if (!Directory.Exists(pluginDir)) return;
         var listPath = FileManagement.ResolveCase(pluginDir, ListName);
-        foreach (var file in Directory.GetFiles(pluginDir, "*", SearchOption.AllDirectories).Where(file => file != listPath).Order(StringComparer.Ordinal))
+        foreach (var file in Directory.GetFiles(pluginDir, "*", SearchOption.AllDirectories).Where(file => file != listPath && !FileManagement.IsVersionControl(Path.GetRelativePath(pluginDir, file))).Order(StringComparer.Ordinal))
             if (!loaderFiles.Contains(Path.GetRelativePath(pluginDir, file)))
                 AddFile(files, Path.GetRelativePath(pluginDir, file), IsPlugin(file) ? RebuiltIrx.Find(file) ?? file : file);
 
