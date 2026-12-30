@@ -29,7 +29,7 @@ These are the Arch package names. A newer .NET SDK builds it too, but running yo
 `src/AemulusModManager.Avalonia/publish.sh` makes the release files. Pushing a tag like `v0.5.0` builds them on GitHub with that version, and puts them in a draft release.
 
 ## Runtime
-Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `mono` and `7z` are no longer needed.
+Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `wine` for packages that only have a `prebuild.bat`, because the build stops without it. A package that also has a `prebuild.sh` uses that instead. `mono` and `7z` are no longer needed.
 
 Windows: A not broken OS, idk.
 
@@ -39,7 +39,6 @@ Welcome partner, you're in for a wild ride of testing this software. I don't hav
 
 # Known Issues
 * Creating an ISO for Persona 1 (PSP) isn't supported yet.
-* A `prebuild.bat` in a package only runs on Windows. Add a `prebuild.sh` for Linux.
 * On Linux, older versions could replace a package's own `.bf` scripts with the game's. Most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
 
 # IRX Plugins

@@ -54,6 +54,8 @@ public static class ExternalTools {
         info.UseShellExecute = false;
         info.RedirectStandardOutput = true;
         info.RedirectStandardError = true;
+        info.RedirectStandardInput = true;
+        info.Environment.TryAdd("WINEDEBUG", "-all");
         info.WorkingDirectory = workingDir ?? "";
 
         using var process = new Process { StartInfo = info };
@@ -65,6 +67,7 @@ public static class ExternalTools {
         };
         try {
             process.Start();
+            process.StandardInput.Close();
         }
         catch (Exception ex) {
             ParallelLogger.Log($"[ERROR] Couldn't run {info.FileName} ({ex.Message})");
@@ -78,20 +81,31 @@ public static class ExternalTools {
         return process.ExitCode;
     }
 
+    private static string? Wine => FindInPath("wine", "wine64");
+
+    private static string WineFolder => Environment.GetEnvironmentVariable("WINEPREFIX") is { Length: > 0 } folder ? folder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".wine");
+
+    private static string? FindPrebuild(string mod) {
+        var names = OperatingSystem.IsWindows() ? new[] { "prebuild.bat" } : new[] { "prebuild.sh", "prebuild.bat" };
+        var script = names.Select(name => FileManagement.ResolveCase(mod, name)).FirstOrDefault(File.Exists);
+        return script != null && new FileInfo(script).Length > 0 ? script : null;
+    }
+
+    private static bool NeedsWine(string script) => !OperatingSystem.IsWindows() && Path.GetExtension(script).Equals(".bat", StringComparison.OrdinalIgnoreCase);
+
+    public static List<string> FindModsWithoutWine(IEnumerable<string> mods) => Wine != null ? new() : mods.Where(mod => FindPrebuild(mod) is { } script && NeedsWine(script)).ToList();
+
     public static void RunPrebuild(string mod) {
-        var isWindows = OperatingSystem.IsWindows();
-        var script = FileManagement.ResolveCase(mod, isWindows ? "prebuild.bat" : "prebuild.sh");
-        if (!File.Exists(script)) {
-            if (!isWindows && File.Exists(FileManagement.ResolveCase(mod, "prebuild.bat")))
-                ParallelLogger.Log($"[WARNING] {mod} only has a prebuild.bat, which needs Windows. Skipping it...");
-            return;
-        }
-        if (new FileInfo(script).Length == 0) return;
+        if (FindPrebuild(mod) is not { } script) return;
 
         ParallelLogger.Log($"[INFO] Running {script}...");
         var folder = Path.GetFullPath(mod);
-        if (isWindows)
+        if (OperatingSystem.IsWindows())
             Run(Path.GetFullPath(script), "", workingDir: folder);
+        else if (NeedsWine(script)) {
+            if (!Directory.Exists(WineFolder)) ParallelLogger.Log("[INFO] Wine sets itself up the first time. It may ask to install Mono, and the build waits for your answer.");
+            Run(Wine ?? "wine", new[] { "cmd", "/c", Path.GetFileName(script) }, line => ParallelLogger.Log($"[INFO] {line}"), folder);
+        }
         else
             Run("/bin/sh", new[] { Path.GetFullPath(script) }, workingDir: folder);
         ParallelLogger.Log($"[INFO] Finished running {script}!");

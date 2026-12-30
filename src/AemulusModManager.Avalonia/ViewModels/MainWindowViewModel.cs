@@ -746,6 +746,15 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private async Task<bool> CheckPrebuilds(List<string> packages) {
+        var names = ExternalTools.FindModsWithoutWine(packages).Select(mod => Path.GetFileName(mod)).ToList();
+        if (names.Count == 0) return true;
+        AppendConsole($"[ERROR] Wine isn't installed, and {string.Join(", ", names)} can't be built without it, because of a prebuild.bat. Nothing was built.");
+        if (_dialogService != null)
+            await _dialogService.ShowNotification($"Nothing was built. These mods need Wine for their prebuild.bat:\n{string.Join('\n', names)}\n\nInstall Wine, or turn them off.");
+        return false;
+    }
+
     [RelayCommand]
     private async Task Build() {
         AppendConsole($"[INFO] Building for {SelectedGame}...");
@@ -773,9 +782,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 return;
 
             // Build package list (paths to enabled package dirs)
-            LeaveIsoFolder();
-            if (_hasIrxLoader && Directory.Exists(StagingDir))
-                Directory.Delete(StagingDir, true);
             var packages = new List<string>();
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
@@ -802,6 +808,10 @@ public partial class MainWindowViewModel : ObservableObject {
             WarnAboutDependencies();
             _neutrinoVersion = "";
             var consoleReport = BuildsForConsole ? LeaveOutPcsx2Mods(packages) : "";
+            if (!await CheckPrebuilds(packages)) return;
+            LeaveIsoFolder();
+            if (_hasIrxLoader && Directory.Exists(StagingDir))
+                Directory.Delete(StagingDir, true);
             if (!BottomUpPriority)
                 packages.Reverse();
 
