@@ -386,6 +386,9 @@
                                             <MenuItem Header="Open Package Folder" Command="{Binding OpenPackageFolderCommand}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-folder-open" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
+                                            <MenuItem Header="Configure" Command="{Binding ConfigurePackageCommand}" IsVisible="{Binding HasPackageSettings}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-sliders" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
                                             <MenuItem Header="Edit Metadata" Command="{Binding EditPackageMetadataCommand}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-pen" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>

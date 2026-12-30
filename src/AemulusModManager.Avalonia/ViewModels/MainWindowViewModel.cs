@@ -92,6 +92,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private string StagingDir => Path.Combine(_dataDir, "Build");
     private string _fileStats = "";
     [ObservableProperty] private bool _bottomUpPriority;
+    [ObservableProperty] private bool _hasPackageSettings;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
@@ -1887,6 +1888,22 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private string PackageDirOf(DisplayedMetadata package) => Path.Combine(_dataDir, "Packages", SelectedGame, package.path);
+
+    [RelayCommand]
+    private async Task ConfigurePackage() {
+        if (SelectedPackage == null || _dialogService == null || IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return;
+        var package = PackageDirOf(SelectedPackage);
+        var settings = ModSettings.Load(gameId);
+        if (!string.IsNullOrEmpty(HostDir))
+            IrxPlugins.AdoptChanges(package, gameId, HostDir, settings);
+        var window = new Views.ModSettingsWindow(new ModSettingsViewModel(package, SelectedPackage.name, SelectedGame, gameId, settings));
+        var name = SelectedPackage.name;
+        await window.ShowDialog(_dialogService.OwnerWindow);
+        if (window.IsSaved)
+            ParallelLogger.Log($"[INFO] Saved the settings of {name}. Build to use them in the game");
+    }
+
     [RelayCommand]
     private async Task EditPackageMetadata() {
         if (SelectedPackage == null || string.IsNullOrEmpty(SelectedPackage.path)) return;
@@ -2300,6 +2317,7 @@ public partial class MainWindowViewModel : ObservableObject {
     partial void OnSelectedPackageChanged(DisplayedMetadata? value) {
         Description = value?.description ?? "";
         LoadPreviewImage(value);
+        HasPackageSettings = value?.type?.HasPlugins == true && IrxRelease.GameIdOf(SelectedGame) is { } gameId && ModSettingsViewModel.HasSettings(PackageDirOf(value), gameId);
     }
 
     private static readonly Lazy<Bitmap?> _placeholderImage_dark = new(() => {

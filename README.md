@@ -57,7 +57,7 @@ MyPackage/
 * `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` is loaded.
 * Libraries another plugin needs are loaded first. When two packages bring the same library, the newer one is used.
 * Loose files in the package's top folder, like a readme, aren't copied to the game.
-* Changes you make to settings files and to `plugins.txt` beside the game are kept.
+* Changes you make to `.toml` files and to `plugins.txt` beside the game are kept as your settings, also when the mod is updated. Other files you change are left alone.
 
 The `Type` column shows what a package holds:
 
@@ -75,6 +75,32 @@ A plugin that does the same as an older package can name it in its `Package.xml`
 PCSX2 has to be started once before, so its settings exist.
 
 A package can also bring a Vulkan layer that shows movies over the game, in `irxme/p3fes/movies` with a `movie_layer.json`. When such a package is built, Aemulus starts PCSX2 with it. On Linux that works with the AppImage or a PCSX2 from your distribution, but not with a Flatpak, and PCSX2 can't be set to OpenGL.
+
+## Settings of IRX mods
+Right-click a package and pick `Configure` to change its settings. It shows every setting in the `.toml` files in `irxme/p3fes`, with the comment above it as the explanation. What you change is saved apart from the package and used from the next build on. Two packages with the same settings file share their settings.
+
+A package can add a `Settings.xml` beside its `Package.xml` for better names, lists of choices, and the options of a plugin in `plugins.txt`:
+
+```xml
+<Settings>
+  <File path="mymod.toml">
+    <Setting key="sound.language" name="Language">
+      <Choice value="english" name="English" />
+      <Choice value="japanese" name="Japanese" />
+    </Setting>
+    <Group name="Advanced">
+      <Setting key="sound.volume" name="Volume" help="In percent" min="0" max="100" step="5" />
+    </Group>
+  </File>
+  <Plugin path="myplugin.irx">
+    <Setting option="-border" name="Black border" />
+  </Plugin>
+</Settings>
+```
+
+* `path` is the file's place in `irxme/p3fes`, and `key` is the table and the name of a setting. Only `path`, and `key` or `option`, are needed.
+* Settings you don't list are still there, under `Other settings`.
+* A `Setting` without `option` can pick between options of a plugin: give each `Choice` the options as its `value`, or an empty one for none.
 
 ## Where P3 FES mods are built
 With the loader installed, mods are built in the folder that holds the ISO, and the game starts from the ISO. The loader reads `irxme`, `DATA`, `BTL` and `BGM` from there, so Output Folder and ELF Path aren't needed and are hidden in config.
