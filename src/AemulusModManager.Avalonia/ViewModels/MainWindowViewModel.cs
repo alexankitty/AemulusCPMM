@@ -716,7 +716,7 @@ public partial class MainWindowViewModel : ObservableObject {
             }
             var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, _lastLoadout, false);
             await window.ShowDialog(_dialogService.OwnerWindow);
-            var name = window.LoadoutName?.Trim() ?? "";
+            var name = window.ResultName?.Trim() ?? "";
             if (string.IsNullOrEmpty(name)) {
                 SelectedLoadout = _lastLoadout;
                 return;

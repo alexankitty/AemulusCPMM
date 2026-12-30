@@ -76,6 +76,10 @@ public partial class CreateEditLoadoutWindow : Window {
         string configPath = Path.Combine(
                 Utilities.AppPaths.ConfigDir,
                 _game, $"{NameBox.Text}.xml");
+        if (NameBox.Text.IndexOfAny(Path.GetInvalidFileNameChars()) is >= 0 and var index) {
+            await new NotificationBox(_dialogVm, $"A loadout name can't have {NameBox.Text[index]} in it, try another one.").ShowDialog(this);
+            return;
+        }
         //validation
         if (NameBox.Text == "Add new loadout") {
             ParallelLogger.Log("[ERROR] Invalid loadout name, try another one.");
