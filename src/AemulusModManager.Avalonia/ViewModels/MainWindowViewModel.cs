@@ -2252,7 +2252,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (files.Count == 0) return;
 
         var paths = files
-            .Select(f => f.TryGetLocalPath())
+            .Select(f => f.TryGetLocalPath() ?? f.Path.OriginalString)
             .Where(p => !string.IsNullOrEmpty(p))
             .ToArray();
 
@@ -2551,8 +2551,17 @@ public partial class MainWindowViewModel : ObservableObject {
         var game = SelectedGame;
         var packagesDir = Path.Combine(_dataDir, "Packages", game);
         Directory.CreateDirectory(packagesDir);
+        var problems = new List<string>();
+        var fetchDir = "";
 
-        foreach (var file in fileList) {
+        foreach (var name in fileList) {
+            var file = name;
+            if (RemoteFiles.IsUrl(name)) {
+                if (fetchDir == "") fetchDir = Directory.CreateTempSubdirectory("aemulus-remote-").FullName;
+                var fetched = await FetchRemoteFile(name, Path.Combine(fetchDir, $"{Array.IndexOf(fileList, name)}"), problems);
+                if (fetched == null) continue;
+                file = fetched;
+            }
             if (Directory.Exists(file)) {
                 // Move directory directly into Packages
                 AppendConsole($"[INFO] Moving {Path.GetFileName(file)} into Packages/{game}");
@@ -2563,10 +2572,12 @@ public partial class MainWindowViewModel : ObservableObject {
                     index++;
                 }
                 if (await Task.Run(() => FileManagement.MoveFolder(file, dest))) dropped = true;
+                else problems.Add($"{Path.GetFileName(file)} couldn't be moved. The log says why.");
             }
             else if (Archives.IsArchive(file)) {
-                await ExtractArchive(file, packagesDir, game);
-                dropped = true;
+                var problem = await ExtractArchive(file, packagesDir, game);
+                if (problem == "") dropped = true;
+                else problems.Add($"{Path.GetFileName(file)} {problem}");
             }
             else if (Path.GetExtension(file).Equals(".xml", StringComparison.OrdinalIgnoreCase)) {
                 // Import loadout XML
@@ -2574,15 +2585,21 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (loadout != null) dropped = true;
             }
             else {
-                AppendConsole($"[WARNING] {file} isn't a folder, .zip, .7z, .rar, or loadout xml, skipping...");
+                problems.Add($"{Path.GetFileName(file)} isn't a folder, .zip, .7z, .rar, or loadout xml.");
             }
         }
+        if (fetchDir != "") Directory.Delete(fetchDir, true);
 
         // Clean temp
         var tempPath = Path.Combine(_dataDir, "temp");
         if (Directory.Exists(tempPath)) {
             try { Directory.Delete(tempPath, true); } catch { }
         }
+
+        foreach (var problem in problems)
+            AppendConsole($"[WARNING] {problem}");
+        if (problems.Count > 0 && _dialogService != null)
+            await _dialogService.ShowNotification($"Some of it couldn't be added:\n\n{string.Join("\n", problems.Select(problem => $"- {problem}"))}");
 
         if (loadout != null) {
             _lastLoadout = loadout;
@@ -2594,7 +2611,34 @@ public partial class MainWindowViewModel : ObservableObject {
             RefreshPackageList();
     }
 
-    private async Task ExtractArchive(string file, string packagesDir, string game) {
+    private async Task<string?> FetchRemoteFile(string url, string folder, List<string> problems) {
+        if (RemoteFiles.IsWebLink(url)) {
+            problems.Add($"{url} is a link. Download the file first, then drop it.");
+            return null;
+        }
+        var name = RemoteFiles.NameOf(url);
+        AppendConsole($"[INFO] Copying {name} from {new Uri(url).Host}");
+        using var cancellation = new CancellationTokenSource();
+        var box = _dialogService?.CreateProgressBox(cancellation);
+        if (box != null) {
+            box.Title = "Copying Package";
+            box.FindControl<ProgressBar>("ProgressBar")!.IsIndeterminate = true;
+            await _dialogService!.UpdateProgress(box, 0, $"Copying {name} to this computer", "");
+            await _dialogService.ShowProgressBox(box);
+        }
+        try {
+            return await RemoteFiles.Fetch(url, folder, cancellation.Token);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or System.ComponentModel.Win32Exception) {
+            problems.Add(ex is OperationCanceledException ? $"{name} was cancelled." : $"{name} is on another computer and couldn't be copied from there: {ex.Message.TrimEnd('.')}. Copy it to this computer first, then drop it.");
+            return null;
+        }
+        finally {
+            if (box != null) await _dialogService!.CloseProgressBox(box);
+        }
+    }
+
+    private async Task<string> ExtractArchive(string file, string packagesDir, string game) {
         var tempDir = Path.Combine(_dataDir, "temp");
         Directory.CreateDirectory(tempDir);
 
@@ -2602,7 +2646,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
         if (!await Task.Run(() => Archives.Extract(file, tempDir))) {
             Directory.Delete(tempDir, true);
-            return;
+            return "couldn't be extracted. The log says why.";
         }
 
         // Determine destination
@@ -2628,6 +2672,8 @@ public partial class MainWindowViewModel : ObservableObject {
             Directory.Move(entries[0], dest);
             try { Directory.Delete(tempDir, true); } catch { }
         }
+        else return "has no package in it.";
+        return "";
     }
 
     private async Task<string?> ImportLoadoutXml(string file, string game) {

@@ -156,9 +156,12 @@ public partial class MainWindow : Window {
 
         var data = new DataTransfer();
         data.Add(DataTransferItem.Create(RowFormat, "1"));
-        await DragDrop.DoDragDropAsync(triggerEvent, data, DragDropEffects.Move);
-
-        _dropFromIndex = -1;
+        try {
+            await DragDrop.DoDragDropAsync(triggerEvent, data, DragDropEffects.Move);
+        }
+        finally {
+            _dropFromIndex = -1;
+        }
     }
 
     private void OnRowPointerReleased(object? sender, PointerReleasedEventArgs e) {
@@ -243,20 +246,25 @@ public partial class MainWindow : Window {
 
     private static readonly DataFormat<string> RowFormat = DataFormat.CreateStringApplicationFormat("aemulus-row");
 
+    private static bool IsRowDrag(DragEventArgs e) => e.DataTransfer.Contains(RowFormat);
+
     private static bool HasFiles(IDataTransfer data) => data.Contains(DataFormat.File) || data.Contains(DataFormat.Text);
 
     private static string[] GetDroppedPaths(IDataTransfer data) {
         // Primary: Avalonia storage items (works on X11 and sometimes Wayland)
         var paths = (data.TryGetFiles() ?? []).Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
-        if (paths.Length > 0) return paths;
+        var urls = OperatingSystem.IsLinux() && data.Contains(DataFormat.File) ? ReadUrls(X11Drop.ReadUriList()).Where(RemoteFiles.IsUrl).ToArray() : [];
+        if (paths.Length + urls.Length > 0) return [.. paths, .. urls];
 
         // Split on both \r and \n, skip comment lines, handle file:// and file:///.
-        return (data.TryGetText() ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(line => Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : null).OfType<string>().ToArray();
+        return ReadUrls(data.TryGetText());
     }
 
+    private static string[] ReadUrls(string? text) => (text ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(line => !Uri.TryCreate(line, UriKind.Absolute, out var uri) ? null : uri.IsFile ? uri.LocalPath : line).OfType<string>().ToArray();
+
     private void OnDragOver(object? sender, DragEventArgs e) {
-        if (_dropFromIndex >= 0) return;
+        if (IsRowDrag(e)) return;
         if (HasFiles(e.DataTransfer)) {
             e.DragEffects = DragDropEffects.Copy;
             DropOverlay.IsVisible = true;
@@ -272,12 +280,15 @@ public partial class MainWindow : Window {
     }
 
     private async void OnDrop(object? sender, DragEventArgs e) {
-        if (_dropFromIndex >= 0) return;
+        if (IsRowDrag(e)) return;
         DropOverlay.IsVisible = false;
         e.Handled = true;
 
         var paths = GetDroppedPaths(e.DataTransfer);
-        if (paths.Length == 0) return;
+        if (paths.Length == 0 || !ViewModel.IsUiEnabled) {
+            if (_dialogService != null) await _dialogService.ShowNotification(paths.Length == 0 ? "Aemulus couldn't find a file in what you dropped. Drop a package's folder, .zip, .7z or .rar, or a loadout's .xml." : "Aemulus is still busy. Drop it again once that's done.");
+            return;
+        }
 
         ViewModel.IsUiEnabled = false;
         try {
