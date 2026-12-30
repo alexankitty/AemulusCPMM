@@ -346,7 +346,7 @@ public static class tblPatch {
             return p;
         }
         else {
-            if (game == "Persona 4 Golden" || game == "Persona 4 Golden (Vita)")
+            if (game == "Persona 4 Golden" || game == "Persona 4 Golden (Vita)" || game == "Persona 3 Portable")
                 return FileManagement.ResolveCase(tblDir!, "battle", tblName);
             else
                 return FileManagement.ResolveCase(tblDir!, "table", tblName);
