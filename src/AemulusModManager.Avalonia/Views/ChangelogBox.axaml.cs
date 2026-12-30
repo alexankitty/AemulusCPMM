@@ -81,7 +81,8 @@ public partial class ChangelogBox : Window {
                 replaces = _row.replaces,
                 depends = _row.depends,
                 optdepends = _row.optdepends,
-                conflicts = _row.conflicts
+                conflicts = _row.conflicts,
+                irxSource = _row.irxSource
             };
             try {
                 using var streamWriter = File.Create(_path);

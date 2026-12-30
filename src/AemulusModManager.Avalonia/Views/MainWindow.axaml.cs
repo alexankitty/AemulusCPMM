@@ -407,6 +407,11 @@ public partial class MainWindow : Window {
             await ViewModel.ResolveConflicts(package);
     }
 
+    private async void IrxProblem_Click(object? sender, RoutedEventArgs e) {
+        if (sender is Button { DataContext: DisplayedMetadata package })
+            await ViewModel.ResolveIrxProblem(package);
+    }
+
     private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
             ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);

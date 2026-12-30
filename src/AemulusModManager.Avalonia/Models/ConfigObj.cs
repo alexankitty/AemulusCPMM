@@ -119,6 +119,8 @@ public class ConfigP3F {
     public bool irxLoaderDeclined { get; set; }
     public bool pnachPluginDeclined { get; set; }
     public string irxLoaderUrl { get; set; } = "";
+    public string irxSdkPath { get; set; } = "";
+    public string irxSdkUrl { get; set; } = "";
     public bool buildWarning { get; set; } = true;
     public bool buildFinished { get; set; } = true;
     public bool updateConfirm { get; set; } = true;
@@ -278,6 +280,7 @@ public class Metadata {
     public string description { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
+    public string? irxSource { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? conflicts { get; set; }
@@ -314,6 +317,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _needsLoader;
     private string _dependencyWarning = "";
     private string _conflictWarning = "";
+    private string _irxWarning = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -324,11 +328,14 @@ public class DisplayedMetadata : ObservableObject {
     public string path { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
+    public string? irxSource { get; set; }
     public List<Dependency>? depends { get; set; }
     public List<Dependency>? optdepends { get; set; }
     public List<Dependency>? conflicts { get; set; }
     public string dependencyWarning { get => _dependencyWarning; set => SetProperty(ref _dependencyWarning, value); }
     public string conflictWarning { get => _conflictWarning; set => SetProperty(ref _conflictWarning, value); }
+    public string irxWarning { get => _irxWarning; set => SetProperty(ref _irxWarning, value); }
+    public IrxProblem irxProblem { get; set; }
     public PackageType? type { get; set; }
     public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }

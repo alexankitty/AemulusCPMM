@@ -135,6 +135,19 @@ Files you changed or added in `neutrino`, like your own configs, are kept. The b
 * A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
 * When you copy a new build over an older one, delete `mods/p3fes` on the drive first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
 
+## Rebuilding a mod's IRX
+A package shows it in orange when its IRX or RAM file doesn't work with the installed loader: it was made for an older or newer one, or for another game. Click the text to fix it. A mod that names its source can be rebuilt, also from its right-click menu with `Rebuild IRX`:
+
+```xml
+<irxSource>irxme/source</irxSource>
+```
+
+* It's a folder in the package, a GitHub repository like `https://github.com/author/mymod` or a folder in one, or a link to a `.zip`, `.7z` or `.rar`.
+* For `mymod.irx`, the source is in a folder called `mymod`. A mod with one plugin can also have it right where the link points. It has to be C++ for PS2-IRX-ME 0.10.0 or later, because the build tool can't use older source in C.
+* It works on Linux for now. It asks before it downloads ps2dev's compiler (275 MB, once), and for your copy of the PS2-IRX-ME repository. When `PS2DEV` is set, it uses that compiler. Making the build tool the first time also needs `g++` 13 or later.
+* Only PS2-IRX-ME's own build tool runs, never a Makefile or script of the mod. A normal build never compiles anything.
+* The package itself isn't changed. The rebuilt file is used until the mod is updated, or until you pick `Use Original IRX`.
+
 # Mods that need other mods
 A package for any game can name the mods it needs, and the ones it works better with, in its `Package.xml`:
 

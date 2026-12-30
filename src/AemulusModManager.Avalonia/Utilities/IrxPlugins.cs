@@ -125,7 +125,7 @@ public static class IrxPlugins {
         var listPath = FileManagement.ResolveCase(pluginDir, ListName);
         foreach (var file in Directory.GetFiles(pluginDir, "*", SearchOption.AllDirectories).Where(file => file != listPath).Order(StringComparer.Ordinal))
             if (!loaderFiles.Contains(Path.GetRelativePath(pluginDir, file)))
-                AddFile(files, Path.GetRelativePath(pluginDir, file), file);
+                AddFile(files, Path.GetRelativePath(pluginDir, file), IsPlugin(file) ? RebuiltIrx.Find(file) ?? file : file);
 
         var entries = File.Exists(listPath) ? File.ReadAllLines(listPath).Where(line => !line.TrimStart().StartsWith('#')) : FindIn(pluginDir, false).Order(StringComparer.Ordinal).Select(Path.GetFileName);
         foreach (var line in entries) {

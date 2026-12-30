@@ -12,6 +12,7 @@ public record IrxLibrary(string Name, int Version, int Functions);
 public class IrxModule {
     private const uint ImportMagic = 0x41E00000;
     private const uint ExportMagic = 0x41C00000;
+    private const uint ReturnInstruction = 0x03E00008;
     private const int TableHeaderSize = 20;
     private const int FixedExports = 4;
 
@@ -26,6 +27,7 @@ public class IrxModule {
     public string FileName { get; }
     public List<IrxLibrary> Exports { get; } = new();
     public List<string> Imports { get; } = new();
+    public List<IrxLibrary> ImportTables { get; } = new();
 
     public IrxModule(string path) {
         FileName = Path.GetFileName(path);
@@ -37,8 +39,10 @@ public class IrxModule {
             if (name.Length == 0 || name.Any(letter => letter < ' ' || letter > '~')) continue;
             if (magic == ExportMagic)
                 Exports.Add(new IrxLibrary(name, BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + 8)), CountFunctions(data, offset + TableHeaderSize)));
-            else if (!SystemLibraries.Contains(name))
+            else if (!SystemLibraries.Contains(name)) {
                 Imports.Add(name);
+                ImportTables.Add(new IrxLibrary(name, BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + 8)), FindLastFunction(data, offset + TableHeaderSize) + 1));
+            }
         }
     }
 
@@ -49,6 +53,13 @@ public class IrxModule {
     public bool SharesLibraryWith(IrxModule other) => Exports.Any(library => other.Exports.Any(old => old.Name == library.Name));
 
     private static uint ReadWord(byte[] data, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset));
+
+    private static int FindLastFunction(byte[] data, int offset) {
+        var last = 0;
+        for (; offset + 8 <= data.Length && ReadWord(data, offset) == ReturnInstruction; offset += 8)
+            last = Math.Max(last, (int)(ReadWord(data, offset + 4) & 0xFFFF));
+        return last;
+    }
 
     private static int CountFunctions(byte[] data, int offset) {
         var count = FixedExports;

@@ -40,8 +40,10 @@ public static class ExternalTools {
         return Run(info, onOutput, workingDir);
     }
 
-    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null) {
+    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null, Dictionary<string, string>? environment = null) {
         var info = new ProcessStartInfo(tool);
+        foreach (var (name, value) in environment ?? new())
+            info.Environment[name] = value;
         foreach (var arg in args)
             info.ArgumentList.Add(arg);
         return Run(info, onOutput, workingDir);
