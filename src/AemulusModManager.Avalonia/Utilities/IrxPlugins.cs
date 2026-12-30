@@ -27,7 +27,7 @@ public static class IrxPlugins {
 
     private record SettingsFile(string Source, string Text, bool HasOwnComments);
 
-    public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && PackageType.PluginFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+    public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && Path.GetFileName(path).Equals(IrxRelease.FolderName, StringComparison.OrdinalIgnoreCase);
 
     public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => PackageType.Find(package, gameId).HasPlugins);
 

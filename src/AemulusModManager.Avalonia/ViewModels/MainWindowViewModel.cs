@@ -1300,8 +1300,6 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private void CheckIrxPackages() {
         var enabled = _allPackages.Where(package => package.enabled && !package.hidden && !package.needsLoader).ToList();
-        foreach (var package in enabled.Where(package => package.type?.IsOutdated == true))
-            ParallelLogger.Log($"[WARNING] {package.name} was made for the older p3irx loader, so its plugins are left out. It needs an updated version.");
         foreach (var package in enabled.Where(package => package.type?.HasPlugins == true && !string.IsNullOrEmpty(package.replaces))) {
             var replaced = Dependencies.NamesIn(package.replaces);
             foreach (var other in enabled.Where(other => other != package && (replaced.Contains(other.id) || replaced.Contains(other.link.TrimEnd('/')))))
