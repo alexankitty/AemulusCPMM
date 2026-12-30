@@ -85,20 +85,20 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     partial void OnPcsx2PathChanged(string value) => ShowPcsx2Folders();
 
-    private record PathField(string Label, string Path, Action<string> Set, bool IsFolder, bool IsShown = true, bool IsWritten = false);
+    private record PathField(string Label, string Path, Action<string> Set, bool IsFolder, bool IsShown = true, bool IsWritten = false, bool CanCreate = false);
 
     private Dictionary<string, string> _knownPaths = new();
 
     private List<PathField> PathFields => [
-        new("Output Folder", OutputFolder, value => OutputFolder = value, true, ShowOutputFolder, true),
-        new("PS2 Folder", ConsoleFolder, value => ConsoleFolder = value, true, BuildsForConsole, true),
+        new("Output Folder", OutputFolder, value => OutputFolder = value, true, ShowOutputFolder, true, GameTitle != "Persona 5 Strikers"),
+        new("PS2 Folder", ConsoleFolder, value => ConsoleFolder = value, true, BuildsForConsole, true, true),
         new(ExeLabel, ExePath, value => ExePath = value, false, ShowExePath),
         new(ElfLabel, ElfPath, value => ElfPath = value, false, ShowElfPath),
         new(LauncherLabel, LauncherPath, value => LauncherPath = value, false, ShowLauncherPath),
         new("PCSX2 Config Folder", Pcsx2Path, value => Pcsx2Path = value, true, ShowPcsx2Settings, true),
-        new(CheatsLabel, CheatsPath, value => CheatsPath = value, ShowPcsx2, ShowCheatsPath, true),
-        new("Patches Folder", PatchesPath, value => PatchesPath = value, true, ShowPatchesPath, true),
-        new(TexturesLabel, TexturesPath, value => TexturesPath = value, true, ShowTexturesPath, true),
+        new(CheatsLabel, CheatsPath, value => CheatsPath = value, ShowPcsx2, ShowCheatsPath, true, ShowPcsx2),
+        new("Patches Folder", PatchesPath, value => PatchesPath = value, true, ShowPatchesPath, true, true),
+        new(TexturesLabel, TexturesPath, value => TexturesPath = value, true, ShowTexturesPath, true, true),
     ];
 
     public void RememberPaths() => _knownPaths = PathFields.ToDictionary(field => field.Label, field => field.Path);
@@ -107,6 +107,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
         foreach (var field in PathFields.Where(field => labels.Contains(field.Label)))
             field.Set(_knownPaths[field.Label]);
     }
+
+    public List<string> FindMissingFolders() => PathFields.Where(field => field.CanCreate && field.IsShown && field.Path != _knownPaths[field.Label]).Select(field => PastedPath.Clean(field.Path))
+        .Where(path => Path.IsPathFullyQualified(path) && !Path.Exists(path)).Distinct().ToList();
 
     public Dictionary<string, string> CheckPaths() {
         var problems = new Dictionary<string, string>();
