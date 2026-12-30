@@ -22,6 +22,8 @@ public class IrxRelease {
     public string PatchPath { get; }
     public string PluginDir { get; }
     public string NeutrinoDir { get; }
+    public string LauncherPath { get; }
+    public bool HasLauncher => File.Exists(LauncherPath);
     public string PatchName => Path.GetFileName(PatchPath);
     public string PatchLabel { get; }
     public string Serial { get; }
@@ -30,6 +32,7 @@ public class IrxRelease {
     private IrxRelease(string folder) {
         PluginDir = Path.Combine(folder, FolderName);
         NeutrinoDir = Path.Combine(folder, NeutrinoName);
+        LauncherPath = Path.Combine(folder, Ps2Launcher.ProgramName);
         PatchPath = Directory.GetFiles(folder, $"*{PatchSuffix}").Single();
         (PatchLabel, Serial, Crc) = ReadPatch(PatchPath);
         if (PatchLabel == "" || Serial == "" || !uint.TryParse(Crc, NumberStyles.HexNumber, null, out _))
@@ -59,7 +62,8 @@ public class IrxRelease {
         }
     }
 
-    public static IrxRelease? Import(string archivePath, string gameId) {
+    public static IrxRelease? Import(string archivePath, string gameId, out string problem) {
+        problem = "";
         var folder = StoreDir(gameId);
         var newFolder = $"{folder}.new";
         try {
@@ -79,10 +83,13 @@ public class IrxRelease {
                         entry.ExtractToFile(Path.Combine(newFolder, FolderName, Path.GetFileName(path)), true);
                     else if (Regex.IsMatch(path, $@"(^|/)patches/[^/]+{Regex.Escape(PatchSuffix)}$"))
                         entry.ExtractToFile(Path.Combine(newFolder, Path.GetFileName(path)), true);
+                    else if (entry.Name == Ps2Launcher.ProgramName)
+                        entry.ExtractToFile(Path.Combine(newFolder, entry.Name), true);
                 }
             }
             if (!File.Exists(Path.Combine(newFolder, FolderName, CoreName)))
-                throw new InvalidDataException($"it has no {CoreName} for {gameId}");
+                throw new InvalidDataException(File.Exists(Path.Combine(newFolder, Ps2Launcher.ProgramName)) ? "it's the one for playing without a mod manager. Pick the one for Aemulus from the same release, like ps2-irx-me-for-aemulus.zip" : $"it has no {CoreName} for {gameId}");
+            if (Directory.GetFiles(newFolder, $"*{PatchSuffix}").Length != 1) throw new InvalidDataException("it has no loader patch for PCSX2");
             _ = new IrxRelease(newFolder);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.Move(newFolder, folder);
@@ -90,7 +97,8 @@ public class IrxRelease {
             return new IrxRelease(folder);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) {
-            ParallelLogger.Log($"[ERROR] {Path.GetFileName(archivePath)} isn't a PS2-IRX-ME release for this game ({ex.Message})");
+            problem = $"{Path.GetFileName(archivePath)} can't be used as the IRX loader for this game: {ex.Message.TrimEnd('.')}.";
+            ParallelLogger.Log($"[ERROR] {problem}");
             if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
             return null;
         }

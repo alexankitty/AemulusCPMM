@@ -86,6 +86,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _starting = true;
     private int _statsRequest;
     private string _neutrinoVersion = "";
+    private bool _isLauncherInstalled;
     private const int MaxNamesInQuestion = 5;
     private const int MaxNamesInDelete = 20;
     private bool _askedForLoader;
@@ -869,6 +870,7 @@ public partial class MainWindowViewModel : ObservableObject {
             }
             WarnAboutDependencies();
             _neutrinoVersion = "";
+            _isLauncherInstalled = false;
             var consoleReport = BuildsForConsole ? LeaveOutPcsx2Mods(packages) : "";
             if (!await CheckPrebuilds(packages)) return;
             LeaveIsoFolder();
@@ -909,7 +911,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     IsoFolder.Clear(BuildDir!);
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
-                    await _dialogService.ShowNotification($"Finished emptying output folder!{NeutrinoReport}{consoleReport}");
+                    await _dialogService.ShowNotification($"Finished emptying output folder!{NeutrinoReport}{ConsoleReport}{consoleReport}");
                 return;
             }
 
@@ -1057,7 +1059,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
 
             if (BuildFinished && _dialogService != null)
-                await _dialogService.ShowNotification($"Finished Building!{NeutrinoReport}{consoleReport}");
+                await _dialogService.ShowNotification($"Finished Building!{NeutrinoReport}{ConsoleReport}{consoleReport}");
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] Build failed: {ex}");
@@ -1156,7 +1158,8 @@ public partial class MainWindowViewModel : ObservableObject {
             if (release == null) {
                 var archive = await GetLoaderArchive();
                 if (archive == null) return false;
-                release = IrxRelease.Import(archive, gameId);
+                release = IrxRelease.Import(archive, gameId, out var problem);
+                if (release == null && _dialogService != null) await _dialogService.ShowNotification(problem);
             }
             if (release == null || pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return false;
         }
@@ -1527,6 +1530,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino is missing, because it couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
 
+    private string ConsoleReport => !BuildsForConsole ? "" : $"{(Ps2Launcher.IsDrive(ConsolePath!) ? "" : $"\n\nCopy what's in {ConsolePath} to the PS2's drive.")}{(_isLauncherInstalled ? $"\n\nStart {Ps2Launcher.ProgramName} on the PS2. Square opens its settings, where you pick what drive the game is on." : "")}";
+
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
         var used = _packageList.Where(package => package.enabled && !package.hidden && !NeedsLoader(package)).Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
@@ -1579,7 +1584,7 @@ public partial class MainWindowViewModel : ObservableObject {
         foreach (var line in lines)
             ParallelLogger.Log($"[WARNING] {line}");
         packages.RemoveAll(unused.Contains);
-        return $"\n\nCopy what's in {ConsolePath} to the PS2's drive.{string.Concat(lines.Select((line, index) => $"{(index == 0 ? "\n" : "")}\n- {line}"))}";
+        return string.Concat(lines.Select((line, index) => $"{(index == 0 ? "\n" : "")}\n- {line}"));
     }
 
     private void LeaveIsoFolder() {
@@ -1633,7 +1638,10 @@ public partial class MainWindowViewModel : ObservableObject {
             if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
             IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole);
         });
-        if (BuildsForConsole) _neutrinoVersion = await Task.Run(() => Neutrino.Install(release!, ConsolePath!));
+        if (BuildsForConsole) {
+            _neutrinoVersion = await Task.Run(() => Neutrino.Install(release!, ConsolePath!));
+            _isLauncherInstalled = await Task.Run(() => Ps2Launcher.Install(release!, ConsolePath!));
+        }
         return release;
     }
 

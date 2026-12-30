@@ -110,30 +110,35 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 ## Building for a PS2
 This is experimental, and parts of it are still being developed. Tick `Console Build` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
 
-The game is started by [Neutrino](https://github.com/ps2max32/neutrino). Each build looks for its newest version, betas included, and downloads it when you don't have it yet. Without internet it uses the last one it downloaded. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
+The game is started by [Neutrino](https://github.com/ps2max32/neutrino). Each build looks for its newest version, betas included, and downloads it when you don't have it yet. Without internet it uses the last one it downloaded. The loader has to be the PS2-IRX-ME release for Aemulus, `ps2-irx-me-for-aemulus.zip`. This is what you get:
 
 ```
 PS2 Folder/
-    mods/p3fes/     goes to the top of the drive, so it's mods/p3fes there
-    neutrino/       all of Neutrino with the loader's files in it, goes anywhere your PS2 can start neutrino.elf from
+    irxme.elf       start this one, for example in wLaunchELF
+    mods/p3fes/     your mods
+    neutrino/       all of Neutrino with the loader's files in it
 ```
 
-Files you changed or added in `neutrino`, like your own configs, are kept. The build says which ones it kept.
+Copy all of it to the top of the drive or into one folder. On the PS2's own hard disk that's a normal partition like `+OPL`.
 
-| Drive | Where the ISO and `mods` go | Neutrino's options |
-|---|---|---|
-| USB, FAT32 or exFAT | The top of the drive | `-bsd=usb -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
-| Internal hard disk, PS2 format (APA) | The game is installed as for OPL, and `mods` goes into a normal partition like `+OPL` | `-bsd=ata -bsdfs=hdl "-dvd=hdl:Persona 3 FES" -cfg=irxme-p3fes` |
-| Internal hard disk, FAT32 or exFAT | The top of the drive | `-bsd=ata -dvd=ata:p3f.iso -cfg=irxme-p3fes` |
-| MX4SIO or iLink | The top of the drive | `-bsd=mx4sio -dvd=mx4sio:p3f.iso -cfg=irxme-p3fes`, or the same with `ilink` |
-| The original disc, with `mods` on USB | The top of the USB drive | `-bsd=usb -cfg=irxme-p3fes-disc` |
+The first time, press Square in the launcher's menu and pick what drive the game is on. It saves your settings in `irxme.cfg`, and also has settings for where the mods are and if their log shows before the game starts.
 
-* PS2-IRX-ME has only been tried on a real PS2 with USB. The PS2 format needs a release newer than 0.10.0. The network and memory card adapters like the MemCard PRO aren't supported.
+| Game | Where it goes |
+|---|---|
+| Disc | Into the PS2 |
+| USB | Next to `irxme.elf` as `p3fes.iso`, or to the top of the USB drive if `irxme.elf` is on another one |
+| Hard disk, installed | Installed as for OPL. It's found by itself, whatever its title is |
+| Hard disk, ISO on exFAT, MX4SIO or iLink | To the top of that drive as `p3fes.iso` |
+
+* `irxme.elf` makes `mods/p3fes/overlay.vfs` on the PS2, where mods save something. Builds never touch that file or `irxme.cfg`.
+* `irxme.elf` and `neutrino` are replaced by every build. Files in `neutrino/config` that you changed or added are kept, and the build says which ones.
+* A release without the launcher, like 0.10.0, still works, but the game has to be started with Neutrino's own options, like `-bsd=usb -dvd=mass:p3f.iso -cfg=irxme-p3fes`.
+* PS2-IRX-ME has only been tried on a real PS2 with USB. The network and memory card adapters like the MemCard PRO aren't supported.
 * Drives need an MBR, not GPT, and an ISO over 4 GB needs exFAT.
 * Textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
 * Mods with a pnach need the package `Pnach Mods on PS2 IRX`, which comes with Aemulus. The build asks to install it or turn it on. After a no, it builds without those files, says which mods that affects and doesn't ask again until you untick `Console Build` and tick it again. With the package, their files go to `mods/p3fes/irxme/p3fes/pnach`, and `pnach.txt` lists them. When two change the same thing, the mod with the higher priority wins. A pnach that comes with an IRX plugin is for PCSX2 only and stays out. A build for PCSX2 writes no `pnach.txt`, so nothing is applied twice.
 * A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
-* When you copy a new build over an older one, delete `mods/p3fes` on the drive first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
+* When you copy a new build over an older one, delete everything in `mods/p3fes` on the drive except `overlay.vfs` first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
 
 ## Rebuilding a mod's IRX
 A package shows it in orange when its IRX or RAM file doesn't work with the installed loader: it was made for an older or newer one, or for another game. Click the text to fix it. A mod that names its source can be rebuilt, also from its right-click menu with `Rebuild IRX`:

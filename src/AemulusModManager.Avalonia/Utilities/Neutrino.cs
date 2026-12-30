@@ -24,7 +24,7 @@ public static class Neutrino {
             ParallelLogger.Log("[ERROR] Neutrino, which starts the game on a PS2, couldn't be downloaded and there is no earlier download. Build again when you're online, or add Neutrino to the PS2 yourself.");
         if (!Directory.Exists(loader.NeutrinoDir))
             ParallelLogger.Log("[WARNING] The IRX loader you added has no files for Neutrino. Click Install/Update IRX Loader in config and pick a release that has a neutrino folder.");
-        Copy(new[] { version == null ? null : Path.Combine(CacheDir, version), loader.NeutrinoDir }.OfType<string>().Where(Directory.Exists).ToList(), loader.NeutrinoDir, Path.Combine(folder, IrxRelease.NeutrinoName));
+        Copy(version == null ? null : Path.Combine(CacheDir, version), loader.NeutrinoDir, Path.Combine(folder, IrxRelease.NeutrinoName));
         if (version != null) ParallelLogger.Log($"[INFO] Neutrino version: {version} installed.");
         return version ?? "";
     }
@@ -64,11 +64,11 @@ public static class Neutrino {
         }
     }
 
-    private static void Copy(List<string> sources, string loaderDir, string target) {
+    private static void Copy(string? neutrinoDir, string loaderDir, string target) {
         var manifestPath = Path.Combine(target, ManifestName);
         var last = ReadManifest(manifestPath);
         var files = new Dictionary<string, string>();
-        foreach (var source in sources)
+        foreach (var source in new[] { neutrinoDir, loaderDir }.OfType<string>().Where(Directory.Exists))
             foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
                 files[Path.GetRelativePath(source, file).Replace('\\', '/')] = file;
 
@@ -77,8 +77,8 @@ public static class Neutrino {
             var hash = HashOf(file);
             var copy = Path.Combine(target, name);
             if (File.Exists(copy) && HashOf(copy) is var current && current != hash) {
-                var isOwn = last.TryGetValue(name, out var lastHash) ? current != lastHash : name.StartsWith("config/") && !file.StartsWith(loaderDir);
-                if (isOwn) {
+                var isKnown = last.TryGetValue(name, out var lastHash);
+                if (name.StartsWith("config/") && !file.StartsWith(loaderDir) && (!isKnown || current != lastHash)) {
                     ParallelLogger.Log($"[INFO] Keeping your own {IrxRelease.NeutrinoName}/{name}");
                     if (lastHash != null) written[name] = lastHash;
                     continue;
@@ -90,7 +90,7 @@ public static class Neutrino {
             }
             written[name] = hash;
         }
-        if (sources.Exists(source => source != loaderDir))
+        if (neutrinoDir != null)
             foreach (var (name, hash) in last.Where(entry => !files.ContainsKey(entry.Key) && File.Exists(Path.Combine(target, entry.Key)) && HashOf(Path.Combine(target, entry.Key)) == entry.Value))
                 File.Delete(Path.Combine(target, name));
         else
