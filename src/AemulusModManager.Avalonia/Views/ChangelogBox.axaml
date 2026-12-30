@@ -2,11 +2,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:aem="using:AemulusModManager"
         xmlns:util="using:AemulusModManager.Utilities"
+        xmlns:conv="using:AemulusModManager.Avalonia.Converters"
         x:Class="AemulusModManager.Avalonia.Views.ChangelogBox"
         Title="Changelog" Width="600"
         CanResize="False" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Background="#121212">
+    <Window.Resources>
+        <conv:CategoryColourConverter x:Key="CategoryColourConverter" />
+    </Window.Resources>
     <Window.Styles>
         <Style Selector="Button">
             <Setter Property="Background" Value="#303030" />
@@ -29,7 +33,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="aem:GameBananaItemUpdateChange">
                                             <Grid ColumnDefinitions="100,*">
-                                                <TextBlock Text="{Binding Category}" Foreground="#a0a0a0" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Category}" Foreground="{Binding Category, Converter={StaticResource CategoryColourConverter}}" TextWrapping="Wrap" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Text}" Foreground="White" TextWrapping="Wrap" />
                                             </Grid>
                                         </DataTemplate>
