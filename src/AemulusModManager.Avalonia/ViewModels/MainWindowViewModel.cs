@@ -87,6 +87,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private bool _hasIrxLoader;
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
     private string? OutputDir => _hasIrxLoader ? IsoDir : ModPath;
+    private string? HostDir => _hasIrxLoader ? IsoDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
     private string? BootElf => _hasIrxLoader ? null : ElfPath;
     private string StagingDir => Path.Combine(_dataDir, "Build");
     private string _fileStats = "";
@@ -1043,6 +1044,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
         if (pcsx2 != null)
             Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
+        MovieOverlay.Find(HostDir, gameId)?.CheckRenderer(pcsx2, pcsx2Game);
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
         if (HasFolder(packages, "texture_override") && texturesDir != "")
             binMerge.LoadTextures(packages, texturesDir);
@@ -1178,7 +1180,7 @@ public partial class MainWindowViewModel : ObservableObject {
         CheckIrxPackages();
         var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
         var release = FindInstalledLoader();
-        var hostDir = _hasIrxLoader ? IsoDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
+        var hostDir = HostDir;
         if (string.IsNullOrEmpty(hostDir)) return release;
         await Task.Run(() => {
             if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
@@ -1355,7 +1357,9 @@ public partial class MainWindowViewModel : ObservableObject {
                             psi.Arguments = $"-nogui -elf \"{elf}\" -fastboot -- \"{GamePath}\"";
                         else
                             psi.Arguments = $"-nogui -fastboot -- \"{GamePath}\"";
-
+                        var overlay = MovieOverlay.Find(HostDir, IrxRelease.GameIdOf(game)!);
+                        overlay?.CheckRenderer(FindPcsx2(), Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes);
+                        overlay?.AddTo(psi);
                     }
                     break;
                 case "Persona 5":
