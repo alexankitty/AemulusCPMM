@@ -746,6 +746,32 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private bool IsGameIso(string path) => !string.IsNullOrEmpty(GamePath) && Path.GetFullPath(path).Equals(Path.GetFullPath(GamePath), StringComparison.OrdinalIgnoreCase);
+
+    private static void PatchPspEboot(string folder) {
+        var eboot = FileManagement.ResolveCase(folder, "PSP_GAME/SYSDIR/EBOOT.BIN");
+        if (!File.Exists(eboot)) return;
+        var count = PspEboot.OpenFilesByName(eboot);
+        if (count > 0) ParallelLogger.Log($"[INFO] Set the game to open its {count} files by name instead of by their place on the original disc");
+        if (count < 0) ParallelLogger.Log("[WARNING] EBOOT.BIN is still encrypted, so the game looks for its files where they were on the original disc and may not start");
+    }
+
+    private void CreatePspIso(string modPath) {
+        var folder = Path.Combine(modPath, "Persona 1 (PSP)");
+        var iso = Path.Combine(modPath, "P1PSP.iso");
+        if (!File.Exists(FileManagement.ResolveCase(folder, "UMD_DATA.BIN"))) {
+            ParallelLogger.Log("[ERROR] Couldn't create the ISO, because the game's own files are missing. Click Unpack Base Files in config, then build again.");
+            return;
+        }
+        if (IsGameIso(iso)) {
+            ParallelLogger.Log($"[ERROR] Couldn't create the ISO, because {iso} is your own copy of the game. Rename it, or pick another output folder.");
+            return;
+        }
+        ParallelLogger.Log($"[INFO] Creating {iso}...");
+        PspIso.Create(folder, iso);
+        ParallelLogger.Log("[INFO] Finished creating the ISO");
+    }
+
     private async Task<bool> CheckPrebuilds(List<string> packages) {
         var names = ExternalTools.FindModsWithoutWine(packages).Select(mod => Path.GetFileName(mod)).ToList();
         if (names.Count == 0) return true;
@@ -890,6 +916,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         ParallelLogger.Log("[INFO] Adding unchanged files...");
                         foreach (var file in Directory.GetFiles(origDir, "*.*", SearchOption.AllDirectories)) {
                             var relPath = Path.GetRelativePath(origDir, file);
+                            if (relPath == BaseFiles.MarkerName) continue;
                             var binPath = Path.Combine(ModPath, "Persona 1 (PSP)", relPath);
                             Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
                             if (!File.Exists(binPath))
@@ -898,11 +925,10 @@ public partial class MainWindowViewModel : ObservableObject {
                     }
                     if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, Path.Combine(ModPath, "Persona 1 (PSP)"), UseCpk, CpkLang ?? "", game);
+                    PatchPspEboot(Path.Combine(ModPath, "Persona 1 (PSP)"));
                 });
                 InstallPpssppFiles(packages);
-                if (CreateIso) {
-                    ParallelLogger.Log("[INFO] ISO creation is not yet supported on this platform.");
-                }
+                if (CreateIso) await Task.Run(() => CreatePspIso(ModPath));
             }
             else {
                 // Standard build pipeline for all other games
@@ -1392,7 +1418,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     }
                 case "Persona 1 (PSP)": {
                         var iso = Path.Combine(modPath, "P1PSP.iso");
-                        if (File.Exists(iso)) File.Delete(iso);
+                        if (File.Exists(iso) && !IsGameIso(iso)) File.Delete(iso);
                         break;
                     }
                 case "Persona 4 Golden (Vita)": {

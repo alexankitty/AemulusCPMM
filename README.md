@@ -37,9 +37,8 @@ Windows: A not broken OS, idk.
 # Bug Testing
 Welcome partner, you're in for a wild ride of testing this software. I don't have the time and energy to test every single use-case so I am counting on you to report issues to me along with the steps to reproduce them so I can take a look and get it fixed. 
 
-# Known Issues
-* Creating an ISO for Persona 1 (PSP) isn't supported yet.
-* On Linux, older versions could replace a package's own `.bf` scripts with the game's. Most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
+# Updating from before 0.5.0 on Linux
+Older versions could replace a package's own `.bf` scripts with the game's. That no longer happens, and most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
 
 # IRX Plugins
 Persona 3 FES can load plugins made for PS2-IRX-ME. In a package, put them where they go beside the game:

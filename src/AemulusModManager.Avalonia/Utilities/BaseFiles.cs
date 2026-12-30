@@ -5,8 +5,9 @@ namespace AemulusModManager.Utilities;
 
 public static class BaseFiles {
     private const string Unfinished = "unfinished";
+    public const string MarkerName = "unpacked.txt";
 
-    private static string MarkerOf(string game) => Path.Combine(AppPaths.OriginalDir, game, "unpacked.txt");
+    private static string MarkerOf(string game) => Path.Combine(AppPaths.OriginalDir, game, MarkerName);
 
     private static string? ReadMarker(string game) => File.Exists(MarkerOf(game)) ? File.ReadAllText(MarkerOf(game)).Trim() : null;
 
