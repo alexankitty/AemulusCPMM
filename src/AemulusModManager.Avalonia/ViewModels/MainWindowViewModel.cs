@@ -550,6 +550,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         AppendConsole($"[INFO] Converting {dirName} from Mod Compendium structure...");
                         using var modStream = File.OpenRead(modXml);
                         var modMeta = (ModXmlMetadata?)_xsm.Deserialize(modStream);
+                        PackageInstaller.MoveDirectory(FileManagement.ResolveCase(dir, "Data"), dir);
                         if (modMeta != null) {
                             metadata.id = (modMeta.Author?.ToLower().Replace(" ", "") ?? "") + "."
                                         + (modMeta.Title?.ToLower().Replace(" ", "") ?? "");

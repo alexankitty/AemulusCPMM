@@ -108,7 +108,12 @@ public static class PackageInstaller {
         return free;
     }
 
-    private static void MoveDirectory(string source, string target) {
+    public static void MoveDirectory(string source, string target) {
+        if (Path.GetDirectoryName(source) == target) {
+            var renamed = $"{source}.aemulus";
+            Directory.Move(source, renamed);
+            source = renamed;
+        }
         foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)) {
             var moved = Path.Combine(target, Path.GetRelativePath(source, file));
             Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
