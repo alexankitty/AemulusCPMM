@@ -22,7 +22,10 @@ public static class IrxPlugins {
         public Dictionary<string, string> Files { get; set; } = new();
         public Dictionary<string, string> Lines { get; set; } = new();
         public Dictionary<string, string> Stamps { get; set; } = new();
+        public Dictionary<string, SettingsFile> Settings { get; set; } = new();
     }
+
+    private record SettingsFile(string Source, string Text, bool HasOwnComments);
 
     public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && PackageType.PluginFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
 
@@ -48,8 +51,14 @@ public static class IrxPlugins {
         var (before, block, after) = ReadList(listPath);
         var userPlugins = before.Concat(after).Where(line => !line.TrimStart().StartsWith('#')).Select(PluginOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var settings = ModSettings.Load(gameId);
+        AdoptChanges(files, targetDir, manifest, settings);
+        foreach (var (plugin, options) in settings.Options.Where(option => lines.ContainsKey(option.Key)))
+            lines[plugin] = $"{plugin} {options}".TrimEnd();
+        settings.Save();
+
         var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir);
-        CopyFiles(files, targetDir, manifest, loaderFiles);
+        CopyFiles(files, targetDir, manifest, loaderFiles, settings);
         WriteList(listPath, before, order, after, block, lines, manifest);
 
         if (files.Count == 0 && manifest.Files.Count == 0)
@@ -59,6 +68,26 @@ public static class IrxPlugins {
         foreach (var folder in new[] { targetDir, Path.GetDirectoryName(targetDir)! }.Where(folder => !Directory.EnumerateFileSystemEntries(folder).Any()))
             Directory.Delete(folder);
     }
+
+    public static void AdoptChanges(string package, string gameId, string hostDir, ModSettings settings) {
+        var targetDir = FileManagement.ResolveCase(hostDir, IrxRelease.FolderName, gameId);
+        var manifestPath = Path.Combine(targetDir, ManifestName);
+        if (!File.Exists(manifestPath)) return;
+        var manifest = ReadManifest(manifestPath);
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CollectFiles(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId), files, new Dictionary<string, string>(), new HashSet<string>());
+        if (!AdoptChanges(files, targetDir, manifest, settings)) return;
+        settings.Save();
+        WriteManifest(manifestPath, manifest);
+    }
+
+    public static Dictionary<string, string> FindLines(string pluginDir) {
+        var lines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CollectFiles(pluginDir, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), lines, new HashSet<string>());
+        return lines;
+    }
+
+    public static string OptionsOf(string line) => Regex.Replace(line.Trim(), @"^\S+\s*", "");
 
     private static string PrepareFolder(string parent, string name) {
         var target = Path.Combine(parent, name);
@@ -142,7 +171,7 @@ public static class IrxPlugins {
         return order.Where(plugin => !userPlugins.Contains(plugin)).ToList();
     }
 
-    private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles) {
+    private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles, ModSettings settings) {
         var installed = new Dictionary<string, string>(manifest.Files, StringComparer.OrdinalIgnoreCase);
         var stamps = new Dictionary<string, string>(manifest.Stamps, StringComparer.OrdinalIgnoreCase);
         var progress = new ProgressLog("Checking and copying IRX files") { Total = files.Values.Sum(source => new FileInfo(source).Length) };
@@ -153,6 +182,11 @@ public static class IrxPlugins {
         foreach (var (name, source) in files) {
             progress.Add(new FileInfo(source).Length);
             var target = FileManagement.ResolveCase(targetDir, name);
+            if (IsSettings(name) && InstallSettings(name, source, target, manifest, settings)) {
+                WriteManifest(Path.Combine(targetDir, ManifestName), manifest);
+                installed.Remove(name);
+                continue;
+            }
             if (stamps.TryGetValue(name, out var stamp) && installed.ContainsKey(name) && stamp == StampOf(source, target)) {
                 installed.Remove(name);
                 continue;
@@ -187,6 +221,7 @@ public static class IrxPlugins {
         foreach (var (name, hash) in installed) {
             manifest.Files.Remove(name);
             manifest.Stamps.Remove(name);
+            manifest.Settings.Remove(name);
             var target = FileManagement.ResolveCase(targetDir, name);
             if (!File.Exists(target)) continue;
             var isUntouched = stamps.TryGetValue(name, out var stamp) && stamp.EndsWith($"|{StampOf(target)}") || HashOf(target) == hash;
@@ -199,6 +234,85 @@ public static class IrxPlugins {
             for (var folder = Path.GetDirectoryName(target)!; folder != targetDir && !Directory.EnumerateFileSystemEntries(folder).Any(); folder = Path.GetDirectoryName(folder)!)
                 Directory.Delete(folder);
         }
+    }
+
+    private static bool IsSettings(string name) => Path.GetExtension(name).Equals(".toml", StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> CommentsOf(string text) => text.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith('#'));
+
+    private static TomlFile? ReadSettings(string path, Func<string, string?>? message = null) {
+        try {
+            return TomlFile.Read(path);
+        }
+        catch (FormatException ex) {
+            if (message?.Invoke(ex.Message) is { } text) ParallelLogger.Log(text);
+            return null;
+        }
+    }
+
+    private static bool AdoptChanges(Dictionary<string, string> files, string targetDir, Manifest manifest, ModSettings settings) {
+        var isChanged = false;
+        foreach (var name in manifest.Files.Keys.Where(IsSettings).ToList()) {
+            var target = FileManagement.ResolveCase(targetDir, name);
+            if (!File.Exists(target) || HashOf(target) == manifest.Files[name]) continue;
+            var last = manifest.Settings.GetValueOrDefault(name);
+            var source = files.GetValueOrDefault(name);
+            var before = last != null ? new TomlFile(last.Text) : source == null ? null : ReadSettings(source);
+            var now = before == null ? null : ReadSettings(target);
+            var adopted = now == null ? new List<string>() : settings.Adopt(name, before!, now);
+            if (adopted.Count == 0) continue;
+            manifest.Settings[name] = new SettingsFile(last?.Source ?? HashOf(source!), now!.Text, last?.HasOwnComments == true || !CommentsOf(now.Text).SequenceEqual(CommentsOf(before!.Text)));
+            manifest.Files[name] = HashOf(target);
+            isChanged = true;
+            ParallelLogger.Log($"[INFO] {name} was changed beside the game. Aemulus keeps that as your settings: {string.Join(", ", adopted)}");
+        }
+
+        foreach (var line in ReadList(Path.Combine(targetDir, ListName)).Block.Select(line => line.Trim()).Where(line => !line.StartsWith('#'))) {
+            if (PluginOf(line) is not { } plugin || manifest.Lines.Keys.FirstOrDefault(name => name.Equals(plugin, StringComparison.OrdinalIgnoreCase)) is not { } known || manifest.Lines[known] == line) continue;
+            settings.Options[plugin] = OptionsOf(line);
+            manifest.Lines[known] = line;
+            isChanged = true;
+            ParallelLogger.Log($"[INFO] {ListName} was changed beside the game. Aemulus keeps that as your settings: {line}");
+        }
+        return isChanged;
+    }
+
+    private static bool InstallSettings(string name, string source, string target, Manifest manifest, ModSettings settings) {
+        var package = ReadSettings(source, message => $"[WARNING] Couldn't read the settings in {name} ({message}), so it's copied unchanged");
+        if (package == null) {
+            manifest.Settings.Remove(name);
+            return false;
+        }
+        var sourceHash = HashOf(source);
+        var finished = settings.ApplyTo(name, package);
+        var wasInstalled = manifest.Files.TryGetValue(name, out var installedHash);
+        TomlFile? current = null;
+        if (File.Exists(target)) {
+            if (!wasInstalled && (HashOf(target) != sourceHash || finished.Text == package.Text)) return false;
+            var isUntouched = HashOf(target) == installedHash;
+            current = ReadSettings(target, message => isUntouched ? null : $"[WARNING] Keeping your {name}, but Aemulus can't read it ({message}), so changes from Configure aren't in it");
+            if (current == null && !isUntouched) return true;
+        }
+
+        var last = manifest.Settings.GetValueOrDefault(name);
+        var hasOwnComments = current != null && last != null && (last.HasOwnComments || !CommentsOf(current.Text).SequenceEqual(CommentsOf(last.Text)));
+        var isUpToDate = current != null && last?.Source == sourceHash && current.Entries.All(entry => finished.Find(entry.Key) != null);
+        if (isUpToDate)
+            finished = current!.With(finished.Entries.ToDictionary(entry => entry.Key, entry => entry.Value));
+        if (finished.Text == current?.Text) {
+            manifest.Settings[name] = new SettingsFile(sourceHash, last?.Text ?? finished.Text, hasOwnComments);
+            manifest.Files.TryAdd(name, sourceHash);
+            return true;
+        }
+        if (hasOwnComments && !isUpToDate)
+            ParallelLogger.Log($"[INFO] {name} is written anew from the package. Your settings are in it, but not the comments you added");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        TomlFile.Write(target + UnfinishedExtension, finished.Text);
+        File.Move(target + UnfinishedExtension, target, true);
+        manifest.Files[name] = HashOf(target);
+        manifest.Settings[name] = new SettingsFile(sourceHash, finished.Text, hasOwnComments && isUpToDate);
+        ParallelLogger.Log($"[INFO] Copied {name}{(finished.Text == package.Text ? "" : " with your settings")} to {Path.GetDirectoryName(target)}");
+        return true;
     }
 
     private static (List<string> Before, List<string> Block, List<string> After) ReadList(string path) {
