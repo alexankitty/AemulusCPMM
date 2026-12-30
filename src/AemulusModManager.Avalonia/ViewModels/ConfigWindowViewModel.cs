@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using AemulusModManager.Utilities;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -81,6 +84,44 @@ public partial class ConfigWindowViewModel : ObservableObject {
     partial void OnSeparateFoldersChanged(bool value) => ShowPcsx2Folders();
 
     partial void OnPcsx2PathChanged(string value) => ShowPcsx2Folders();
+
+    private record PathField(string Label, string Path, Action<string> Set, bool IsFolder, bool IsShown = true, bool IsWritten = false);
+
+    private Dictionary<string, string> _knownPaths = new();
+
+    private List<PathField> PathFields => [
+        new("Output Folder", OutputFolder, value => OutputFolder = value, true, ShowOutputFolder, true),
+        new("PS2 Folder", ConsoleFolder, value => ConsoleFolder = value, true, BuildsForConsole, true),
+        new(ExeLabel, ExePath, value => ExePath = value, false, ShowExePath),
+        new(ElfLabel, ElfPath, value => ElfPath = value, false, ShowElfPath),
+        new(LauncherLabel, LauncherPath, value => LauncherPath = value, false, ShowLauncherPath),
+        new("PCSX2 Config Folder", Pcsx2Path, value => Pcsx2Path = value, true, ShowPcsx2Settings, true),
+        new(CheatsLabel, CheatsPath, value => CheatsPath = value, ShowPcsx2, ShowCheatsPath, true),
+        new("Patches Folder", PatchesPath, value => PatchesPath = value, true, ShowPatchesPath, true),
+        new(TexturesLabel, TexturesPath, value => TexturesPath = value, true, ShowTexturesPath, true),
+    ];
+
+    public void RememberPaths() => _knownPaths = PathFields.ToDictionary(field => field.Label, field => field.Path);
+
+    public void RestorePaths(IEnumerable<string> labels) {
+        foreach (var field in PathFields.Where(field => labels.Contains(field.Label)))
+            field.Set(_knownPaths[field.Label]);
+    }
+
+    public Dictionary<string, string> CheckPaths() {
+        var problems = new Dictionary<string, string>();
+        foreach (var field in PathFields.Where(field => field.Path != _knownPaths[field.Label])) {
+            var path = PastedPath.Clean(field.Path);
+            if (field.Label == "PCSX2 Config Folder") path = (Pcsx2Folder.Open(path) ?? Pcsx2Folder.Open(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))))?.Root ?? path;
+            field.Set(path);
+            var problem = PastedPath.FindProblem(path, field.IsFolder, field.IsWritten);
+            if (problem == "" && path != "" && field.Label == "PCSX2 Config Folder" && Pcsx2Folder.Open(path) == null) problem = "there are no PCSX2 settings in it. Pick the folder that has inis/PCSX2.ini, which PCSX2 makes when you start it for the first time";
+            if (problem == "" && path != "" && field.Label == "Output Folder" && PastedPath.HoldsHome(path)) problem = $"a build can empty this folder, and {path} holds more than mods. Pick a folder of its own";
+            if (problem != "" && field.IsShown) problems[field.Label] = $"{field.Label}: {problem}";
+            else if (problem != "") field.Set(_knownPaths[field.Label]);
+        }
+        return problems;
+    }
 
     private void ShowPcsx2Folders() {
         if (!ShowPcsx2) return;

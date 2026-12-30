@@ -125,8 +125,8 @@ PS2 Folder/
 |---|---|---|
 | USB, FAT32 or exFAT | The top of the drive | `-bsd=usb -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
 | Internal hard disk, PS2 format (APA) | The game is installed as for OPL, and `mods` goes into a normal partition like `+OPL` | `-bsd=ata -bsdfs=hdl "-dvd=hdl:Persona 3 FES" -cfg=irxme-p3fes` |
-| Internal hard disk, FAT32 or exFAT | The top of the drive | `-bsd=ata -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
-| MX4SIO or iLink | The top of the drive | The same as USB, with `-bsd=mx4sio` or `-bsd=ilink` |
+| Internal hard disk, FAT32 or exFAT | The top of the drive | `-bsd=ata -dvd=ata:p3f.iso -cfg=irxme-p3fes` |
+| MX4SIO or iLink | The top of the drive | `-bsd=mx4sio -dvd=mx4sio:p3f.iso -cfg=irxme-p3fes`, or the same with `ilink` |
 | The original disc, with `mods` on USB | The top of the USB drive | `-bsd=usb -cfg=irxme-p3fes-disc` |
 
 * PS2-IRX-ME has only been tried on a real PS2 with USB. The PS2 format needs a release newer than 0.10.0. The network and memory card adapters like the MemCard PRO aren't supported.

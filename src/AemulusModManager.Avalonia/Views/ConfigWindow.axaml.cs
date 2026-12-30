@@ -15,6 +15,8 @@ public partial class ConfigWindow : Window {
     public event Func<bool, System.Threading.Tasks.Task<bool>>? IrxLoaderRequested;
     public event Func<System.Threading.Tasks.Task>? RegisterProtocolRequested;
 
+    private bool _isChecked;
+
     public ConfigWindow() {
         InitializeComponent();
     }
@@ -25,6 +27,7 @@ public partial class ConfigWindow : Window {
 
         // Set AccentButtonBackground resource based on GameTitle
         if (viewModel is not null) {
+            viewModel.RememberPaths();
             SetAccentButtonBackground(viewModel.GameTitle);
             viewModel.PropertyChanged += (s, e) => {
                 if (e.PropertyName == nameof(viewModel.GameTitle)) {
@@ -50,6 +53,30 @@ public partial class ConfigWindow : Window {
         this.Resources["AccentButtonForegroundPressed"] = foreground;
         this.Resources["AccentButtonForegroundPointerOver"] = foreground;
         this.Resources["AccentButtonForegroundDisabled"] = foreground;
+    }
+
+    protected override async void OnClosing(WindowClosingEventArgs e) {
+        base.OnClosing(e);
+        if (_isChecked || DataContext is not ConfigWindowViewModel vm) return;
+        var problems = vm.CheckPaths();
+        if (problems.Count == 0) return;
+        e.Cancel = true;
+        if (await AskAboutPaths(vm, problems, "\n\nGo back and change it? With No, what was there before is kept.", false)) return;
+        vm.RestorePaths(problems.Keys);
+        _isChecked = true;
+        Close();
+    }
+
+    private async System.Threading.Tasks.Task<bool> AskAboutPaths(ConfigWindowViewModel vm, Dictionary<string, string> problems, string question, bool isOkOnly) {
+        var box = new NotificationBox(new DialogWindowViewModel(vm.GameTitle), $"This can't be used:\n- {string.Join("\n- ", problems.Values)}{question}", isOkOnly);
+        await box.ShowDialog(this);
+        return box.YesNo;
+    }
+
+    private async System.Threading.Tasks.Task<bool> HasUsablePaths() {
+        if (DataContext is not ConfigWindowViewModel vm || vm.CheckPaths() is not { Count: > 0 } problems) return true;
+        await AskAboutPaths(vm, problems, "", true);
+        return false;
     }
 
     private async void BrowseOutputClick(object? sender, RoutedEventArgs e) {
@@ -83,8 +110,9 @@ public partial class ConfigWindow : Window {
     }
 
     private async void BrowseCheatsClick(object? sender, RoutedEventArgs e) {
-        var result = await BrowseFolder("Select Cheats Folder");
-        if (result != null && DataContext is ConfigWindowViewModel vm)
+        if (DataContext is not ConfigWindowViewModel vm) return;
+        var result = vm.ShowPcsx2 ? await BrowseFolder("Select Cheats Folder") : await BrowseFile("Select Cheats File");
+        if (result != null)
             vm.CheatsPath = result;
     }
 
@@ -111,7 +139,7 @@ public partial class ConfigWindow : Window {
     }
 
     private async void UnpackClick(object? sender, RoutedEventArgs e) {
-        if (UnpackRequested != null)
+        if (UnpackRequested != null && await HasUsablePaths())
             await UnpackRequested.Invoke();
     }
 
@@ -125,7 +153,7 @@ public partial class ConfigWindow : Window {
     private async void RemoveIrxLoaderClick(object? sender, RoutedEventArgs e) => await SetIrxLoader(false);
 
     private async System.Threading.Tasks.Task SetIrxLoader(bool install) {
-        if (IrxLoaderRequested != null && DataContext is ConfigWindowViewModel vm)
+        if (IrxLoaderRequested != null && DataContext is ConfigWindowViewModel vm && await HasUsablePaths())
             vm.HasIrxLoader = await IrxLoaderRequested.Invoke(install);
     }
 

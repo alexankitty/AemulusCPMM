@@ -43,47 +43,47 @@
       <Grid ColumnDefinitions="120,*,75" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
         <!-- Output Folder (beside the ISO with the IRX loader) -->
         <TextBlock Grid.Row="0" Grid.Column="0" Text="Output Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding ShowOutputFolder}" />
-        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding OutputFolder}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowOutputFolder}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding OutputFolder}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowOutputFolder}" />
         <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseOutputClick" IsVisible="{Binding ShowOutputFolder}" />
 
         <TextBlock Grid.Row="0" Grid.Column="0" Text="PS2 Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding BuildsForConsole}" />
-        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="An empty folder, or the PS2's drive itself" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding BuildsForConsole}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="An empty folder, or the PS2's drive itself" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding BuildsForConsole}" />
         <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseConsoleClick" IsVisible="{Binding BuildsForConsole}" />
 
         <!-- Exe Path -->
         <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding ExeLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowExePath}" />
-        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ExePath}" PlaceholderText="{Binding ExeHint}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowExePath}" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ExePath}" PlaceholderText="{Binding ExeHint}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowExePath}" />
         <Button Classes="Dark" Grid.Row="1" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseExeClick" IsVisible="{Binding ShowExePath}" />
 
         <!-- ELF Path (P3F) -->
         <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding ElfLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowElfPath}" />
-        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ElfPath}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowElfPath}" />
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ElfPath}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowElfPath}" />
         <Button Classes="Dark" Grid.Row="2" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseElfClick" IsVisible="{Binding ShowElfPath}" />
 
         <!-- Launcher Path -->
         <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding LauncherLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowLauncherPath}" />
-        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding LauncherPath}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowLauncherPath}" />
+        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding LauncherPath}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowLauncherPath}" />
         <Button Classes="Dark" Grid.Row="3" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseLauncherClick" IsVisible="{Binding ShowLauncherPath}" />
 
         <!-- PCSX2 Config Folder (P3F) -->
         <TextBlock Grid.Row="4" Grid.Column="0" Text="PCSX2 Config Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowPcsx2Settings}" />
-        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Pcsx2Path}" PlaceholderText="Start PCSX2 once, or pick the folder that has inis in it" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPcsx2Settings}" />
+        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Pcsx2Path}" PlaceholderText="Start PCSX2 once, or pick the folder that has inis in it" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPcsx2Settings}" />
         <Button Classes="Dark" Grid.Row="4" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowsePcsx2Click" IsVisible="{Binding ShowPcsx2Settings}" />
         <CheckBox Grid.Row="5" Grid.Column="1" Content="Advanced: choose the cheats, patches and textures folders" Foreground="White" IsChecked="{Binding SeparateFolders}" Margin="5,0" IsVisible="{Binding ShowPcsx2Settings}" />
 
         <!-- Cheats Path (P3F, P3P, P1PSP) -->
         <TextBlock Grid.Row="6" Grid.Column="0" Text="{Binding CheatsLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowCheatsPath}" />
-        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CheatsPath}" PlaceholderText="{Binding DefaultCheats}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowCheatsPath}" />
+        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CheatsPath}" PlaceholderText="{Binding DefaultCheats}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowCheatsPath}" />
         <Button Classes="Dark" Grid.Row="6" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseCheatsClick" IsVisible="{Binding ShowCheatsPath}" />
 
         <!-- Patches Path (P3F only) -->
         <TextBlock Grid.Row="7" Grid.Column="0" Text="Patches Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding ShowPatchesPath}" />
-        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding PatchesPath}" PlaceholderText="{Binding DefaultPatches}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPatchesPath}" />
+        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding PatchesPath}" PlaceholderText="{Binding DefaultPatches}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPatchesPath}" />
         <Button Classes="Dark" Grid.Row="7" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowsePatchesClick" IsVisible="{Binding ShowPatchesPath}" />
 
         <!-- Textures Path (P3F, P3P, P1PSP) -->
         <TextBlock Grid.Row="8" Grid.Column="0" Text="{Binding TexturesLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowTexturesPath}" />
-        <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding TexturesPath}" PlaceholderText="{Binding DefaultTextures}" IsReadOnly="True" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowTexturesPath}" />
+        <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding TexturesPath}" PlaceholderText="{Binding DefaultTextures}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowTexturesPath}" />
         <Button Classes="Dark" Grid.Row="8" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseTexturesClick" IsVisible="{Binding ShowTexturesPath}" />
 
         <!-- CPK Name (P5 editable) -->
