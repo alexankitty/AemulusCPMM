@@ -115,6 +115,8 @@
         <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" />
       </StackPanel>
 
+      <Button Classes="Dark" Content="Register 1-Click Install Links" HorizontalAlignment="Center" Click="RegisterProtocolClick" />
+
       <!-- Unpack Button -->
       <Button Classes="accent" Content="Unpack Base Files" FontWeight="Bold" Padding="20,8" HorizontalAlignment="Center" Margin="0,6" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
     </StackPanel>

@@ -322,24 +322,31 @@ public partial class MainWindow : Window {
         ViewModel.SetDialogService(_dialogService);
         ViewModel.UpdateStats();
         // Required to ensure colors get set once the dialog service is available.
-        if (!ProtocolRegistration.CheckRegistration()) {
-            _dialogService.ShowConfirmation("The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.").ContinueWith(t => {
-                if (t.Result) {
-                    var registered = ProtocolRegistration.RegisterProtocol();
-                    Dispatcher.UIThread.InvokeAsync(() => {
-                        ViewModel.UpdateGameAccentColor();
-                        _ = _dialogService.ShowNotification(registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check the console for details.");
-                    });
-                }
-            });
-        }
-
         ViewModel.UpdateGameAccentColor();
+        if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
+            _ = AskToRegisterProtocol(_dialogService);
+
         if (Args != null && Args.Length >= 1) {
             if (Args[0].Contains("://")) {
                 _ = _packageDownloader.DownloadTaskIPC(Args[0]);
             }
         }
+    }
+
+    private async Task AskToRegisterProtocol(DialogService dialogService) {
+        var box = new NotificationBox(dialogService.DialogWindow, "The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.\n\nYou can also register it later in the config window.", false, true);
+        await box.ShowDialog(this);
+        if (box.Never) {
+            ViewModel.Config.skipProtocolPrompt = true;
+            ViewModel.UpdateConfig();
+        }
+        else if (box.YesNo)
+            await RegisterProtocol(dialogService, this);
+    }
+
+    private static async Task RegisterProtocol(DialogService dialogService, Window owner) {
+        var registered = await Task.Run(ProtocolRegistration.RegisterProtocol);
+        await new NotificationBox(dialogService.DialogWindow, registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check the console for details.").ShowDialog(owner);
     }
 
     private void SetupGuide_Click(object? sender, PointerPressedEventArgs e) {
@@ -367,6 +374,10 @@ public partial class MainWindow : Window {
                 return await ViewModel.InstallIrxLoader(true) || configVm.HasIrxLoader;
             ViewModel.RemoveIrxLoader();
             return false;
+        };
+        configWindow.RegisterProtocolRequested += async () => {
+            if (_dialogService != null)
+                await RegisterProtocol(_dialogService, configWindow);
         };
         await configWindow.ShowDialog(this);
         ViewModel.ApplyConfigChanges(configVm);

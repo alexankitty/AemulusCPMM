@@ -22,6 +22,7 @@ public class AemulusConfig {
     public bool updateAemulus { get; set; } = true;
     public bool darkMode { get; set; } = true;
     public bool showHiddenPackages { get; set; } = false;
+    public bool skipProtocolPrompt { get; set; }
     public ConfigP3F? p3fConfig { get; set; }
     public ConfigP3P? p3pConfig { get; set; }
     public ConfigP4G? p4gConfig { get; set; }

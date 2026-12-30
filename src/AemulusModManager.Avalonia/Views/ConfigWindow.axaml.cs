@@ -11,6 +11,7 @@ namespace AemulusModManager.Avalonia.Views;
 public partial class ConfigWindow : Window {
     public event Func<System.Threading.Tasks.Task>? UnpackRequested;
     public event Func<bool, System.Threading.Tasks.Task<bool>>? IrxLoaderRequested;
+    public event Func<System.Threading.Tasks.Task>? RegisterProtocolRequested;
 
     public ConfigWindow() {
         InitializeComponent();
@@ -94,6 +95,11 @@ public partial class ConfigWindow : Window {
     private async void UnpackClick(object? sender, RoutedEventArgs e) {
         if (UnpackRequested != null)
             await UnpackRequested.Invoke();
+    }
+
+    private async void RegisterProtocolClick(object? sender, RoutedEventArgs e) {
+        if (RegisterProtocolRequested != null)
+            await RegisterProtocolRequested.Invoke();
     }
 
     private async void InstallIrxLoaderClick(object? sender, RoutedEventArgs e) => await SetIrxLoader(true);

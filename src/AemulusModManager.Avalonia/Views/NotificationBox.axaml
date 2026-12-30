@@ -48,6 +48,7 @@
             <Button x:Name="OkButton" Classes="accent" Content="OK" IsVisible="False" Click="Button_Click"/>
             <Button x:Name="YesButton" Classes="accent" Content="Yes" IsVisible="False" Click="Yes_Button_Click"/>
             <Button x:Name="NoButton" Content="No" IsVisible="False" Click="Button_Click"/>
+            <Button x:Name="NeverButton" Content="Never Ask Again" IsVisible="False" Click="Never_Button_Click"/>
         </StackPanel>
     </Grid>
 </Window>
