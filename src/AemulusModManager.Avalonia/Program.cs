@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
-using Projektanker.Icons.Avalonia;
-using Projektanker.Icons.Avalonia.FontAwesome;
+using Optris.Icons.Avalonia;
+using Optris.Icons.Avalonia.FontAwesome;
 using AemulusModManager.Avalonia.Utilities;
 
 namespace AemulusModManager.Avalonia;

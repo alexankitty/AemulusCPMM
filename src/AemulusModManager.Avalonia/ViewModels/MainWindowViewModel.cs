@@ -1601,8 +1601,7 @@ public partial class MainWindowViewModel : ObservableObject {
     #region Context Menu / Package Operations
 
     /// <summary>
-    /// Opens a file/folder picker to add packages. Used as the primary install method
-    /// (drag-drop doesn't work on Wayland).
+    /// Opens a file/folder picker to add packages.
     /// </summary>
     public async Task AddPackagesFromPicker(Window owner) {
         var sp = owner.StorageProvider;

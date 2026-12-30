@@ -41,7 +41,7 @@ public partial class MainWindow : Window {
     private int _dragRowIndex = -1;
     private int _dropFromIndex = -1;   // held across DoDragDrop await
     private Point _dragStartPoint;
-    private PointerEventArgs? _triggerEvent;
+    private PointerPressedEventArgs? _triggerEvent;
     private bool _dragLock;
     private bool _dragCaptured;
     public string[]? Args;
@@ -143,9 +143,9 @@ public partial class MainWindow : Window {
         _triggerEvent = null;
         _dropFromIndex = _dragRowIndex;
 
-        var data = new DataObject();
-        data.Set("aemulus/row", "1");
-        await DragDrop.DoDragDrop(triggerEvent, data, DragDropEffects.Move);
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(RowFormat, "1"));
+        await DragDrop.DoDragDropAsync(triggerEvent, data, DragDropEffects.Move);
 
         _dropFromIndex = -1;
     }
@@ -170,7 +170,7 @@ public partial class MainWindow : Window {
             e.DragEffects = DragDropEffects.Move;
             e.Handled = true;
         }
-        else if (HasFiles(e.Data)) {
+        else if (HasFiles(e.DataTransfer)) {
             e.DragEffects = DragDropEffects.Copy;
             DropOverlay.IsVisible = true;
             e.Handled = true;
@@ -243,51 +243,23 @@ public partial class MainWindow : Window {
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    // Both Avalonia's mapped format AND the raw MIME type Linux file managers send.
-    private static bool HasFiles(IDataObject data)
-        => data.Contains(DataFormats.Files)
-        || data.Contains(DataFormats.Text)
-        || data.Contains("text/uri-list");
+    private static readonly DataFormat<string> RowFormat = DataFormat.CreateStringApplicationFormat("aemulus-row");
 
-    private static string[] GetDroppedPaths(IDataObject data) {
+    private static bool HasFiles(IDataTransfer data) => data.Contains(DataFormat.File) || data.Contains(DataFormat.Text);
+
+    private static string[] GetDroppedPaths(IDataTransfer data) {
         // Primary: Avalonia storage items (works on X11 and sometimes Wayland)
-        if (data.Contains(DataFormats.Files)) {
-            var files = data.GetFiles();
-            if (files != null) {
-                var paths = files
-                    .Select(f => f.TryGetLocalPath())
-                    .Where(p => !string.IsNullOrEmpty(p))
-                    .ToArray();
-                if (paths.Length > 0) return paths!;
-            }
-        }
+        var paths = (data.TryGetFiles() ?? []).Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+        if (paths.Length > 0) return paths;
 
-        // Fallback: raw text/uri-list MIME type or plain text.
-        // On Linux some DEs send "text/uri-list" without Avalonia mapping it to Files.
         // Split on both \r and \n, skip comment lines, handle file:// and file:///.
-        foreach (var fmt in new[] { "text/uri-list", DataFormats.Text }) {
-            if (!data.Contains(fmt)) continue;
-            var text = data.Get(fmt) as string ?? data.GetText();
-            if (string.IsNullOrEmpty(text)) continue;
-            var paths = text
-                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(l => l.Trim())
-                .Where(l => l.StartsWith("file://") && !l.StartsWith("#"))
-                .Select(l => {
-                    try { return new Uri(l).LocalPath; }
-                    catch { return null; }
-                })
-                .Where(p => !string.IsNullOrEmpty(p))
-                .ToArray();
-            if (paths.Length > 0) return paths!;
-        }
-
-        return Array.Empty<string>();
+        return (data.TryGetText() ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : null).OfType<string>().ToArray();
     }
 
     private void OnDragOver(object? sender, DragEventArgs e) {
         if (_dropFromIndex >= 0) return;
-        if (HasFiles(e.Data)) {
+        if (HasFiles(e.DataTransfer)) {
             e.DragEffects = DragDropEffects.Copy;
             DropOverlay.IsVisible = true;
             e.Handled = true;
@@ -304,7 +276,7 @@ public partial class MainWindow : Window {
         DropOverlay.IsVisible = false;
         e.Handled = true;
 
-        var paths = GetDroppedPaths(e.Data);
+        var paths = GetDroppedPaths(e.DataTransfer);
         if (paths.Length == 0) return;
 
         ViewModel.IsUiEnabled = false;
@@ -403,14 +375,9 @@ public partial class MainWindow : Window {
         ViewModel.ApplyConfigChanges(configVm);
     }
 
-    private void OnPackageChecked(object? sender, RoutedEventArgs e) {
+    private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
-            ViewModel.TogglePackageEnabled(package, true);
-    }
-
-    private void OnPackageUnchecked(object? sender, RoutedEventArgs e) {
-        if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
-            ViewModel.TogglePackageEnabled(package, false);
+            ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);
     }
 
     #region Download Tab

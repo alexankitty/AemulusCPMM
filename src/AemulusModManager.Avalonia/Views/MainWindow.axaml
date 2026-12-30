@@ -333,7 +333,7 @@
 
                             <!-- Search Box -->
                             <TextBox Grid.Row="1"
-                                     Watermark="Search..."
+                                     PlaceholderText="Search..."
                                      Text="{Binding SearchText}"
                                      Background="{DynamicResource AppControl}"
                                      Foreground="{DynamicResource AppFg}"
@@ -397,8 +397,7 @@
                                                 <DataTemplate>
                                                     <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}"
                                                               HorizontalAlignment="Center"
-                                                              Checked="OnPackageChecked"
-                                                              Unchecked="OnPackageUnchecked"/>
+                                                              IsCheckedChanged="OnPackageCheckedChanged"/>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
@@ -622,7 +621,7 @@
                             <ComboBox x:Name="FilterBox" Width="110" SelectionChanged="FilterSelectionChanged"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="5" Margin="2">
-                            <TextBox x:Name="SearchBar" Width="150" Watermark="Search..." KeyDown="SearchBar_KeyDown"/>
+                            <TextBox x:Name="SearchBar" Width="150" PlaceholderText="Search..." KeyDown="SearchBar_KeyDown"/>
                             <Button Content="Search" Click="SearchButton_Click"/>
                         </StackPanel>
                     </WrapPanel>
