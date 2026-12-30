@@ -69,15 +69,10 @@ public class PackageDownloader {
                 var yes = await _dialogService.ShowDownloadConfirm(
                     response.Title ?? "Unknown", response.Owner?.Name, response.Image);
                 if (yes) {
-                    var gameName = response.Game?.Name ?? "";
-                    gameName = gameName switch {
-                        "Persona 4 Golden PC (32 Bit)" => "Persona 4 Golden",
-                        "Persona 3 Portable (PSP)" => "Persona 3 Portable",
-                        "Shin Megami Tensei: Persona (PSP)" => "Persona 1 (PSP)",
-                        "Persona 5 Royal" => "Persona 5 Royal (PS4)",
-                        "Persona Q: Shadow of the Labryinth" => "Persona Q",
-                        _ => gameName
-                    };
+                    if (MainWindow.GameNameOf(response.Game?.ID) is not { } gameName) {
+                        await _dialogService.ShowNotification($"{response.Title} is for {response.Game?.Name}, which Aemulus doesn't support.", true);
+                        return;
+                    }
                     await Install(URL_TO_ARCHIVE!, fileName!, gameName);
                 }
             }

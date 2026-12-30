@@ -416,6 +416,8 @@ public partial class MainWindow : Window {
     private static readonly string[] GameNames = { "Persona 1 (PSP)", "Persona 3 FES", "Persona 3 Portable", "Persona 4 Golden", "Persona 4 Golden (Vita)", "Persona 5", "Persona 5 Royal (PS4)", "Persona 5 Royal (Switch)", "Persona 5 Strikers", "Persona Q", "Persona Q2" };
     private static readonly string[] TypeNames = { "Mod", "Wip", "Sound", "Tool", "Tutorial" };
 
+    public static string? GameNameOf(int? gameBananaId) => Array.IndexOf(GameIds, gameBananaId?.ToString()) is >= 0 and var index ? GameNames[index] : null;
+
     private int GetGameFilterIndex() {
         var game = ViewModel.SelectedGame;
         var idx = Array.IndexOf(GameNames, game);
