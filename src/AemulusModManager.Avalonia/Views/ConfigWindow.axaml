@@ -110,6 +110,11 @@
         </StackPanel>
       </WrapPanel>
 
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" IsVisible="{Binding ShowIrxLoader}">
+        <Button Classes="Dark" Content="Install or Update IRX Loader" Click="InstallIrxLoaderClick" />
+        <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" />
+      </StackPanel>
+
       <!-- Unpack Button -->
       <Button Classes="accent" Content="Unpack Base Files" FontWeight="Bold" Padding="20,8" HorizontalAlignment="Center" Margin="0,6" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
     </StackPanel>

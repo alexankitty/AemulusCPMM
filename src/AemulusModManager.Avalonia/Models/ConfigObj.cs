@@ -107,6 +107,8 @@ public class ConfigP3F {
     public string cheatsPath { get; set; } = "";
     public string cheatsWSPath { get; set; } = "";
     public string texturesPath { get; set; } = "";
+    public bool irxLoaderDeclined { get; set; }
+    public string irxLoaderUrl { get; set; } = "";
     public bool buildWarning { get; set; } = true;
     public bool buildFinished { get; set; } = true;
     public bool updateConfirm { get; set; } = true;

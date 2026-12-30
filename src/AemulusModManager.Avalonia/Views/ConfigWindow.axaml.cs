@@ -10,6 +10,7 @@ namespace AemulusModManager.Avalonia.Views;
 
 public partial class ConfigWindow : Window {
     public event Func<System.Threading.Tasks.Task>? UnpackRequested;
+    public event Func<bool, System.Threading.Tasks.Task<bool>>? IrxLoaderRequested;
 
     public ConfigWindow() {
         InitializeComponent();
@@ -93,6 +94,15 @@ public partial class ConfigWindow : Window {
     private async void UnpackClick(object? sender, RoutedEventArgs e) {
         if (UnpackRequested != null)
             await UnpackRequested.Invoke();
+    }
+
+    private async void InstallIrxLoaderClick(object? sender, RoutedEventArgs e) => await SetIrxLoader(true);
+
+    private async void RemoveIrxLoaderClick(object? sender, RoutedEventArgs e) => await SetIrxLoader(false);
+
+    private async System.Threading.Tasks.Task SetIrxLoader(bool install) {
+        if (IrxLoaderRequested != null && DataContext is ConfigWindowViewModel vm)
+            vm.HasIrxLoader = await IrxLoaderRequested.Invoke(install);
     }
 
     private async System.Threading.Tasks.Task<string?> BrowseFolder(string title) {

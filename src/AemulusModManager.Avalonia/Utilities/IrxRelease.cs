@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.RegularExpressions;
+using AemulusModManager.Avalonia.Utilities;
+
+namespace AemulusModManager.Utilities;
+
+public class IrxRelease {
+    public const string FolderName = "irxme";
+    public const string CoreName = "irxme.irx";
+    private const string PatchSuffix = ".IrxLoader.pnach";
+
+    private static readonly Dictionary<string, string> GameIds = new() {
+        ["Persona 3 FES"] = "p3fes",
+    };
+
+    public string PatchPath { get; }
+    public string PluginDir { get; }
+    public string PatchName => Path.GetFileName(PatchPath);
+    public string PatchLabel { get; }
+    public string Serial { get; }
+    public string Crc { get; }
+    public string DiscElfName => Regex.Replace(Serial, @"^(\w+)-(\d{3})(\d{2})$", "$1_$2.$3");
+
+    private IrxRelease(string folder) {
+        PluginDir = Path.Combine(folder, FolderName);
+        PatchPath = Directory.GetFiles(folder, $"*{PatchSuffix}").Single();
+        Crc = PatchName[..^PatchSuffix.Length];
+        var patch = File.ReadAllText(PatchPath);
+        PatchLabel = Regex.Match(patch, @"^\[(.+)\]", RegexOptions.Multiline).Groups[1].Value.Trim();
+        Serial = Regex.Match(patch, @"^gametitle=.*\((\w+-\d{5})\)", RegexOptions.Multiline).Groups[1].Value;
+        if (PatchLabel == "" || Serial == "" || !uint.TryParse(Crc, NumberStyles.HexNumber, null, out _))
+            throw new InvalidDataException($"{PatchName} doesn't look like a loader patch.");
+    }
+
+    public static string? GameIdOf(string game) => GameIds.GetValueOrDefault(game);
+
+    private static string StoreDir(string gameId) => Path.Combine(AppPaths.DataDir, "IrxLoader", gameId);
+
+    public static IrxRelease? Load(string gameId) {
+        var folder = StoreDir(gameId);
+        if (!Directory.Exists(folder)) return null;
+        try {
+            return new IrxRelease(folder);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException) {
+            ParallelLogger.Log($"[ERROR] The IRX loader in {folder} can't be used ({ex.Message}). Please install it again.");
+            return null;
+        }
+    }
+
+    public static IrxRelease? Import(string archivePath, string gameId) {
+        var folder = StoreDir(gameId);
+        var newFolder = $"{folder}.new";
+        try {
+            if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
+            Directory.CreateDirectory(Path.Combine(newFolder, FolderName));
+            using (var archive = ZipFile.OpenRead(archivePath)) {
+                var pluginPattern = $@"(^|/){FolderName}/{Regex.Escape(gameId)}/([^/]+)$";
+                foreach (var entry in archive.Entries.Where(entry => entry.Name != "")) {
+                    var path = entry.FullName.Replace('\\', '/');
+                    if (Regex.IsMatch(path, pluginPattern))
+                        entry.ExtractToFile(Path.Combine(newFolder, FolderName, Path.GetFileName(path)), true);
+                    else if (Regex.IsMatch(path, $@"(^|/)patches/[^/]+{Regex.Escape(PatchSuffix)}$"))
+                        entry.ExtractToFile(Path.Combine(newFolder, Path.GetFileName(path)), true);
+                }
+            }
+            if (!File.Exists(Path.Combine(newFolder, FolderName, CoreName)))
+                throw new InvalidDataException($"it has no {CoreName} for {gameId}");
+            _ = new IrxRelease(newFolder);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.Move(newFolder, folder);
+            ParallelLogger.Log($"[INFO] Added the IRX loader from {Path.GetFileName(archivePath)}");
+            return new IrxRelease(folder);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] {Path.GetFileName(archivePath)} isn't a PS2-IRX-ME release for this game ({ex.Message})");
+            if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
+            return null;
+        }
+    }
+}

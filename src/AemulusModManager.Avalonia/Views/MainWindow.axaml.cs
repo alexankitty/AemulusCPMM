@@ -371,6 +371,13 @@ public partial class MainWindow : Window {
             ViewModel.ApplyConfigChanges(configVm);
             await ViewModel.UnpackBaseFiles();
         };
+        configWindow.IrxLoaderRequested += async install => {
+            ViewModel.ApplyConfigChanges(configVm);
+            if (install)
+                return await ViewModel.InstallIrxLoader(true) || configVm.HasIrxLoader;
+            ViewModel.RemoveIrxLoader();
+            return false;
+        };
         await configWindow.ShowDialog(this);
         ViewModel.ApplyConfigChanges(configVm);
     }

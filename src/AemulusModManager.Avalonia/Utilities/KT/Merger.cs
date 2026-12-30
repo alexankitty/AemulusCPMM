@@ -173,7 +173,7 @@ namespace AemulusModManager.Utilities.KT {
 
         public static void UpperAll(string modDir) {
             Utilities.ParallelLogger.Log($"[INFO] Attempting to rename all in {modDir} to uppercase for platform support.");
-            foreach (var dir in Directory.GetDirectories(modDir))
+            foreach (var dir in Directory.GetDirectories(modDir).Where(dir => !IrxPlugins.IsPluginFolder(dir, "Persona 3 FES")))
                 UpperEntry(dir);
             foreach (var file in Directory.GetFiles(modDir).Where(file => !binMerge.IsDiscFile(file)))
                 UpperEntry(file);

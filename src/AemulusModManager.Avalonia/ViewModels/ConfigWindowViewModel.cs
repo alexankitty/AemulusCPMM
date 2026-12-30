@@ -17,6 +17,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _useCpk;
     [ObservableProperty] private bool _createIso;
     [ObservableProperty] private bool _advancedLaunchOptions;
+    [ObservableProperty] private bool _hasIrxLoader;
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;
@@ -43,6 +44,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showVersion;
     [ObservableProperty] private bool _showCreateIso;
     [ObservableProperty] private bool _showAdvancedLaunch;
+    [ObservableProperty] private bool _showIrxLoader;
 
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";

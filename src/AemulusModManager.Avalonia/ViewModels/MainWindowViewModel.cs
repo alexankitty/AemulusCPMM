@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -794,6 +795,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath, true);
                 else
                     binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath);
+                await InstallIrxPlugins(packages);
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
                     await _dialogService.ShowNotification("Finished emptying output folder!");
@@ -919,10 +921,11 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
 
                 // Game-specific post-processing
+                var irxLoader = await InstallIrxPlugins(packages);
                 if (game == "Persona 3 FES") {
                     if (HasFolder(packages, "cheats")) {
                         if (CheatsPath != null && Directory.Exists(CheatsPath))
-                            binMerge.LoadCheats(packages, CheatsPath);
+                            binMerge.LoadCheats(packages, CheatsPath, irxLoader);
                         else
                             ParallelLogger.Log("[ERROR] Please set up Cheats Path in config to copy over cheats");
                     }
@@ -1002,6 +1005,89 @@ public partial class MainWindowViewModel : ObservableObject {
             IsBuildEnabled = true;
             IsUiEnabled = true;
         }
+    }
+
+    private string? FindPcsx2Dir() => IrxLoader.FindDataDir(LauncherPath, CheatsPath);
+
+    private IrxRelease? FindInstalledLoader() {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        var release = gameId == null ? null : IrxRelease.Load(gameId);
+        var dataDir = FindPcsx2Dir();
+        return release != null && dataDir != null && IrxLoader.IsInstalled(release, dataDir) ? release : null;
+    }
+
+    private async Task<string?> GetLoaderArchive() {
+        var url = Config.p3fConfig?.irxLoaderUrl;
+        if (string.IsNullOrEmpty(url))
+            return _dialogService == null ? null : await _dialogService.ShowOpenFileDialog("Select the PS2-IRX-ME release for this game", "Zip archive", "*.zip");
+        ParallelLogger.Log($"[INFO] Downloading the IRX loader from {url}");
+        var path = Path.Combine(Directory.CreateTempSubdirectory("aemulus-irx-").FullName, "loader.zip");
+        using var client = new HttpClient();
+        await File.WriteAllBytesAsync(path, await client.GetByteArrayAsync(url));
+        return path;
+    }
+
+    public async Task<bool> InstallIrxLoader(bool replace) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null) return false;
+        var dataDir = FindPcsx2Dir();
+        if (dataDir == null) {
+            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's settings. Start PCSX2 once, or set the Cheats Folder in config.");
+            return false;
+        }
+        try {
+            var release = replace ? null : IrxRelease.Load(gameId);
+            if (release == null) {
+                var archive = await GetLoaderArchive();
+                if (archive == null) return false;
+                release = IrxRelease.Import(archive, gameId);
+            }
+            if (release == null || !IrxLoader.Install(release, dataDir)) return false;
+        }
+        catch (HttpRequestException ex) {
+            ParallelLogger.Log($"[ERROR] Couldn't download the IRX loader ({ex.Message})");
+            return false;
+        }
+        SetLoaderDeclined(false);
+        return true;
+    }
+
+    public void RemoveIrxLoader() {
+        var release = FindInstalledLoader();
+        if (release != null)
+            IrxLoader.Uninstall(release, FindPcsx2Dir()!);
+        SetLoaderDeclined(true);
+    }
+
+    private void SetLoaderDeclined(bool declined) {
+        Config.p3fConfig ??= new ConfigP3F();
+        Config.p3fConfig.irxLoaderDeclined = declined;
+        UpdateConfig();
+    }
+
+    private async Task<IrxRelease?> InstallIrxPlugins(List<string> packages) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null) return null;
+        var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
+        if (hasPlugins && FindInstalledLoader() == null) {
+            if (Config.p3fConfig?.irxLoaderDeclined != true && FindPcsx2Dir() != null && _dialogService != null) {
+                if (await _dialogService.ShowNotification("This loadout has IRX plugins, which need the PS2-IRX-ME loader. Set it up now? It adds a patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off.", false))
+                    await InstallIrxLoader(false);
+                else
+                    SetLoaderDeclined(true);
+            }
+            if (FindInstalledLoader() == null)
+                ParallelLogger.Log("[WARNING] IRX plugins won't load without the IRX loader. You can install it in config, once PCSX2 has been started at least once.");
+        }
+
+        var release = FindInstalledLoader();
+        var hostDir = IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
+        if (hostDir == null) return release;
+        await Task.Run(() => {
+            if (hasPlugins && release != null) IrxLoader.CheckGame(release, ElfPath, GamePath);
+            IrxPlugins.Install(packages, gameId, hostDir, release);
+        });
+        return release;
     }
 
     private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => Directory.Exists(FileManagement.ResolveCase(package, folder)));
@@ -1247,6 +1333,8 @@ public partial class MainWindowViewModel : ObservableObject {
             UpdatesEnabled = UpdatesEnabled,
             UpdateAll = UpdateAll,
             ShowUnpack = SelectedGame != "Persona 5 Strikers",
+            ShowIrxLoader = IrxRelease.GameIdOf(SelectedGame) != null,
+            HasIrxLoader = FindInstalledLoader() != null,
         };
 
         switch (SelectedGame) {

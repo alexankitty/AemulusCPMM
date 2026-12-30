@@ -172,6 +172,7 @@ public static class binMerge {
                 if (SkipExtensions.Contains(ext)) continue;
                 if (relFromMod.Contains("spdpatches", StringComparison.OrdinalIgnoreCase)) continue;
                 if (fileName == "preview") continue;
+                if (IrxPlugins.IsPluginFolder(relFromMod.Split(Path.DirectorySeparatorChar)[0], game)) continue;
                 if (relFromMod.Contains("texture_override", StringComparison.OrdinalIgnoreCase)) continue;
                 if (game == "Persona 3 Portable" && relFromMod.Contains("FMV", StringComparison.OrdinalIgnoreCase)) continue;
                 if ((game == "Persona 3 Portable" || game == "Persona 1 (PSP)") && relFromMod.Contains("cheats", StringComparison.OrdinalIgnoreCase)) continue;
@@ -667,7 +668,7 @@ public static class binMerge {
             ParallelLogger.Log("[INFO] Keeping SND folder.");
             if (Directory.Exists(modDir)) {
                 foreach (var dir in Directory.GetDirectories(modDir)) {
-                    if (!Path.GetFileName(dir).Equals("snd", StringComparison.OrdinalIgnoreCase))
+                    if (!Path.GetFileName(dir).Equals("snd", StringComparison.OrdinalIgnoreCase) && !IrxPlugins.IsPluginFolder(dir, game))
                         DeleteDirectory(dir);
                 }
                 foreach (var file in Directory.GetFiles(modDir)) {
@@ -731,7 +732,7 @@ public static class binMerge {
         }
     }
 
-    public static void LoadCheats(List<string> mods, string cheatsDir) {
+    public static void LoadCheats(List<string> mods, string cheatsDir, IrxRelease? irxLoader) {
         foreach (var dir in mods) {
             ParallelLogger.Log($"[INFO] Searching for cheats in {dir}...");
             var cheatsFolder = FileManagement.ResolveCase(dir, "cheats");
@@ -740,6 +741,10 @@ public static class binMerge {
                 continue;
             }
             foreach (var cheat in FileManagement.FindFiles(cheatsFolder, "*.pnach")) {
+                if (irxLoader != null && IrxLoader.ConflictsWith(irxLoader, cheat)) {
+                    ParallelLogger.Log($"[INFO] Skipping {Path.GetFileName(cheat)}, because it uses the same memory as the IRX loader");
+                    continue;
+                }
                 File.Copy(cheat, Path.Combine(cheatsDir, $"{Path.GetFileNameWithoutExtension(cheat)}_aem.pnach"), true);
                 ParallelLogger.Log($"[INFO] Copied over {Path.GetFileNameWithoutExtension(cheat)}_aem.pnach to {cheatsDir}");
             }

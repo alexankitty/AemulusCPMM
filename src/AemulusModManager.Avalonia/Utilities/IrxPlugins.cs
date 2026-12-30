@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AemulusModManager.Avalonia.Utilities;
+
+namespace AemulusModManager.Utilities;
+
+public static class IrxPlugins {
+    private const string ListName = "plugins.txt";
+    private const string ManifestName = "aemulus.json";
+    private const string BlockStart = "# Aemulus begin";
+    private const string BlockEnd = "# Aemulus end";
+    private const int MaxListSize = 2047;
+    private static readonly string[] LoaderFolders = { IrxRelease.FolderName, "p3irx" };
+
+    private class Manifest {
+        public Dictionary<string, string> Files { get; set; } = new();
+        public Dictionary<string, string> Lines { get; set; } = new();
+    }
+
+    public static bool IsPluginFolder(string path, string game) => IrxRelease.GameIdOf(game) != null && LoaderFolders.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+
+    public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => Directory.Exists(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId)));
+
+    public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release) {
+        var targetDir = PrepareFolder(PrepareFolder(hostDir, IrxRelease.FolderName), gameId);
+        var manifest = ReadManifest(Path.Combine(targetDir, ManifestName));
+        var hasPlugins = HasPlugins(packages, gameId);
+        if (!hasPlugins && release == null && manifest.Files.Count == 0) return;
+
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var lines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (release != null)
+            CollectFiles(release.PluginDir, files, lines, new HashSet<string>());
+        var loaderFiles = files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in packages)
+            CollectFiles(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId), files, lines, loaderFiles);
+
+        Directory.CreateDirectory(targetDir);
+        var manifestPath = Path.Combine(targetDir, ManifestName);
+        var listPath = Path.Combine(targetDir, ListName);
+        var (before, block, after) = ReadList(listPath);
+        var userPlugins = before.Concat(after).Where(line => !line.TrimStart().StartsWith('#')).Select(PluginOf).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir);
+        CopyFiles(files, targetDir, manifest, loaderFiles);
+        WriteList(listPath, before, order, after, block, lines, manifest);
+
+        if (files.Count == 0 && manifest.Files.Count == 0)
+            File.Delete(manifestPath);
+        else
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var folder in new[] { targetDir, Path.GetDirectoryName(targetDir)! }.Where(folder => !Directory.EnumerateFileSystemEntries(folder).Any()))
+            Directory.Delete(folder);
+    }
+
+    private static string PrepareFolder(string parent, string name) {
+        var target = Path.Combine(parent, name);
+        var existing = FileManagement.ResolveCase(parent, name);
+        if (existing != target)
+            Directory.Move(existing, target);
+        return target;
+    }
+
+    private static Manifest ReadManifest(string path) {
+        if (!File.Exists(path)) return new Manifest();
+        try {
+            return JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path)) ?? new Manifest();
+        }
+        catch (JsonException ex) {
+            ParallelLogger.Log($"[WARNING] Couldn't read {path} ({ex.Message}). Files already in the folder will be kept.");
+            return new Manifest();
+        }
+    }
+
+    private static void AddFile(Dictionary<string, string> files, string name, string source) {
+        if (files.TryGetValue(name, out var current) && IsPlugin(name)) {
+            var (oldModule, newModule) = (new IrxModule(current), new IrxModule(source));
+            if (oldModule.SharesLibraryWith(newModule) && oldModule.IsNewerThan(newModule)) return;
+        }
+        files.Remove(name);
+        files[name] = source;
+    }
+
+    private static void CollectFiles(string pluginDir, Dictionary<string, string> files, Dictionary<string, string> lines, HashSet<string> loaderFiles) {
+        if (!Directory.Exists(pluginDir)) return;
+        var listPath = FileManagement.ResolveCase(pluginDir, ListName);
+        foreach (var file in Directory.GetFiles(pluginDir, "*", SearchOption.AllDirectories).Where(file => file != listPath).Order(StringComparer.Ordinal))
+            if (!loaderFiles.Contains(Path.GetRelativePath(pluginDir, file)))
+                AddFile(files, Path.GetRelativePath(pluginDir, file), file);
+
+        var entries = File.Exists(listPath) ? File.ReadAllLines(listPath).Where(line => !line.TrimStart().StartsWith('#')) : FileManagement.FindFiles(pluginDir, "*.irx", false).Order(StringComparer.Ordinal).Select(Path.GetFileName);
+        foreach (var line in entries) {
+            var plugin = PluginOf(line!);
+            if (plugin != null && !plugin.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase))
+                lines[plugin] = line!.Trim();
+        }
+    }
+
+    private static bool IsPlugin(string name) => Path.GetExtension(name).Equals(".irx", StringComparison.OrdinalIgnoreCase);
+
+    private static string? PluginOf(string line) {
+        var match = Regex.Match(line, @"^[\s#]*(\S+\.irx)(\s|$)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static List<string> OrderPlugins(Dictionary<string, string> files, IEnumerable<string> plugins, HashSet<string> userPlugins, string targetDir) {
+        var modules = files.Keys.Where(IsPlugin).ToDictionary(name => name, name => new IrxModule(files[name]), StringComparer.OrdinalIgnoreCase);
+        var userLibraries = userPlugins.Select(name => FileManagement.ResolveCase(targetDir, name)).Where(File.Exists).SelectMany(path => new IrxModule(path).Exports).Select(library => library.Name).ToHashSet();
+        var order = new List<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit(string plugin) {
+            if (!visited.Add(plugin)) return;
+            if (!modules.TryGetValue(plugin, out var module)) {
+                ParallelLogger.Log($"[WARNING] {plugin} is listed in a package's {ListName}, but the file isn't there. Skipping it...");
+                return;
+            }
+            foreach (var library in module.Imports) {
+                var provider = modules.Values.FirstOrDefault(other => other.Exports.Any(export => export.Name == library))?.FileName;
+                if (provider == null) {
+                    if (!userLibraries.Contains(library))
+                        ParallelLogger.Log($"[WARNING] {plugin} needs the library {library}, which neither the loader nor an enabled package has. The game won't load the plugin.");
+                    continue;
+                }
+                if (!provider.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase))
+                    Visit(provider);
+            }
+            order.Add(files.Keys.First(name => name.Equals(plugin, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        foreach (var plugin in plugins)
+            Visit(plugin);
+        return order.Where(plugin => !userPlugins.Contains(plugin)).ToList();
+    }
+
+    private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles) {
+        var installed = new Dictionary<string, string>(manifest.Files, StringComparer.OrdinalIgnoreCase);
+        manifest.Files.Clear();
+        foreach (var (name, source) in files) {
+            var target = FileManagement.ResolveCase(targetDir, name);
+            var sourceHash = HashOf(source);
+            var wasInstalled = installed.Remove(name, out var installedHash);
+            if (File.Exists(target)) {
+                var targetHash = HashOf(target);
+                if (targetHash == sourceHash) {
+                    if (wasInstalled) manifest.Files[name] = sourceHash;
+                    continue;
+                }
+                var isUntouched = wasInstalled && targetHash == installedHash;
+                var isUpdate = loaderFiles.Contains(name) || IsPlugin(name) && new IrxModule(source).IsNewerThan(new IrxModule(target));
+                if (!isUntouched && !isUpdate) {
+                    ParallelLogger.Log(wasInstalled ? $"[INFO] Keeping your changes to {name}" : $"[WARNING] {name} is already in {targetDir} and wasn't put there by Aemulus. Keeping it...");
+                    if (wasInstalled) manifest.Files[name] = installedHash!;
+                    continue;
+                }
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target, true);
+            manifest.Files[name] = sourceHash;
+            ParallelLogger.Log($"[INFO] Copied {name} to {targetDir}");
+        }
+
+        foreach (var (name, hash) in installed) {
+            var target = FileManagement.ResolveCase(targetDir, name);
+            if (!File.Exists(target)) continue;
+            if (HashOf(target) != hash) {
+                ParallelLogger.Log($"[INFO] Leaving {name} in place because you changed it");
+                continue;
+            }
+            File.Delete(target);
+            ParallelLogger.Log($"[INFO] Removed {name} from {targetDir}");
+            for (var folder = Path.GetDirectoryName(target)!; folder != targetDir && !Directory.EnumerateFileSystemEntries(folder).Any(); folder = Path.GetDirectoryName(folder)!)
+                Directory.Delete(folder);
+        }
+    }
+
+    private static (List<string> Before, List<string> Block, List<string> After) ReadList(string path) {
+        var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
+        var start = lines.FindIndex(line => line.Trim() == BlockStart);
+        var end = start < 0 ? -1 : lines.FindIndex(start, line => line.Trim() == BlockEnd);
+        if (end < 0) return (lines, new List<string>(), new List<string>());
+        return (lines.Take(start).ToList(), lines.GetRange(start + 1, end - start - 1), lines.Skip(end + 1).ToList());
+    }
+
+    private static void WriteList(string path, List<string> before, List<string> order, List<string> after, List<string> block, Dictionary<string, string> defaults, Manifest manifest) {
+        var oldDefaults = new Dictionary<string, string>(manifest.Lines, StringComparer.OrdinalIgnoreCase);
+        manifest.Lines.Clear();
+        var entries = new List<string>();
+        foreach (var plugin in order) {
+            var defaultLine = defaults.TryGetValue(plugin, out var line) ? Regex.Replace(line, @"^\S+", plugin.Replace("$", "$$")) : plugin;
+            var currentLine = block.FirstOrDefault(entry => plugin.Equals(PluginOf(entry), StringComparison.OrdinalIgnoreCase));
+            var isEdited = currentLine != null && oldDefaults.TryGetValue(plugin, out var oldDefault) && currentLine.Trim() != oldDefault;
+            entries.Add(isEdited ? currentLine! : defaultLine);
+            manifest.Lines[plugin] = defaultLine;
+        }
+
+        var result = new List<string>(before);
+        if (entries.Count > 0)
+            result.AddRange(entries.Prepend(BlockStart).Append(BlockEnd));
+        result.AddRange(after);
+        if (result.Count == 0) {
+            File.Delete(path);
+            return;
+        }
+
+        var text = string.Join("\n", result) + "\n";
+        if (Encoding.UTF8.GetByteCount(text) > MaxListSize)
+            ParallelLogger.Log($"[ERROR] {path} is longer than the {MaxListSize} bytes the loader reads, so the last plugins won't load. Remove comments from it or disable some packages.");
+        File.WriteAllText(path, text);
+        foreach (var entry in entries)
+            ParallelLogger.Log($"[INFO] IRX plugin: {entry}");
+    }
+
+    private static string HashOf(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+}
