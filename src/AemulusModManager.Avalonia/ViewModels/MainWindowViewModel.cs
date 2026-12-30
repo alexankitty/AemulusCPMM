@@ -123,6 +123,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private DialogService? _dialogService;
     private FileSystemWatcher? _fileSystemWatcher;
     private readonly HashSet<string> _newPaths = new();
+    private readonly Dictionary<string, (int Index, bool WasEnabled)> _deletedPackages = new();
     private bool _isAskingForMods;
     private CancellationTokenSource _cancellationToken = new();
     private bool _updating;
@@ -485,6 +486,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var loadoutFile = Path.Combine(_configPath, SelectedGame, $"{SelectedLoadout}.xml");
 
         _packageList = new ObservableCollection<Package>();
+        _deletedPackages.Clear();
         if (File.Exists(loadoutFile)) {
             try {
                 using var stream = File.OpenRead(loadoutFile);
@@ -585,16 +587,17 @@ public partial class MainWindowViewModel : ObservableObject {
             }
 
             var newPackage = new Package {
-                enabled = false,
                 id = metadata.id,
                 path = dirName,
                 name = metadata.name,
                 link = metadata.link
             };
-            _packageList.Add(newPackage);
+            var wasDeleted = _deletedPackages.Remove(metadata.id ?? "", out var deleted);
+            newPackage.enabled = deleted.WasEnabled;
+            _packageList.Insert(wasDeleted ? Math.Clamp(deleted.Index, 0, _packageList.Count) : _packageList.Count, newPackage);
 
             var displayedMeta = InitDisplayedMetadata(metadata);
-            displayedMeta.enabled = false;
+            displayedMeta.enabled = deleted.WasEnabled;
             displayedMeta.path = dirName;
             tempDisplayed.Add(displayedMeta);
         }
@@ -604,7 +607,8 @@ public partial class MainWindowViewModel : ObservableObject {
             foreach (var package in tempDisplayed)
                 package.type = PackageType.Find(Path.Combine(packagesDir, package.path), irxGameId);
 
-        _allPackages = tempDisplayed;
+        var order = _packageList.Select(package => package.path).ToList();
+        _allPackages = tempDisplayed.OrderBy(package => order.IndexOf(package.path)).ToList();
         NoPackages = _allPackages.Count == 0;
         UpdateLoaderState();
         ApplySearch();
@@ -1540,8 +1544,21 @@ public partial class MainWindowViewModel : ObservableObject {
         });
     }
 
-    private void RefreshAfterAdding() {
+    private async Task ReplaceInstalled(HashSet<string> known) {
+        if (_dialogService == null) return;
+        foreach (var added in PackageInstaller.FindNew(SelectedGame, known)) {
+            var same = _allPackages.Where(package => package.id == added.Id && known.Contains(package.path) && !PackageInstaller.IsOldCopy(package.path)).ToList();
+            if (same.Count != 1) continue;
+            var (oldVersion, newVersion) = (PackageInstaller.InstalledVersion(SelectedGame, same[0].path), PackageInstaller.InstalledVersion(SelectedGame, added.Path));
+            if (!await _dialogService.ShowNotification($"{$"{same[0].name} {oldVersion}".Trim()} is installed. Replace it{(newVersion == oldVersion || newVersion == "" ? "" : $" with {newVersion}")}?", false, "Already Installed")) continue;
+            var problem = PackageInstaller.ReplaceOld(SelectedGame, same[0].path, added.Id, [added], false, DeleteOldVersions);
+            if (problem != "") await _dialogService.ShowNotification(problem, true, "Update Failed");
+        }
+    }
+
+    private async Task RefreshAfterAdding() {
         var known = _packageList.Select(package => package.path).ToHashSet();
+        await ReplaceInstalled(known);
         RefreshPackageList();
         AskForNeededMods(_packageList.Select(package => package.path).Where(path => !known.Contains(path)));
     }
@@ -2589,6 +2606,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (!Directory.Exists(path)) continue;
             try {
                 Directory.Delete(path, true);
+                if (!string.IsNullOrEmpty(package.id)) _deletedPackages[package.id] = (_packageList.ToList().FindIndex(entry => entry.path == package.path), package.enabled);
                 AppendConsole($"[INFO] Deleted Packages/{SelectedGame}/{package.path}");
             }
             catch (Exception ex) {
@@ -2805,7 +2823,7 @@ public partial class MainWindowViewModel : ObservableObject {
             UpdateConfig();
         }
         else if (dropped)
-            RefreshAfterAdding();
+            await RefreshAfterAdding();
     }
 
     private async Task<string?> FetchRemoteFile(string url, string folder, List<string> problems) {
