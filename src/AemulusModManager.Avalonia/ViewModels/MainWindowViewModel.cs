@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
@@ -1852,20 +1853,19 @@ public partial class MainWindowViewModel : ObservableObject {
         if (!Directory.Exists(pkgDir)) return;
 
         var savePath = await _dialogService.ShowSaveFileDialog(
-            $"{SelectedPackage.path}.7z", "7zip", "*.7z");
+            $"{SelectedPackage.path}.zip", "Zip archive", "*.zip");
         if (string.IsNullOrEmpty(savePath)) return;
 
         await Task.Run(() => {
-            var sevenZip = ExternalTools.FindSevenZip();
-            if (sevenZip == null)
-                return;
-
-            if (File.Exists(savePath)) File.Delete(savePath);
-
             ParallelLogger.Log($"[INFO] Zipping {SelectedPackage.path}...");
-            if (ExternalTools.Run(sevenZip, new[] { "a", savePath, Path.Combine(".", SelectedPackage.path, "*") }, workingDir: Path.Combine(_dataDir, "Packages", SelectedGame)) != 0)
-                return;
-            ParallelLogger.Log($"[INFO] Created {savePath}");
+            try {
+                if (File.Exists(savePath)) File.Delete(savePath);
+                ZipFile.CreateFromDirectory(pkgDir, savePath);
+                ParallelLogger.Log($"[INFO] Created {savePath}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                ParallelLogger.Log($"[ERROR] Couldn't create {savePath} ({ex.Message})");
+            }
         });
     }
 
@@ -2043,7 +2043,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 Directory.Move(file, dest);
                 dropped = true;
             }
-            else if (IsArchive(file)) {
+            else if (Archives.IsArchive(file)) {
                 await ExtractArchive(file, packagesDir, game);
                 dropped = true;
             }
@@ -2078,20 +2078,16 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
-    private static bool IsArchive(string file) =>
-        Path.GetExtension(file).ToLower() is ".7z" or ".rar" or ".zip";
-
     private async Task ExtractArchive(string file, string packagesDir, string game) {
         var tempDir = Path.Combine(_dataDir, "temp");
         Directory.CreateDirectory(tempDir);
 
-        var sevenZip = ExternalTools.FindSevenZip();
-        if (sevenZip == null)
-            return;
-
         AppendConsole($"[INFO] Extracting {Path.GetFileName(file)} into Packages/{game}");
 
-        await Task.Run(() => ExternalTools.Run(sevenZip, new[] { "x", "-y", file, $"-o{tempDir}" }));
+        if (!await Task.Run(() => Archives.Extract(file, tempDir))) {
+            Directory.Delete(tempDir, true);
+            return;
+        }
 
         // Determine destination
         var entries = Directory.GetFileSystemEntries(tempDir);

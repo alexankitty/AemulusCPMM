@@ -176,16 +176,10 @@ public class PackageDownloader {
 
     private async Task ExtractFile(string file, string game) {
         await Task.Run(() => {
-            var ext = Path.GetExtension(file).ToLower();
-            if (ext == ".7z" || ext == ".rar" || ext == ".zip") {
+            if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
                 var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-                Directory.CreateDirectory(tempDir);
-
-                var sevenZipPath = AemulusModManager.Utilities.ExternalTools.FindSevenZip();
-                if (sevenZipPath == null)
+                if (!AemulusModManager.Utilities.Archives.Extract(file, tempDir))
                     return;
-
-                AemulusModManager.Utilities.ExternalTools.Run(sevenZipPath, new[] { "x", "-y", file, $"-o{tempDir}" });
 
                 var tempBase = Path.Combine(dataLocation, "temp");
                 foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)

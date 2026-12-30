@@ -8,8 +8,6 @@ using AemulusModManager.Avalonia.Utilities;
 namespace AemulusModManager.Utilities;
 
 public static class ExternalTools {
-    private static readonly string[] SevenZipNames = { "7z", "7zz", "7za" };
-
     public static string AtlusScriptCompiler => PathOf("AtlusScriptCompiler", "AtlusScriptCompiler");
     public static string PM1MessageScriptEditor => PathOf("AtlusPM1MessageScriptEditor", "AtlusPM1MessageScriptEditor");
     public static string PAKPack => PathOf("AtlusFileSystemLibrary", "PAKPack");
@@ -28,13 +26,6 @@ public static class ExternalTools {
     public static string? FindInPath(params string[] names) {
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         return names.SelectMany(name => folders.Select(folder => Path.Combine(folder, ExecutableName(name)))).FirstOrDefault(File.Exists);
-    }
-
-    public static string? FindSevenZip() {
-        var sevenZip = SevenZipNames.Select(name => PathOf("7z", name)).FirstOrDefault(File.Exists) ?? FindInPath(SevenZipNames);
-        if (sevenZip == null)
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
-        return sevenZip;
     }
 
     public static bool IsAvailable(string tool) {

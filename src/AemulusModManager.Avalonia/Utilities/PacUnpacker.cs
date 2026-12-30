@@ -24,6 +24,8 @@ public static class PacUnpacker {
         }
     }
 
+    private static readonly HashSet<string> P3FExtensions = new(StringComparer.OrdinalIgnoreCase) { ".BIN", ".PAK", ".PAC", ".TBL", ".SPR", ".BF", ".BMD", ".PM1", ".FPC" };
+
     private static string AppDir => AppPaths.ExeDir;
     private static string DataDir => AppPaths.DataDir;
 
@@ -36,12 +38,8 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = ExternalTools.FindSevenZip();
-        if (sevenZip == null)
-            return;
-
         ParallelLogger.Log($"[INFO] Extracting files from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\"");
+        await Task.Run(() => DiscFiles.Extract(iso, outputDir, _ => true));
 
         var ebootPath = Path.Combine(outputDir, "PSP_GAME", "SYSDIR", "EBOOT.BIN");
         var ebootEncPath = Path.Combine(outputDir, "PSP_GAME", "SYSDIR", "EBOOT_ENC.BIN");
@@ -69,31 +67,17 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = ExternalTools.FindSevenZip();
-        if (sevenZip == null)
-            return;
-
         var outputDir = Path.Combine(DataDir, "Original", "Persona 3 FES");
         Directory.CreateDirectory(outputDir);
 
-        ParallelLogger.Log($"[INFO] Extracting BTL.CVM and DATA.CVM from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\" BTL.CVM DATA.CVM");
-
-        var btlCvm = Path.Combine(outputDir, "BTL.CVM");
-        var dataCvm = Path.Combine(outputDir, "DATA.CVM");
-
-        ParallelLogger.Log("[INFO] Extracting base files from BTL.CVM");
-        await RunProcess(sevenZip,
-            $"x -y \"{btlCvm}\" -o\"{Path.Combine(outputDir, "BTL")}\" *.BIN *.PAK *.PAC *.TBL *.SPR *.BF *.BMD *.PM1 *.bf *.bmd *.pm1 *.FPC -r");
-
-        ParallelLogger.Log("[INFO] Extracting base files from DATA.CVM");
-        await RunProcess(sevenZip,
-            $"x -y \"{dataCvm}\" -o\"{Path.Combine(outputDir, "DATA")}\" *.BIN *.PAK *.PAC *.TBL *.SPR *.BF *.BMD *.PM1 *.bf *.bmd *.pm1 *.FPC -r");
+        foreach (var folder in new[] { "BTL", "DATA" }) {
+            ParallelLogger.Log($"[INFO] Extracting base files from {folder}.CVM in {iso}");
+            var count = await Task.Run(() => DiscFiles.ExtractCvm(iso, $"{folder}.CVM", Path.Combine(outputDir, folder), file => P3FExtensions.Contains(Path.GetExtension(file))));
+            if (count == 0)
+                ParallelLogger.Log($"[ERROR] No base files found in {folder}.CVM. Please check that the ISO is Persona 3 FES.");
+        }
 
         ExtractWantedFiles(outputDir);
-
-        if (File.Exists(btlCvm)) File.Delete(btlCvm);
-        if (File.Exists(dataCvm)) File.Delete(dataCvm);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
     }
@@ -107,12 +91,8 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = ExternalTools.FindSevenZip();
-        if (sevenZip == null)
-            return;
-
         ParallelLogger.Log($"[INFO] Extracting umd0.cpk from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\" PSP_GAME/USRDIR/umd0.cpk");
+        await Task.Run(() => DiscFiles.Extract(iso, outputDir, file => file.Equals(Path.Combine("PSP_GAME", "USRDIR", "umd0.cpk"), StringComparison.OrdinalIgnoreCase)));
 
         var csvPath = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_umd0.csv");
         var umd0Path = Path.Combine(outputDir, "PSP_GAME", "USRDIR", "umd0.cpk");

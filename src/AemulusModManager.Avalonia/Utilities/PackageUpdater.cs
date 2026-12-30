@@ -383,18 +383,11 @@ public class PackageUpdater {
     }
 
     private void ExtractFile(string file, string game) {
-        var ext = Path.GetExtension(file).ToLower();
-        if (ext == ".7z" || ext == ".rar" || ext == ".zip") {
+        if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
             var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-            Directory.CreateDirectory(tempDir);
-
-            // Use 7z command (cross-platform)
-            var sevenZipPath = AemulusModManager.Utilities.ExternalTools.FindSevenZip();
-            if (sevenZipPath == null)
-                return;
-
             var filePath = Path.Combine(dataLocation, "Downloads", file);
-            AemulusModManager.Utilities.ExternalTools.Run(sevenZipPath, new[] { "x", "-y", filePath, $"-o{tempDir}" });
+            if (!AemulusModManager.Utilities.Archives.Extract(filePath, tempDir))
+                return;
 
             var tempBase = Path.Combine(dataLocation, "temp");
             foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)

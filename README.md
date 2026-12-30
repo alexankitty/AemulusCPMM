@@ -16,20 +16,20 @@ Clone with the submodules, because the bundled tools are built from them:
 
 | Needed for | Packages |
 |---|---|
-| Aemulus, AtlusScriptCompiler, PAKPack, PM1MessageScriptEditor, preappfile, AcbEditor, SPDPatcher | .NET SDK 9.0.300 or newer to build, .NET 8 runtime to run |
+| Aemulus, AtlusScriptCompiler, PAKPack, PM1MessageScriptEditor, preappfile, AcbEditor, SPDPatcher | `dotnet-sdk-10.0` |
 | rdb_tool (Persona 5 Strikers) | `rust` |
 | AWB tools (sound mods), deceboot (Persona 1) | `gcc g++ make` |
 | Windows release from Linux | `mingw-w64-gcc zip` and the Rust target `x86_64-pc-windows-gnu` |
 | AppImage | `imagemagick wget` |
 
-On Arch, install `dotnet-sdk dotnet-runtime dotnet-targeting-pack dotnet-runtime-8.0` and name all four. An installed `dotnet-runtime-8.0` already satisfies the SDK's dependency on `dotnet-runtime`, so pacman leaves the newer runtime out, and the SDK can't start without it. The .NET 8 SDK can't build Avalonia 12.
+These are the Arch package names. A newer .NET SDK builds it too, but running your own build still needs `dotnet-runtime-10.0`. Releases bring their own runtime.
 
 `dotnet build src/AemulusModManager.Avalonia` builds everything. Add `-p:SkipDependencies=true` to skip the bundled tools when they are already built.
 
 `src/AemulusModManager.Avalonia/publish.sh` makes the release files.
 
 ## Runtime
-Linux: `7z` (from `7zip` or `p7zip`), and `xdg-utils` for 1-Click Install links. `mono` is no longer needed.
+Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `mono` and `7z` are no longer needed.
 
 Windows: A not broken OS, idk.
 
