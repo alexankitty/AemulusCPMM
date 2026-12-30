@@ -62,6 +62,17 @@ public class IrxRelease {
         }
     }
 
+    public static bool IsRelease(string archivePath) {
+        if (!Path.GetExtension(archivePath).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return false;
+        try {
+            using var archive = ZipFile.OpenRead(archivePath);
+            return archive.Entries.Any(entry => entry.Name is CoreName or Ps2Launcher.ProgramName) && !archive.Entries.Any(entry => entry.Name.ToLowerInvariant() is "package.xml" or "mod.xml");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) {
+            return false;
+        }
+    }
+
     public static IrxRelease? Import(string archivePath, string gameId, out string problem) {
         problem = "";
         var folder = StoreDir(gameId);
@@ -97,8 +108,8 @@ public class IrxRelease {
             return new IrxRelease(folder);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) {
-            problem = $"{Path.GetFileName(archivePath)} can't be used as the IRX loader for this game: {ex.Message.TrimEnd('.')}.";
-            ParallelLogger.Log($"[ERROR] {problem}");
+            problem = $"can't be used as the IRX loader for this game: {ex.Message.TrimEnd('.')}.";
+            ParallelLogger.Log($"[ERROR] {Path.GetFileName(archivePath)} {problem}");
             if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
             return null;
         }

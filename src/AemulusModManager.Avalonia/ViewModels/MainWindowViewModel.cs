@@ -1159,7 +1159,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var archive = await GetLoaderArchive();
                 if (archive == null) return false;
                 release = IrxRelease.Import(archive, gameId, out var problem);
-                if (release == null && _dialogService != null) await _dialogService.ShowNotification(problem);
+                if (release == null && _dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} {problem}");
             }
             if (release == null || pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return false;
         }
@@ -1170,6 +1170,18 @@ public partial class MainWindowViewModel : ObservableObject {
         if (BuildsForConsole) UpdateLoaderState();
         else SetLoaderDeclined(false);
         return true;
+    }
+
+    private async Task<string> AddLoader(string archive) {
+        if (IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return "is an IRX loader, not a mod. Switch to Persona 3 FES and add it there.";
+        if (IrxRelease.Import(archive, gameId, out var problem) is not { } release) return problem;
+        var pcsx2 = BuildsForConsole ? null : FindPcsx2();
+        if (pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return "is the IRX loader, but it couldn't be put into PCSX2. The log says why.";
+        if (pcsx2 != null) SetLoaderDeclined(false);
+        else UpdateLoaderState();
+        if (pcsx2 == null && !BuildsForConsole) return "is the IRX loader, but PCSX2's config folder wasn't found. Set it in config, then click Install/Update IRX Loader.";
+        if (_dialogService != null) await _dialogService.ShowNotification($"{Path.GetFileName(archive)} is the IRX loader and not a mod, so it was installed as the loader.");
+        return "";
     }
 
     public void RemoveIrxLoader() {
@@ -2618,6 +2630,9 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
                 if (await Task.Run(() => FileManagement.MoveFolder(file, dest))) dropped = true;
                 else problems.Add($"{Path.GetFileName(file)} couldn't be moved. The log says why.");
+            }
+            else if (IrxRelease.IsRelease(file)) {
+                if (await AddLoader(file) is { Length: > 0 } problem) problems.Add($"{Path.GetFileName(file)} {problem}");
             }
             else if (Archives.IsArchive(file)) {
                 var problem = await ExtractArchive(file, packagesDir, game);
