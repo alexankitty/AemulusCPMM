@@ -1049,7 +1049,7 @@ public partial class MainWindowViewModel : ObservableObject {
         if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
         if (pcsx2 != null)
             Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
-        MovieOverlay.Find(HostDir, gameId)?.CheckRenderer(pcsx2, pcsx2Game);
+        MovieOverlay.Update(HostDir, gameId, LauncherPath, pcsx2, pcsx2Game);
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
         if (HasFolder(packages, "texture_override") && texturesDir != "")
             binMerge.LoadTextures(packages, texturesDir);
@@ -1423,9 +1423,7 @@ public partial class MainWindowViewModel : ObservableObject {
                             psi.Arguments = $"-nogui -elf \"{elf}\" -fastboot -- \"{GamePath}\"";
                         else
                             psi.Arguments = $"-nogui -fastboot -- \"{GamePath}\"";
-                        var overlay = MovieOverlay.Find(HostDir, IrxRelease.GameIdOf(game)!);
-                        overlay?.CheckRenderer(FindPcsx2(), Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes);
-                        overlay?.AddTo(psi);
+
                     }
                     break;
                 case "Persona 5":

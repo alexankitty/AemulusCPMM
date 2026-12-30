@@ -74,7 +74,7 @@ A plugin that does the same as an older package can name it in its `Package.xml`
 
 PCSX2 has to be started once before, so its settings exist.
 
-A package can also bring a Vulkan layer that shows movies over the game, in `irxme/p3fes/movies` with a `movie_layer.json`. When such a package is built, Aemulus starts PCSX2 with it. On Linux that works with the AppImage or a PCSX2 from your distribution, but not with a Flatpak, and PCSX2 can't be set to OpenGL.
+A package can also bring a Vulkan layer that shows movies over the game, in `irxme/p3fes/movies` with a `movie_layer.json`. The build adds it to PCSX2, so it's there however you start PCSX2, and a build without the package takes it out again. It needs the Vulkan renderer and doesn't work in a Flatpak. A layer that other programs refuse by themselves has an `implementation_version` of 2 or higher. With a lower one it's only added to the AppImage set as `PCSX2 Path` in config.
 
 ## Settings of IRX mods
 Right-click a package and pick `Configure` to change its settings. It shows every setting in the `.toml` files in `irxme/p3fes`, with the comment above it as the explanation. What you change is saved apart from the package and used from the next build on. Two packages with the same settings file share their settings.
