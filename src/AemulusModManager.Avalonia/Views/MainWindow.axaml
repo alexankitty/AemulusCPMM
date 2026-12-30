@@ -130,6 +130,28 @@
             <Setter Property="Foreground" Value="{DynamicResource AppFg}" />
             <Setter Property="DragDrop.AllowDrop" Value="True" />
         </Style>
+        <Style Selector="DataGridRow.hidden:not(:selected)">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
+
+        <Style Selector="DataGridRow.needsLoader:not(:selected) TextBlock">
+            <Setter Property="Foreground" Value="Gray" />
+        </Style>
+        <Style Selector="Button.IrxWarning">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent">
+                        <TextBlock Text="{TemplateBinding Content}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.IrxWarning TextBlock, Button.IrxWarning /template/ TextBlock, TextBlock.Type.outdated">
+            <Setter Property="Foreground" Value="Orange" />
+        </Style>
 
         <!-- Active tab indicator matches game accent color -->
         <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
@@ -281,7 +303,7 @@
                                 <!-- Launch -->
                                 <Button Grid.Column="7" Classes="darkBtn iconBtn"
                                         Command="{Binding LaunchGameCommand}"
-                                        IsEnabled="{Binding IsUiEnabled}"
+                                        IsEnabled="{Binding CanLaunch}"
                                         ToolTip.Tip="Launch Game"
                                         Margin="0,0,2,0">
                                     <i:Icon Value="fa-solid fa-rocket" FontSize="32" Foreground="{Binding GameAccentColor}"/>
@@ -333,7 +355,7 @@
 
                             <!-- Search Box -->
                             <TextBox Grid.Row="1"
-                                     Watermark="Search..."
+                                     PlaceholderText="Search..."
                                      Text="{Binding SearchText}"
                                      Background="{DynamicResource AppControl}"
                                      Foreground="{DynamicResource AppFg}"
@@ -364,6 +386,9 @@
                                             <MenuItem Header="Open Package Folder" Command="{Binding OpenPackageFolderCommand}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-folder-open" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
+                                            <MenuItem Header="Configure" Command="{Binding ConfigurePackageCommand}" IsVisible="{Binding HasPackageSettings}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-sliders" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
                                             <MenuItem Header="Edit Metadata" Command="{Binding EditPackageMetadataCommand}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-pen" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
@@ -378,10 +403,10 @@
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-download" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
                                             <Separator/>
-                                            <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}">
+                                            <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}" IsVisible="{Binding !SelectedPackage.hidden, FallbackValue=False}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye-slash" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Unhide Package" Command="{Binding UnhidePackageCommand}">
+                                            <MenuItem Header="Unhide Package" Command="{Binding UnhidePackageCommand}" IsVisible="{Binding SelectedPackage.hidden, FallbackValue=False}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
                                             <Separator/>
@@ -395,17 +420,39 @@
                                                                 CanUserResize="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}"
+                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !needsLoader}"
                                                               HorizontalAlignment="Center"
-                                                              Checked="OnPackageChecked"
-                                                              Unchecked="OnPackageUnchecked"/>
+                                                              IsCheckedChanged="OnPackageCheckedChanged"/>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="Name"
-                                                            Binding="{Binding name}" Width="*"
-                                                            CanUserResize="True"
-                                                            IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="Name" Width="*"
+                                                                CanUserResize="True"
+                                                                IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center" Margin="12,0">
+                                                        <TextBlock Text="{Binding name}" />
+                                                        <Button Content="No IRX Patch Present" Classes="IrxWarning" IsVisible="{Binding needsLoader}"
+                                                                ToolTip.Tip="Can't be used without the IRX patch. Click to install it" Click="IrxWarning_Click" />
+                                                        <Button Content="{Binding dependencyWarning}" Classes="IrxWarning" IsVisible="{Binding dependencyWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                ToolTip.Tip="A mod this one needs isn't there or isn't in use. Click to see what you can do" Click="DependencyWarning_Click" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="Type" Width="95"
+                                                                CanUserResize="True"
+                                                                IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="Transparent" ToolTip.Tip="{Binding type.Description}">
+                                                        <TextBlock Text="{Binding type.Name}" Classes="Type" Classes.outdated="{Binding type.IsOutdated, FallbackValue=False}"
+                                                                   VerticalAlignment="Center" Margin="12,0" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="Author"
                                                             Binding="{Binding author}" Width="120"
                                                             CanUserResize="True"
@@ -423,7 +470,7 @@
 
                                 <!-- Empty state hint (shown when no packages) -->
                                 <Border Grid.Column="0" Name="EmptyHint"
-                                        IsVisible="{Binding !DisplayedPackages.Count}"
+                                        IsVisible="{Binding NoPackages}"
                                         IsHitTestVisible="False" ZIndex="5"
                                         Background="Transparent">
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Opacity="0.5">
@@ -622,7 +669,7 @@
                             <ComboBox x:Name="FilterBox" Width="110" SelectionChanged="FilterSelectionChanged"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="5" Margin="2">
-                            <TextBox x:Name="SearchBar" Width="150" Watermark="Search..." KeyDown="SearchBar_KeyDown"/>
+                            <TextBox x:Name="SearchBar" Width="150" PlaceholderText="Search..." KeyDown="SearchBar_KeyDown"/>
                             <Button Content="Search" Click="SearchButton_Click"/>
                         </StackPanel>
                     </WrapPanel>

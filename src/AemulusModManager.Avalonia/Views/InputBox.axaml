@@ -44,7 +44,7 @@
     <StackPanel Margin="20">
         <TextBlock x:Name="PromptText" Text="Input Text" Foreground="#f2f2f2" Margin="0,0,0,10"/>
         <TextBox x:Name="InputTextBox" Background="#303030" Foreground="#f2f2f2"
-                 BorderBrush="#404040" Watermark="Type here..." Margin="0,0,0,5"/>
+                 BorderBrush="#404040" PlaceholderText="Type here..." Margin="0,0,0,5"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button x:Name="ConfirmButton" Content="Confirm" Click="Confirm_Click"
                     Classes="accent"/>

@@ -76,7 +76,7 @@ void		extract_files(char *path, FILE *fd, uint32_t fileNb, uint32_t align, uint1
 	#endif
 
 	for (i = 0 ; i < fileNb ; i++) {
-		sprintf(filename, "%s\\%08X.bin", dirname, listIDX[i]);
+		sprintf(filename, "%s/%08X.bin", dirname, listIDX[i]);
 		padding = listOffset[i];
 		listOffset[i] += (align - 1) - ((listOffset[i] - 1) % align);
 		padding = listOffset[i] - padding;

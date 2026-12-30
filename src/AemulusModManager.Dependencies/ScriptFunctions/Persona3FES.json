@@ -1,0 +1,6 @@
+[
+  { "Index": "0x0022", "ReturnType": "int", "Name": "GET_FIELD_MAJOR", "Description": "Returns the field's major number. Needs Tupelov's Get Field ID patch.", "Parameters": [] },
+  { "Index": "0x0023", "ReturnType": "int", "Name": "GET_FIELD_MINOR", "Description": "Returns the field's minor number. Needs Tupelov's Get Field ID patch.", "Parameters": [] },
+  { "Index": "0x00FD", "ReturnType": "void", "Name": "AI_TAR_POSITION", "Description": "", "Parameters": [{ "Type": "int", "Name": "param1" }] },
+  { "Index": "0x0106", "ReturnType": "int", "Name": "AI_CHK_WEAK_POSITION", "Description": "", "Parameters": [{ "Type": "Affinity", "Name": "param1" }] }
+]

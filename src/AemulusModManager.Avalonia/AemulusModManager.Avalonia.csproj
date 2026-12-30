@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputType>WinExe</OutputType>
     <Nullable>enable</Nullable>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>AemulusPackageManager</AssemblyName>
     <LangVersion>latest</LangVersion>
     <Title>Aemulus Package Manager</Title>
@@ -36,6 +37,12 @@
     <Guid>a59441db-e6e5-41a0-81db-a833ccd49939</Guid>
   </PropertyGroup>
 
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>$(Guid)</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <!-- Publish settings (applied via dotnet publish) -->
   <PropertyGroup Condition="'$(PublishSingleFile)' == 'true' Or '$(SelfContained)' == 'true'">
     <SelfContained>true</SelfContained>
@@ -48,22 +55,31 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AemulusModManager.Dependencies\AemulusModManager.Dependencies.csproj" />
+    <ProjectReference Include="..\AemulusModManager.Dependencies\AemulusModManager.Dependencies.csproj" AdditionalProperties="ToolRuntimeIdentifier=$(RuntimeIdentifier)" />
   </ItemGroup>
+
+  <!-- Add dependencies to output and publish directories -->
+  <Target Name="CopyDependencies" AfterTargets="Build">
+    <ItemGroup>
+      <BuiltDependency Include="../AemulusModManager.Dependencies/Dependencies/**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BuiltDependency)" DestinationFolder="$(OutDir)Dependencies/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishDependencies" AfterTargets="Publish">
+    <ItemGroup>
+      <PublishedDependency Include="../AemulusModManager.Dependencies/Dependencies/**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PublishedDependency)" DestinationFolder="$(PublishDir)Dependencies/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <ItemGroup>
     <!-- Avalonia UI Framework -->
-    <PackageReference Include="AsyncImageLoader.Avalonia" Version="3.3.0" />
-    <PackageReference Include="Avalonia" Version="11.2.8" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.2.8" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.8" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.8" />
-    <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.2.8" />
-    <PackageReference
-      Include="Avalonia.Diagnostics"
-      Version="11.2.8"
-      Condition="'$(Configuration)' == 'Debug'"
-    />
+    <PackageReference Include="AsyncImageLoader.Avalonia" Version="4.0.0" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
 
     <!-- MVVM -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
@@ -74,14 +90,11 @@
 
     <!-- Cross-platform packages from original project -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="Octokit" Version="0.49.0" />
     <PackageReference Include="NVorbis" Version="0.10.3" />
     <PackageReference Include="CriFsV2Lib" Version="2.1.0" />
-    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
-    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="7.0.0" />
-    <PackageReference Include="Projektanker.Icons.Avalonia.FontAwesome" Version="9.6.2" />
-    <PackageReference Include="System.Text.Encodings.Web" Version="9.0.4" />
-    <PackageReference Include="System.Text.Json" Version="9.0.4" />
+    <PackageReference Include="Optris.Icons.Avalonia.FontAwesome" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>

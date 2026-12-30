@@ -12,8 +12,8 @@ using System.Reflection.Metadata.Ecma335;
 namespace AemulusModManager.Avalonia.Views;
 
 public partial class CreateEditLoadoutWindow : Window {
-    private readonly string _game;
-    private DialogWindowViewModel _dialogVm;
+    private readonly string _game = "";
+    private DialogWindowViewModel _dialogVm = new("");
     public string LoadoutName { get; set; } = "";
     public bool DeleteLoadout { get; set; }
     public bool CopyCurrentLoadout => CopyLoadout.IsChecked ?? false;

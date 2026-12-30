@@ -7,15 +7,15 @@ using AemulusModManager.Utilities;
 
 namespace AemulusModManager {
     public class DDS {
-        public string name;
+        public string name = "";
         public long pos;
         public int size;
-        public byte[] file;
+        public byte[] file = Array.Empty<byte>();
     }
     public class SPDKey {
         public int id;
         public int pos;
-        public byte[] file;
+        public byte[] file = Array.Empty<byte>();
     }
     public class SpdHeaderHelper {
         public long offset;

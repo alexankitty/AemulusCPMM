@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -45,8 +47,10 @@ public partial class MainWindowViewModel : ObservableObject {
     public string? CpkLang { get; set; }
     public string? CpkPath { get; set; }
     public string? CheatsPath { get; set; }
-    public string? CheatsWSPath { get; set; }
+    public string? PatchesPath { get; set; }
+    public string? Pcsx2Path { get; set; }
     public string? TexturesPath { get; set; }
+    public string? ConsolePath { get; set; }
     public string? CpkName { get; set; }
     public string? GameVersion { get; set; }
     public bool EmptySND { get; set; }
@@ -62,6 +66,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [ObservableProperty] private string _windowTitle = "Aemulus Package Manager";
     [ObservableProperty] private ObservableCollection<DisplayedMetadata> _displayedPackages = new();
+    private List<DisplayedMetadata> _allPackages = new();
+    [ObservableProperty] private bool _noPackages;
     [ObservableProperty] private DisplayedMetadata? _selectedPackage;
     [ObservableProperty] private string _selectedGame = "Persona 4 Golden";
     [ObservableProperty]
@@ -76,16 +82,29 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private string _selectedLoadout = "Default";
     private string _lastLoadout = "Default";
     private bool _loadoutChanging;
+    private bool _starting = true;
+    private int _statsRequest;
+    private bool _askedForLoader;
+    private bool _hasIrxLoader;
+    private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
+    private string? BuildDir => !BuildsForConsole ? IsoDir : string.IsNullOrEmpty(ConsolePath) ? null : ConsoleFolder.HostDir(ConsolePath, IrxRelease.GameIdOf(SelectedGame)!);
+    private string? OutputDir => BuildsForConsole ? ConsolePath : _hasIrxLoader ? IsoDir : ModPath;
+    private string? HostDir => BuildsForConsole || _hasIrxLoader ? BuildDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
+    private string? BootElf => _hasIrxLoader ? null : ElfPath;
+    private string StagingDir => Path.Combine(_dataDir, "Build");
+    private string _fileStats = "";
     [ObservableProperty] private bool _bottomUpPriority;
+    [ObservableProperty] private bool _hasPackageSettings;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
-    [ObservableProperty] private string _consoleOutput = "";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
     [ObservableProperty] private Bitmap? _previewImage;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private bool _showHiddenPackages = false;
     [ObservableProperty] private bool _isBuildEnabled = true;
-    [ObservableProperty] private bool _isUiEnabled = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanLaunch))] private bool _isUiEnabled = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanLaunch))] private bool _buildsForConsole;
+    public bool CanLaunch => IsUiEnabled && !BuildsForConsole;
     [ObservableProperty] private string _packageStats = "";
     [ObservableProperty] private global::Avalonia.Media.IBrush _gameAccentColor = global::Avalonia.Media.SolidColorBrush.Parse("#F5E63D");
     private DialogService? _dialogService;
@@ -123,8 +142,7 @@ public partial class MainWindowViewModel : ObservableObject {
             ThemeConsoleBg = SolidColorBrush.Parse("#f8f8f8");
         }
     }
-    private static readonly string _appVersion = System.Diagnostics.FileVersionInfo
-        .GetVersionInfo(Assembly.GetEntryAssembly()?.Location ?? "").FileVersion ?? "1.0.0.0";
+    private static readonly string _appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0.0";
 
     public void SetDialogService(DialogService dialogService) {
         _dialogService = dialogService;
@@ -140,6 +158,7 @@ public partial class MainWindowViewModel : ObservableObject {
         LoadAemulusConfig();
         LoadGameConfig();
         LoadPackages();
+        _starting = false;
         SetupFileSystemWatcher();
         AppendConsole("[INFO] Aemulus Package Manager started (Avalonia cross-platform build)");
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
@@ -177,16 +196,8 @@ public partial class MainWindowViewModel : ObservableObject {
             var game = File.ReadAllText(refreshPath).Trim();
             File.Delete(refreshPath);
 
-            var configTemp = Path.Combine(_configPath, "temp");
-            if (Directory.Exists(configTemp)) {
-                await Task.Run(() => ReplacePackagesXML(game));
-            }
-            else {
-                await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => {
-                    RefreshPackageList();
-                    SavePackages();
-                });
-            }
+            await Task.Run(() => ReplacePackagesXML(game));
+            await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshPackageList);
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] FileSystemWatcher handler: {ex.Message}");
@@ -212,11 +223,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         try { Directory.Delete(configTemp, true); } catch { }
-
-        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => {
-            RefreshPackageList();
-            SavePackages();
-        });
     }
 
     #region Config Loading/Saving
@@ -267,8 +273,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private void LoadGameConfig() {
         // Reset optional fields
-        CheatsPath = null; CheatsWSPath = null; TexturesPath = null;
-        ElfPath = null; CpkName = null; GameVersion = null;
+        CheatsPath = null; PatchesPath = null; Pcsx2Path = null; TexturesPath = null;
+        ElfPath = null; CpkName = null; GameVersion = null; ConsolePath = null; BuildsForConsole = false;
         EmptySND = false; UseCpk = false; CreateIso = false; AdvancedLaunchOptions = false;
 
         switch (SelectedGame) {
@@ -286,17 +292,21 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p1pspConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p1pspConfig.updatesEnabled;
                 UpdateAll = Config.p1pspConfig.updateAll;
-                SelectedLoadout = Config.p1pspConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p1pspConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 3 FES":
                 Config.p3fConfig ??= new ConfigP3F();
+                MovePcsx2Paths(Config.p3fConfig);
                 ModPath = Config.p3fConfig.modDir;
                 GamePath = Config.p3fConfig.isoPath;
                 ElfPath = Config.p3fConfig.elfPath;
                 LauncherPath = Config.p3fConfig.launcherPath;
                 CheatsPath = Config.p3fConfig.cheatsPath;
-                CheatsWSPath = Config.p3fConfig.cheatsWSPath;
+                PatchesPath = Config.p3fConfig.patchesPath;
+                Pcsx2Path = Config.p3fConfig.pcsx2Path;
                 TexturesPath = Config.p3fConfig.texturesPath;
+                ConsolePath = Config.p3fConfig.consolePath;
+                BuildsForConsole = Config.p3fConfig.consoleBuild;
                 AdvancedLaunchOptions = Config.p3fConfig.advancedLaunchOptions;
                 BuildFinished = Config.p3fConfig.buildFinished;
                 BuildWarning = Config.p3fConfig.buildWarning;
@@ -304,7 +314,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p3fConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p3fConfig.updatesEnabled;
                 UpdateAll = Config.p3fConfig.updateAll;
-                SelectedLoadout = Config.p3fConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p3fConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 3 Portable":
@@ -321,7 +331,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p3pConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p3pConfig.updatesEnabled;
                 UpdateAll = Config.p3pConfig.updateAll;
-                SelectedLoadout = Config.p3pConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p3pConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 4 Golden":
@@ -338,7 +348,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p4gConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p4gConfig.updatesEnabled;
                 UpdateAll = Config.p4gConfig.updateAll;
-                SelectedLoadout = Config.p4gConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p4gConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 4 Golden (Vita)":
                 Config.p4gVitaConfig ??= new ConfigP4GVita();
@@ -350,7 +360,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p4gVitaConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p4gVitaConfig.updatesEnabled;
                 UpdateAll = Config.p4gVitaConfig.updateAll;
-                SelectedLoadout = Config.p4gVitaConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p4gVitaConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 5":
@@ -365,7 +375,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5Config.deleteOldVersions;
                 UpdatesEnabled = Config.p5Config.updatesEnabled;
                 UpdateAll = Config.p5Config.updateAll;
-                SelectedLoadout = Config.p5Config.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5Config.lastLoadout ?? "Default";
                 break;
             case "Persona 5 Royal (PS4)":
                 Config.p5rConfig ??= new ConfigP5R();
@@ -379,7 +389,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5rConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5rConfig.updatesEnabled;
                 UpdateAll = Config.p5rConfig.updateAll;
-                SelectedLoadout = Config.p5rConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5rConfig.lastLoadout ?? "Default";
 
                 break;
             case "Persona 5 Royal (Switch)":
@@ -394,7 +404,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5rSwitchConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5rSwitchConfig.updatesEnabled;
                 UpdateAll = Config.p5rSwitchConfig.updateAll;
-                SelectedLoadout = Config.p5rSwitchConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5rSwitchConfig.lastLoadout ?? "Default";
                 break;
             case "Persona 5 Strikers":
                 Config.p5sConfig ??= new ConfigP5S();
@@ -405,7 +415,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.p5sConfig.deleteOldVersions;
                 UpdatesEnabled = Config.p5sConfig.updatesEnabled;
                 UpdateAll = Config.p5sConfig.updateAll;
-                SelectedLoadout = Config.p5sConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.p5sConfig.lastLoadout ?? "Default";
                 break;
             case "Persona Q":
                 Config.pqConfig ??= new ConfigPQ();
@@ -418,7 +428,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.pqConfig.deleteOldVersions;
                 UpdatesEnabled = Config.pqConfig.updatesEnabled;
                 UpdateAll = Config.pqConfig.updateAll;
-                SelectedLoadout = Config.pqConfig.lastLoadout ?? "Default";
+                _lastLoadout = Config.pqConfig.lastLoadout ?? "Default";
                 break;
             case "Persona Q2":
                 Config.pq2Config ??= new ConfigPQ2();
@@ -431,7 +441,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldVersions = Config.pq2Config.deleteOldVersions;
                 UpdatesEnabled = Config.pq2Config.updatesEnabled;
                 UpdateAll = Config.pq2Config.updateAll;
-                SelectedLoadout = Config.pq2Config.lastLoadout ?? "Default";
+                _lastLoadout = Config.pq2Config.lastLoadout ?? "Default";
                 break;
         }
 
@@ -446,10 +456,18 @@ public partial class MainWindowViewModel : ObservableObject {
         var packagesDir = Path.Combine(_dataDir, "Packages", SelectedGame);
         Directory.CreateDirectory(packagesDir);
 
+        // Load loadout list
+        var loadouts = new Utilities.Loadouts(SelectedGame).LoadoutItems;
+        if (_lastLoadout == loadouts[^1] || !loadouts.Contains(_lastLoadout))
+            _lastLoadout = loadouts.Contains("Default") ? "Default" : loadouts[0];
+        _loadoutChanging = true;
+        if (!loadouts.SequenceEqual(LoadoutItems))
+            LoadoutItems = loadouts;
+        SelectedLoadout = _lastLoadout;
+        _loadoutChanging = false;
+
         // Load saved package list
         var loadoutFile = Path.Combine(_configPath, SelectedGame, $"{SelectedLoadout}.xml");
-        var defaultLoadoutFile = Path.Combine(_configPath, SelectedGame, "Default.xml");
-        Directory.CreateDirectory(Path.Combine(_configPath, SelectedGame));
 
         _packageList = new ObservableCollection<Package>();
         if (File.Exists(loadoutFile)) {
@@ -463,29 +481,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 AppendConsole($"[ERROR] Failed to load packages: {ex.Message}");
             }
         }
-        else if (File.Exists(defaultLoadoutFile)) {
-            try {
-                using var stream = File.OpenRead(defaultLoadoutFile);
-                var packages = (Packages?)_xp.Deserialize(stream);
-                if (packages?.packages != null)
-                    _packageList = new ObservableCollection<Package>(packages.packages);
-            }
-            catch (Exception ex) {
-                AppendConsole($"[ERROR] Failed to load default packages: {ex.Message}");
-            }
-        }
-
-        // Load loadout list
-        var loadouts = new Utilities.Loadouts(SelectedGame);
-        var targetLoadout = SelectedLoadout;
-        _loadoutChanging = true;
-        LoadoutItems = loadouts.LoadoutItems;
-        if (LoadoutItems.Contains(targetLoadout))
-            SelectedLoadout = targetLoadout;
-        else if (LoadoutItems.Count > 1)
-            SelectedLoadout = LoadoutItems[0];
-        _lastLoadout = SelectedLoadout;
-        _loadoutChanging = false;
 
         // Build displayed packages
         RefreshPackageList();
@@ -503,7 +498,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 continue;
             }
 
-            var xmlPath = Path.Combine(packagesDir, package.path, "Package.xml");
+            var xmlPath = FileManagement.ResolveCase(packagesDir, package.path, "Package.xml");
             if (File.Exists(xmlPath)) {
                 try {
                     using var stream = File.OpenRead(xmlPath);
@@ -512,6 +507,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         package.id = metadata.id;
                         var dm = InitDisplayedMetadata(metadata);
                         dm.enabled = package.enabled;
+                        dm.hidden = package.hidden;
                         dm.path = package.path;
                         tempDisplayed.Add(dm);
                     }
@@ -521,7 +517,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
             }
             else {
-                var dm = new DisplayedMetadata { name = package.path, path = package.path, enabled = package.enabled };
+                var dm = new DisplayedMetadata { name = package.path, path = package.path, enabled = package.enabled, hidden = package.hidden };
                 tempDisplayed.Add(dm);
             }
         }
@@ -532,7 +528,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (_packageList.Any(x => x.path == dirName))
                 continue;
 
-            var xmlPath = Path.Combine(dir, "Package.xml");
+            var xmlPath = FileManagement.ResolveCase(dir, "Package.xml");
             Metadata? metadata = null;
             if (File.Exists(xmlPath)) {
                 try {
@@ -549,8 +545,8 @@ public partial class MainWindowViewModel : ObservableObject {
                 // Create Package.xml
                 try {
                     // Check for Mod Compendium structure
-                    var modXml = Path.Combine(dir, "Mod.xml");
-                    if (File.Exists(modXml) && Directory.Exists(Path.Combine(dir, "Data"))) {
+                    var modXml = FileManagement.ResolveCase(dir, "Mod.xml");
+                    if (File.Exists(modXml) && Directory.Exists(FileManagement.ResolveCase(dir, "Data"))) {
                         AppendConsole($"[INFO] Converting {dirName} from Mod Compendium structure...");
                         using var modStream = File.OpenRead(modXml);
                         var modMeta = (ModXmlMetadata?)_xsm.Deserialize(modStream);
@@ -564,7 +560,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         }
                     }
 
-                    using var writeStream = File.Create(Path.Combine(dir, "Package.xml"));
+                    using var writeStream = File.Create(FileManagement.ResolveCase(dir, "Package.xml"));
                     _xsp.Serialize(writeStream, metadata);
                 }
                 catch (Exception ex) {
@@ -587,8 +583,18 @@ public partial class MainWindowViewModel : ObservableObject {
             tempDisplayed.Add(displayedMeta);
         }
 
-        DisplayedPackages = new ObservableCollection<DisplayedMetadata>(tempDisplayed);
+        var irxGameId = IrxRelease.GameIdOf(SelectedGame);
+        if (irxGameId != null)
+            foreach (var package in tempDisplayed)
+                package.type = PackageType.Find(Path.Combine(packagesDir, package.path), irxGameId);
+
+        _allPackages = tempDisplayed;
+        NoPackages = _allPackages.Count == 0;
+        UpdateLoaderState();
+        ApplySearch();
         SavePackages();
+        UpdateStats();
+        _ = AskForIrxLoader();
     }
 
     public DisplayedMetadata InitDisplayedMetadata(Metadata m) {
@@ -598,7 +604,10 @@ public partial class MainWindowViewModel : ObservableObject {
             author = m.author,
             description = m.description,
             link = m.link,
-            skippedVersion = m.skippedVersion
+            skippedVersion = m.skippedVersion,
+            replaces = m.replaces,
+            depends = m.depends,
+            optdepends = m.optdepends
         };
         if (Version.TryParse(m.version, out _))
             dm.version = m.version;
@@ -616,6 +625,8 @@ public partial class MainWindowViewModel : ObservableObject {
         catch (Exception ex) {
             AppendConsole($"[ERROR] Failed to save packages: {ex.Message}");
         }
+        UpdateDependencies();
+        ShowStats();
     }
 
     public void UpdatePackages() {
@@ -624,7 +635,9 @@ public partial class MainWindowViewModel : ObservableObject {
 
     public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) {
         package.enabled = enabled;
-        foreach (var p in _packageList.Where(p => p.path == package.path))
+        var changed = _packageList.Where(p => p.path == package.path && p.enabled != enabled).ToList();
+        if (changed.Count == 0) return;
+        foreach (var p in changed)
             p.enabled = enabled;
         UpdatePackages();
     }
@@ -637,16 +650,16 @@ public partial class MainWindowViewModel : ObservableObject {
         // Avalonia DataGrid does not handle ObservableCollection.Move correctly -
         // use Remove + Insert so it gets separate Remove/Add CollectionChanged events.
         var item = DisplayedPackages[oldIndex];
+        var target = DisplayedPackages[newIndex];
+        if (item == target) return;
         DisplayedPackages.RemoveAt(oldIndex);
         DisplayedPackages.Insert(newIndex, item);
+        _allPackages.Remove(item);
+        _allPackages.Insert(_allPackages.IndexOf(target) + (newIndex > oldIndex ? 1 : 0), item);
 
         // Rebuild package list order
-        var newOrder = new ObservableCollection<Package>();
-        foreach (var displayed in DisplayedPackages) {
-            var pkg = _packageList.FirstOrDefault(p => p.path == displayed.path);
-            if (pkg != null) newOrder.Add(pkg);
-        }
-        _packageList = newOrder;
+        var order = _allPackages.Select(p => p.path).ToList();
+        _packageList = new ObservableCollection<Package>(_packageList.OrderBy(p => (uint)order.IndexOf(p.path)));
         SavePackages();
     }
 
@@ -664,17 +677,17 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void ChangeGame() {
+        _fileStats = "";
         Config.game = SelectedGame;
         UpdateConfig();
         LoadGameConfig();
         LoadPackages();
         UpdateGameAccentColor();
-        UpdateStats();
         AppendConsole($"[INFO] Switched to {SelectedGame}");
     }
 
     partial void OnSelectedGameChanged(string value) {
-        ChangeGame();
+        if (!_starting) ChangeGame();
     }
 
     partial void OnSelectedLoadoutChanged(string value) {
@@ -703,7 +716,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 return;
             }
             var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, _lastLoadout, false);
-            await window.ShowDialog(_dialogService?.OwnerWindow);
+            await window.ShowDialog(_dialogService.OwnerWindow);
             var name = window.LoadoutName?.Trim() ?? "";
             if (string.IsNullOrEmpty(name)) {
                 SelectedLoadout = _lastLoadout;
@@ -737,35 +750,54 @@ public partial class MainWindowViewModel : ObservableObject {
         IsBuildEnabled = false;
         IsUiEnabled = false;
         try {
-            if (string.IsNullOrEmpty(ModPath) || !Directory.Exists(ModPath)) {
+            UpdateLoaderState();
+            if (BuildsForConsole && !await PrepareConsoleBuild()) return;
+            if (_hasIrxLoader && BuildDir == null) {
+                AppendConsole("[ERROR] ISO path not set or doesn't exist. With the IRX patch, mods are built beside the ISO.");
+                if (_dialogService != null)
+                    await _dialogService.ShowNotification("Pick the P3F ISO Path in config first. With the IRX patch, mods are built in the ISO's folder.");
+                return;
+            }
+            if (!_hasIrxLoader && (string.IsNullOrEmpty(ModPath) || !Directory.Exists(ModPath))) {
                 AppendConsole("[ERROR] Output folder not set or doesn't exist. Please configure it first.");
                 return;
             }
+
+            ModPath ??= "";
 
             // Check for base files and unpack if needed
             if (!await EnsureBaseFilesExist())
                 return;
 
             // Build package list (paths to enabled package dirs)
+            LeaveIsoFolder();
+            if (_hasIrxLoader && Directory.Exists(StagingDir))
+                Directory.Delete(StagingDir, true);
             var packages = new List<string>();
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
             foreach (var m in _packageList.ToList()) {
-                if (m.enabled) {
+                if (m.enabled && m.hidden)
+                    ParallelLogger.Log($"[INFO] Skipping {m.path} because it's hidden");
+                else if (m.enabled && NeedsLoader(m))
+                    ParallelLogger.Log($"[WARNING] Skipping {m.path}: No IRX Patch Present");
+                else if (m.enabled) {
                     packages.Add(Path.Combine(assemblyLocation, "Packages", game, m.path ?? ""));
                     ParallelLogger.Log($"[INFO] Using {m.path} in loadout");
                     // P4G auto-detect CPK structure
                     if (game == "Persona 4 Golden" && !UseCpk) {
                         var pkgDir = Path.Combine(assemblyLocation, "Packages", game, m.path ?? "");
-                        if ((CpkLang != null && Directory.Exists(Path.Combine(pkgDir, Path.GetFileNameWithoutExtension(CpkLang))))
-                            || Directory.Exists(Path.Combine(pkgDir, "movie"))
-                            || Directory.Exists(Path.Combine(pkgDir, "preappfile"))) {
+                        if ((CpkLang != null && Directory.Exists(FileManagement.ResolveCase(pkgDir, Path.GetFileNameWithoutExtension(CpkLang))))
+                            || Directory.Exists(FileManagement.ResolveCase(pkgDir, "movie"))
+                            || Directory.Exists(FileManagement.ResolveCase(pkgDir, "preappfile"))) {
                             ParallelLogger.Log($"[WARNING] {m.path} is using CPK folder paths, setting Use CPK Structure to true");
                             UseCpk = true;
                         }
                     }
                 }
             }
+            WarnAboutDependencies();
+            var consoleReport = BuildsForConsole ? LeaveOutPcsx2Mods(packages) : "";
             if (!BottomUpPriority)
                 packages.Reverse();
 
@@ -774,7 +806,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var emptyPath = GetOutputPath(game);
 
                 // BuildWarning confirmation
-                if (BuildWarning && Directory.Exists(emptyPath) && Directory.EnumerateFileSystemEntries(emptyPath).Any()) {
+                if (BuildWarning && !_hasIrxLoader && Directory.Exists(emptyPath) && Directory.EnumerateFileSystemEntries(emptyPath).Any()) {
                     if (_dialogService != null) {
                         var yes = await _dialogService.ShowNotification(
                             $"Confirm DELETING THE ENTIRE CONTENTS of {emptyPath} before building?", false);
@@ -792,18 +824,21 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (game == "Persona 5 Strikers")
                     global::AemulusModManager.Utilities.KT.Merger.Restart(emptyPath);
                 else if (game == "Persona Q2" || game == "Persona Q")
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath, true);
+                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", true);
                 else
-                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath);
+                    binMerge.Restart(emptyPath, EmptySND, game, CpkLang ?? "");
+                InstallPcsx2Files(packages, await InstallIrxPlugins(packages));
+                if (_hasIrxLoader)
+                    IsoFolder.Clear(BuildDir!);
                 AppendConsole("[INFO] Finished emptying output folder!");
                 if (BuildFinished && _dialogService != null)
-                    await _dialogService.ShowNotification("Finished emptying output folder!");
+                    await _dialogService.ShowNotification($"Finished emptying output folder!{consoleReport}");
                 return;
             }
 
             // BuildWarning confirmation for full build
             var buildPath = GetOutputPath(game);
-            if (BuildWarning && Directory.Exists(buildPath) && Directory.EnumerateFileSystemEntries(buildPath).Any()) {
+            if (BuildWarning && !_hasIrxLoader && Directory.Exists(buildPath) && Directory.EnumerateFileSystemEntries(buildPath).Any()) {
                 if (_dialogService != null) {
                     var yes = await _dialogService.ShowNotification(
                         $"Confirm DELETING THE ENTIRE CONTENTS of {buildPath} before building?", false);
@@ -832,7 +867,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await Task.Run(() => {
                     var path = Path.Combine(ModPath, "Persona 1 (PSP)", "PSP_GAME");
                     Directory.CreateDirectory(path);
-                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "", null, null);
+                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
                     binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
                     // Copy unchanged files from Original
                     var origDir = Path.Combine(assemblyLocation, "Original", "Persona 1 (PSP)");
@@ -846,27 +881,25 @@ public partial class MainWindowViewModel : ObservableObject {
                                 File.Copy(file, binPath, false);
                         }
                     }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "binarypatches"))))
+                    if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, Path.Combine(ModPath, "Persona 1 (PSP)"), UseCpk, CpkLang ?? "", game);
                 });
                 // P1PSP cheats
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
+                if (HasFolder(packages, "cheats")) {
                     if (Config.p1pspConfig?.cheatsPath != null)
                         binMerge.LoadP1PSPCheats(packages, Config.p1pspConfig.cheatsPath);
                     else {
                         // Auto-detect
                         if (Config.p1pspConfig?.modDir != null) {
-                            var modDir = new DirectoryInfo(Config.p1pspConfig.modDir);
-                            var cheatsDir = modDir.Parent?.EnumerateDirectories("Cheats").FirstOrDefault();
-                            var cheatIni = cheatsDir?.EnumerateFiles("*.ini").FirstOrDefault(f => f.Name == "ULUS10432.ini");
+                            var cheatIni = FindCheatIni(Config.p1pspConfig.modDir, "ULUS10432.ini");
                             if (cheatIni != null)
-                                binMerge.LoadP1PSPCheats(packages, cheatIni.FullName);
+                                binMerge.LoadP1PSPCheats(packages, cheatIni);
                             else
                                 ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
                         }
                     }
                 }
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
+                if (HasFolder(packages, "texture_override")) {
                     if (Config.p1pspConfig?.texturesPath != null && Directory.Exists(Config.p1pspConfig.texturesPath))
                         binMerge.LoadTextures(packages, Config.p1pspConfig.texturesPath);
                     else
@@ -886,27 +919,29 @@ public partial class MainWindowViewModel : ObservableObject {
                     ? (game == "Persona 5 Royal (Switch)" ? Config.p5rSwitchConfig?.language : Config.p5rConfig?.language)
                     : null;
 
+                using var scripts = new FileMerging.MergedScripts();
                 await Task.Run(() => {
-                    FileMerging.FlowMerger.Merge(packages, game, scriptLang);
-                    FileMerging.BmdMerger.Merge(packages, game, scriptLang);
-                    FileMerging.PM1Merger.Merge(packages, game, scriptLang);
+                    FileMerging.ScriptCompiler.RestoreBackups(packages);
+                    FileMerging.FlowMerger.Merge(packages, game, scriptLang, scripts);
+                    FileMerging.BmdMerger.Merge(packages, game, scriptLang, scripts);
+                    FileMerging.PM1Merger.Merge(packages, game, scriptLang, scripts);
                 });
 
                 await Task.Run(() => {
-                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "", CheatsPath, CheatsWSPath);
+                    binMerge.Restart(path, EmptySND, game, CpkLang ?? "");
                     AwbMerger.Merge(packages, game, path);
-                    binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game);
+                    binMerge.Unpack(packages, path, UseCpk, CpkLang ?? "", game, scripts);
 
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "binarypatches"))))
+                    if (HasFolder(packages, "binarypatches"))
                         BinaryPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "spdpatches"))))
+                    if (HasFolder(packages, "spdpatches"))
                         SpdPatcher.Patch(packages, path, UseCpk, CpkLang ?? "", game);
 
                     binMerge.Merge(path, game);
                 });
 
                 // TBL patching
-                if (packages.Exists(x => Directory.Exists(Path.Combine(x, "tblpatches")))) {
+                if (HasFolder(packages, "tblpatches")) {
                     var tblLang = CpkLang ?? "";
                     if (game == "Persona 5 Royal (Switch)") {
                         tblLang = (Config.p5rSwitchConfig?.language ?? "English") switch {
@@ -922,52 +957,31 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
 
                 // Game-specific post-processing
-                if (game == "Persona 3 FES") {
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
-                        if (CheatsPath != null && Directory.Exists(CheatsPath))
-                            binMerge.LoadCheats(packages, CheatsPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Cheats Path in config to copy over cheats");
-                    }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats_ws")))) {
-                        if (CheatsWSPath != null && Directory.Exists(CheatsWSPath))
-                            binMerge.LoadCheatsWS(packages, CheatsWSPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Cheats WS Path in config to copy over cheats_ws");
-                    }
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
-                        if (TexturesPath != null && Directory.Exists(TexturesPath))
-                            binMerge.LoadTextures(packages, TexturesPath);
-                        else
-                            ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
-                    }
-                }
+                var irxLoader = await InstallIrxPlugins(packages);
+                InstallPcsx2Files(packages, irxLoader);
 
                 if (game == "Persona 3 Portable") {
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "texture_override")))) {
+                    if (HasFolder(packages, "texture_override")) {
                         if (Config.p3pConfig?.texturesPath != null && Directory.Exists(Config.p3pConfig.texturesPath))
                             binMerge.LoadTextures(packages, Config.p3pConfig.texturesPath);
                         else
                             ParallelLogger.Log("[ERROR] Please set up Textures Path in config to copy over textures");
                     }
                     binMerge.LoadFMVs(packages, Config.p3pConfig?.modDir ?? ModPath);
-                    if (packages.Exists(x => Directory.Exists(Path.Combine(x, "cheats")))) {
+                    if (HasFolder(packages, "cheats")) {
                         if (Config.p3pConfig?.cheatsPath != null)
                             binMerge.LoadP3PCheats(packages, Config.p3pConfig.cheatsPath);
                         else {
-                            var modDir = new DirectoryInfo(Config.p3pConfig?.modDir ?? ModPath);
-                            var cheatsDir = modDir.Parent?.EnumerateDirectories("Cheats").FirstOrDefault();
-                            var cheatIni = cheatsDir?.EnumerateFiles("*.ini")
-                                .FirstOrDefault(f => f.Name == "ULUS10512.ini" || f.Name == "ULES01523.ini");
+                            var cheatIni = FindCheatIni(Config.p3pConfig?.modDir ?? ModPath, "ULUS10512.ini", "ULES01523.ini");
                             if (cheatIni != null)
-                                binMerge.LoadP3PCheats(packages, cheatIni.FullName);
+                                binMerge.LoadP3PCheats(packages, cheatIni);
                             else
                                 ParallelLogger.Log("[ERROR] Unable to automatically determine cheats path, please set up cheats path in config");
                         }
                     }
                 }
 
-                if (game == "Persona 4 Golden" && packages.Exists(x => Directory.Exists(Path.Combine(x, "preappfile")))) {
+                if (game == "Persona 4 Golden" && HasFolder(packages, "preappfile")) {
                     PreappfileAppend.Append(Path.GetDirectoryName(path)!, CpkLang ?? "");
                     PreappfileAppend.Validate(Path.GetDirectoryName(path)!, CpkLang ?? "");
                 }
@@ -979,9 +993,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     || (game == "Persona 3 Portable" && Config.p3pConfig?.cpkName != "bind")
                     || game == "Persona 4 Golden (Vita)"
                     || game == "Persona Q2" || game == "Persona Q") {
-                    binMerge.MakeCpk(path, true);
-                    if (!File.Exists($"{path}.cpk"))
-                        ParallelLogger.Log($"[ERROR] Failed to build {path}.cpk!");
+                    await Task.Run(() => binMerge.MakeCpk(path));
                 }
 
                 if (game == "Persona 4 Golden" && File.Exists(Path.Combine(ModPath, "patches", "BGME_Base.patch"))
@@ -992,15 +1004,16 @@ public partial class MainWindowViewModel : ObservableObject {
             // P3F uppercase
             if (game == "Persona 3 FES")
                 global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game));
-
-            // Restore backup files from script merging
-            FileMerging.ScriptCompiler.RestoreBackups(packages);
+            if (_hasIrxLoader)
+                await PublishToIsoFolder();
+            if (BuildsForConsole)
+                ConsoleFolder.Check(BuildDir!);
 
             buildTimer.Stop();
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
 
             if (BuildFinished && _dialogService != null)
-                await _dialogService.ShowNotification("Finished Building!");
+                await _dialogService.ShowNotification($"Finished Building!{consoleReport}");
         }
         catch (Exception ex) {
             AppendConsole($"[ERROR] Build failed: {ex}");
@@ -1012,9 +1025,303 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private Pcsx2Folder? FindPcsx2() => Pcsx2Folder.Open(Pcsx2Path) ?? Pcsx2Folder.Find(LauncherPath, CheatsPath);
+
+    private static string FolderOr(string? path, string? defaultPath) => (string.IsNullOrEmpty(path) ? defaultPath : path) ?? "";
+
+    private static void MovePcsx2Paths(ConfigP3F config) {
+        var pcsx2 = string.IsNullOrEmpty(config.pcsx2Path) ? Pcsx2Folder.Find(config.launcherPath, config.cheatsPath) : null;
+        if (pcsx2 == null) {
+            if (string.IsNullOrEmpty(config.pcsx2Path + config.patchesPath) && Path.GetFileName(Path.TrimEndingDirectorySeparator(config.cheatsWSPath)) != "cheats_ws")
+                config.patchesPath = config.cheatsWSPath;
+            return;
+        }
+        string DropDefault(string path, string defaultPath) => string.IsNullOrEmpty(path) || Path.GetFullPath(Path.TrimEndingDirectorySeparator(path)) == Path.GetFullPath(defaultPath) ? "" : path;
+        config.pcsx2Path = pcsx2.Root;
+        config.cheatsPath = DropDefault(config.cheatsPath, pcsx2.Cheats);
+        config.texturesPath = DropDefault(config.texturesPath, pcsx2.TexturesOf(Pcsx2Game.Persona3Fes));
+        if (Path.GetFileName(Path.TrimEndingDirectorySeparator(config.cheatsWSPath)) is not ("" or "cheats_ws") && DropDefault(config.cheatsWSPath, pcsx2.Cheats) != "")
+            config.patchesPath = DropDefault(config.cheatsWSPath, pcsx2.Patches);
+    }
+
+    private void InstallPcsx2Files(List<string> packages, IrxRelease? irxLoader) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null || BuildsForConsole) return;
+        var pcsx2 = FindPcsx2();
+        var cheatsDir = FolderOr(CheatsPath, pcsx2?.Cheats);
+        var patchesDir = FolderOr(PatchesPath, pcsx2?.Patches);
+        PnachFiles.Clean(new[] { cheatsDir, patchesDir, Config.p3fConfig?.cheatsWSPath });
+        var pcsx2Game = Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes;
+        var pnaches = new PnachFiles();
+        pnaches.Install(packages, pcsx2Game, cheatsDir, patchesDir, irxLoader);
+        var settings = new List<Pcsx2Setting>();
+        if (pnaches.HasCheats) settings.Add(Pcsx2GameSettings.Cheats);
+        if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
+        if (pcsx2 != null)
+            Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
+        MovieOverlay.Update(HostDir, gameId, LauncherPath, pcsx2, pcsx2Game);
+        var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
+        if (HasFolder(packages, "texture_override") && texturesDir != "")
+            binMerge.LoadTextures(packages, texturesDir);
+        if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
+            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder, so some cheats, patches or textures are left out. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+    }
+
+    private IrxRelease? FindInstalledLoader() {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        var release = gameId == null ? null : IrxRelease.Load(gameId);
+        var pcsx2 = FindPcsx2();
+        return release != null && pcsx2 != null && IrxLoader.IsInstalled(release, pcsx2) ? release : null;
+    }
+
+    private async Task<string?> GetLoaderArchive() {
+        var url = Config.p3fConfig?.irxLoaderUrl;
+        if (string.IsNullOrEmpty(url))
+            return _dialogService == null ? null : await _dialogService.ShowOpenFileDialog("Select the PS2-IRX-ME release for this game", "Zip archive", "*.zip");
+        ParallelLogger.Log($"[INFO] Downloading the IRX loader from {url}");
+        var path = Path.Combine(Directory.CreateTempSubdirectory("aemulus-irx-").FullName, "loader.zip");
+        using var client = new HttpClient();
+        await File.WriteAllBytesAsync(path, await client.GetByteArrayAsync(url));
+        return path;
+    }
+
+    public async Task<bool> InstallIrxLoader(bool replace) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null) return false;
+        var pcsx2 = BuildsForConsole ? null : FindPcsx2();
+        if (pcsx2 == null && !BuildsForConsole) {
+            ParallelLogger.Log("[ERROR] Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config.");
+            return false;
+        }
+        try {
+            var release = replace ? null : IrxRelease.Load(gameId);
+            if (release == null) {
+                var archive = await GetLoaderArchive();
+                if (archive == null) return false;
+                release = IrxRelease.Import(archive, gameId);
+            }
+            if (release == null || pcsx2 != null && !IrxLoader.Install(release, pcsx2)) return false;
+        }
+        catch (HttpRequestException ex) {
+            ParallelLogger.Log($"[ERROR] Couldn't download the IRX loader ({ex.Message})");
+            return false;
+        }
+        if (BuildsForConsole) UpdateLoaderState();
+        else SetLoaderDeclined(false);
+        return true;
+    }
+
+    public void RemoveIrxLoader() {
+        var release = FindInstalledLoader();
+        if (release != null)
+            IrxLoader.Uninstall(release, FindPcsx2()!);
+        SetLoaderDeclined(true);
+        LeaveIsoFolder();
+    }
+
+    public bool IsLoaderInPcsx2 => FindInstalledLoader() != null;
+
+    private IrxRelease? FindLoader() => BuildsForConsole ? IrxRelease.Load(IrxRelease.GameIdOf(SelectedGame)!) : FindInstalledLoader();
+
+    private bool HasPcsx2Loader() {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        var pcsx2 = FindPcsx2();
+        return FindInstalledLoader() != null || gameId != null && pcsx2 != null && IsoDir != null && IrxLoader.IsSetUpByHand(pcsx2, Path.Combine(IsoDir, IrxRelease.FolderName, gameId));
+    }
+
+    private bool NeedsLoader(Package package) => _allPackages.Any(other => other.path == package.path && other.needsLoader);
+
+    private void UpdateLoaderState() {
+        _hasIrxLoader = BuildsForConsole ? FindLoader() != null : HasPcsx2Loader();
+        foreach (var package in _allPackages)
+            package.needsLoader = !_hasIrxLoader && package.type?.HasPlugins == true;
+        if (IsUiEnabled)
+            IsBuildEnabled = BuildsForConsole || _hasIrxLoader || !string.IsNullOrEmpty(ModPath);
+        UpdateDependencies();
+        ShowStats();
+    }
+
+    private List<DependencyCheck> FindUnmetDependencies(DisplayedMetadata package) => Dependencies.Check(package.depends, package, _allPackages).Where(check => !check.IsMet).ToList();
+
+    private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.needsLoader;
+
+    private void UpdateDependencies() {
+        foreach (var package in _allPackages) {
+            var unmet = IsInUse(package) ? FindUnmetDependencies(package) : new List<DependencyCheck>();
+            package.dependencyWarning = unmet.Count == 0 ? "" : $"Needs {unmet[0].Name}{(unmet.Count > 1 ? $" and {unmet.Count - 1} more" : "")}";
+        }
+        ShowDescription();
+    }
+
+    private void WarnAboutDependencies() {
+        foreach (var package in _allPackages.Where(IsInUse))
+            foreach (var check in FindUnmetDependencies(package))
+                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name}, which is {check.Problem}. It may not work{(check.Package == null && IsWebLink(check.Dependency.link) ? $". You can get it at {check.Dependency.link}" : "")}");
+    }
+
+    private void ShowDescription() {
+        var package = SelectedPackage;
+        var lines = new List<string>();
+        void AddList(string title, List<Dependency>? dependencies) {
+            var checks = package == null ? new List<DependencyCheck>() : Dependencies.Check(dependencies, package, _allPackages);
+            if (checks.Count > 0) lines.Add($"\n{title}");
+            lines.AddRange(checks.Select(check => $"- {check.Name}{(string.IsNullOrWhiteSpace(check.Dependency.reason) ? "" : $": {check.Dependency.reason.Trim()}")}{(check.IsMet ? "" : $" ({check.Problem})")}"));
+        }
+        AddList("Needs:", package?.depends);
+        AddList("Works better with:", package?.optdepends);
+        Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
+    }
+
+    private static bool IsWebLink(string? link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    public async Task ResolveDependencies(DisplayedMetadata package) {
+        if (_dialogService == null) return;
+        var unmet = FindUnmetDependencies(package);
+        if (unmet.Count == 0) return;
+        var unused = unmet.Where(check => check.Package != null && !IsInUse(check.Package) && !check.Package.needsLoader).Select(check => check.Package!).Distinct().ToList();
+        var links = unmet.Where(check => (check.Package == null || !unused.Contains(check.Package)) && IsWebLink(check.Dependency.link)).Select(check => check.Dependency.link!).Distinct().ToList();
+        var question = (unused.Count, links.Count) switch { (0, 0) => "", (1, 0) => "Turn it on now?", (_, 0) => "Turn them on now?", (0, 1) => "Open its page now?", (0, _) => "Open their pages now?", _ => "Turn on what you have and open the page of the rest?" };
+        var message = $"{package.name} needs:\n{string.Join('\n', unmet.Select(check => $"- {check.Name}, which is {check.Problem}"))}\n\n{question}".Trim();
+        if (!await _dialogService.ShowNotification(message, question == "") || question == "") return;
+        foreach (var other in unused) {
+            other.hidden = false;
+            other.enabled = true;
+            foreach (var entry in _packageList.Where(entry => entry.path == other.path))
+                (entry.hidden, entry.enabled) = (false, true);
+        }
+        SavePackages();
+        ApplySearch();
+        foreach (var link in links) {
+            try {
+                Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            }
+            catch (Exception ex) {
+                AppendConsole($"[ERROR] Couldn't open {link}: {ex.Message}");
+            }
+        }
+    }
+
+    public async Task AskForIrxLoader() {
+        if (_dialogService == null || _askedForLoader || BuildsForConsole || Config.p3fConfig?.irxLoaderDeclined == true || !_allPackages.Any(package => package.needsLoader && !package.hidden)) return;
+        _askedForLoader = true;
+        if (await _dialogService.ShowNotification("You have IRX mods, which need the IRX patch from PS2-IRX-ME. Install it now? It adds a patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that use the same memory, like the old HostFS patch, are turned off.", false))
+            await SetUpIrxLoader();
+        else
+            SetLoaderDeclined(true);
+    }
+
+    public async Task SetUpIrxLoader() {
+        if (!BuildsForConsole && FindPcsx2() == null && _dialogService != null)
+            await _dialogService.ShowNotification("Couldn't find PCSX2's config folder. Start PCSX2 once, or set PCSX2 Config Folder in config, then click the warning on the package.");
+        else
+            await InstallIrxLoader(false);
+    }
+
+    private async Task<bool> PrepareConsoleBuild() {
+        if (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath)) {
+            AppendConsole("[ERROR] PS2 Folder not set or doesn't exist. Please pick it in config first.");
+            if (_dialogService != null)
+                await _dialogService.ShowNotification("Pick the PS2 Folder in config first. Mods for the PS2 are built there.");
+            return false;
+        }
+        if (_hasIrxLoader || _dialogService != null && await _dialogService.ShowNotification("Mods on a PS2 are loaded by PS2-IRX-ME. Add its release for this game now?", false) && await InstallIrxLoader(false)) return true;
+        AppendConsole("[ERROR] A build for a PS2 needs the IRX loader. Click Install/Update IRX Loader in config to add it.");
+        return false;
+    }
+
+    private string LeaveOutPcsx2Mods(List<string> packages) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame)!;
+        var parts = packages.ToDictionary(package => package, package => ConsoleFolder.NeedsPcsx2(package, gameId) ? new List<string>() : ConsoleFolder.FindPcsx2Parts(package));
+        var unused = packages.Where(package => ConsoleFolder.NeedsPcsx2(package, gameId) || parts[package].Count > 0 && !ConsoleFolder.HasOtherParts(package)).ToList();
+        var partial = packages.Except(unused).Where(package => parts[package].Count > 0).ToList();
+        string NameOf(string package) => _allPackages.FirstOrDefault(other => PackageDirOf(other) == package)?.name ?? Path.GetFileName(package);
+        var lines = unused.Select(package => $"{NameOf(package)} only works in PCSX2, so it's left out").Concat(partial.Select(package => $"{NameOf(package)}: its {string.Join(" and ", parts[package])} only work in PCSX2, so they're left out")).ToList();
+        foreach (var line in lines)
+            ParallelLogger.Log($"[WARNING] {line}");
+        packages.RemoveAll(unused.Contains);
+        return $"\n\nCopy what's in {ConsolePath} to the PS2's drive.{string.Concat(lines.Select((line, index) => $"{(index == 0 ? "\n" : "")}\n- {line}"))}";
+    }
+
+    private void LeaveIsoFolder() {
+        if (BuildsForConsole) return;
+        var oldDir = Config.p3fConfig?.isoBuildPath;
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null || string.IsNullOrEmpty(oldDir) || oldDir == (_hasIrxLoader ? IsoDir : null)) return;
+        if (Directory.Exists(oldDir)) {
+            IsoFolder.Clear(oldDir);
+            IrxPlugins.Install(new List<string>(), gameId, oldDir, null);
+        }
+        if (!_hasIrxLoader) {
+            InstallPcsx2Files(new List<string>(), null);
+            ParallelLogger.Log("[INFO] The last build needed the IRX loader, so it was removed. Build again to use your other packages.");
+        }
+        Config.p3fConfig!.isoBuildPath = "";
+        UpdateConfig();
+    }
+
+    private async Task PublishToIsoFolder() {
+        var isoDir = BuildDir!;
+        if (!BuildsForConsole && Config.p3fConfig!.isoBuildPath != isoDir) {
+            if (Directory.Exists(ModPath) && Path.GetFullPath(Path.TrimEndingDirectorySeparator(ModPath)) != isoDir && Directory.EnumerateFileSystemEntries(ModPath).Any())
+                ParallelLogger.Log($"[INFO] Mods are built in the ISO's folder now. The last build in {ModPath} is still there, but the game doesn't use it anymore.");
+            Config.p3fConfig.isoBuildPath = isoDir;
+            UpdateConfig();
+        }
+        await Task.Run(() => IsoFolder.Publish(StagingDir, isoDir));
+        Directory.Delete(StagingDir, true);
+        var others = IsoFolder.FindOtherFolders(isoDir);
+        if (others.Count > 0)
+            ParallelLogger.Log($"[WARNING] {string.Join(", ", others)} in {isoDir} also has files that aren't from this build. The game uses them too. If they're from an older build, delete them and build again.");
+    }
+
+    private void SetLoaderDeclined(bool declined) {
+        Config.p3fConfig ??= new ConfigP3F();
+        Config.p3fConfig.irxLoaderDeclined = declined;
+        UpdateConfig();
+        UpdateLoaderState();
+    }
+
+    private async Task<IrxRelease?> InstallIrxPlugins(List<string> packages) {
+        var gameId = IrxRelease.GameIdOf(SelectedGame);
+        if (gameId == null) return null;
+        CheckIrxPackages();
+        var hasPlugins = IrxPlugins.HasPlugins(packages, gameId);
+        var release = FindLoader();
+        var hostDir = HostDir;
+        if (!BuildsForConsole && release != null && FindPcsx2() is { } pcsx2 && IrxLoader.IsOutdated(release, pcsx2)) IrxLoader.Install(release, pcsx2);
+        if (string.IsNullOrEmpty(hostDir)) return release;
+        await Task.Run(() => {
+            if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
+            IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole);
+            if (BuildsForConsole) ConsoleFolder.InstallNeutrino(release!, ConsolePath!);
+        });
+        return release;
+    }
+
+    private void CheckIrxPackages() {
+        var enabled = _allPackages.Where(package => package.enabled && !package.hidden && !package.needsLoader).ToList();
+        foreach (var package in enabled.Where(package => package.type?.IsOutdated == true))
+            ParallelLogger.Log($"[WARNING] {package.name} was made for the older p3irx loader, so its plugins are left out. It needs an updated version.");
+        foreach (var package in enabled.Where(package => package.type?.HasPlugins == true && !string.IsNullOrEmpty(package.replaces))) {
+            var replaced = Dependencies.NamesIn(package.replaces);
+            foreach (var other in enabled.Where(other => other != package && (replaced.Contains(other.id) || replaced.Contains(other.link.TrimEnd('/')))))
+                ParallelLogger.Log($"[WARNING] {package.name} replaces {other.name}, but both are enabled. They change the same thing, so disable one of them.");
+        }
+    }
+
+    private static bool HasFolder(List<string> packages, string folder) => packages.Exists(package => HasFolder(package, folder));
+
+    private static bool HasFolder(string package, string folder) => Directory.Exists(FileManagement.ResolveCase(package, folder));
+
+    private static string? FindCheatIni(string modDir, params string[] names) {
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(modDir));
+        return parent == null ? null : names.Select(name => FileManagement.ResolveCase(parent, "Cheats", name)).FirstOrDefault(File.Exists);
+    }
+
     private string GetOutputPath(string game) {
         var modPath = ModPath!;
         return game switch {
+            "Persona 3 FES" when _hasIrxLoader => StagingDir,
             "Persona 5" => Path.Combine(modPath, Config.p5Config?.CpkName ?? "mod"),
             "Persona 3 Portable" => Path.Combine(modPath, (Config.p3pConfig?.cpkName ?? "data.cpk").Replace(".cpk", "")),
             "Persona 4 Golden (Vita)" => Path.Combine(modPath, (Config.p4gVitaConfig?.cpkName ?? "data.cpk").Replace(".cpk", "")),
@@ -1035,21 +1342,16 @@ public partial class MainWindowViewModel : ObservableObject {
         };
     }
 
+    private bool BaseFilesExist(string game) {
+        if (game == "Persona 5 Strikers")
+            return global::AemulusModManager.Utilities.KT.Merger.IsBackedUp();
+        var originalDir = Path.Combine(_dataDir, "Original", game);
+        return Directory.Exists(originalDir) && FileManagement.FindFiles(originalDir, game == "Persona 1 (PSP)" ? "*.bin" : "*.bf").Length > 0;
+    }
+
     private async Task<bool> EnsureBaseFilesExist() {
         var game = SelectedGame;
-        var originalDir = Path.Combine(_dataDir, "Original", game);
-
-        bool needsUnpack;
-        if (game == "Persona 5 Strikers")
-            needsUnpack = !Directory.Exists(Path.Combine(originalDir, "motor_rsc"));
-        else if (game == "Persona 1 (PSP)")
-            needsUnpack = !Directory.Exists(originalDir)
-                || !Directory.EnumerateFiles(originalDir, "*.bin", SearchOption.AllDirectories).Any();
-        else
-            needsUnpack = !Directory.Exists(originalDir)
-                || !Directory.EnumerateFiles(originalDir, "*.bf", SearchOption.AllDirectories).Any();
-
-        if (needsUnpack) {
+        if (!BaseFilesExist(game)) {
             ParallelLogger.Log($"[WARNING] Base files not found for {game}. Attempting to unpack...");
             try {
                 await UnpackBaseFiles();
@@ -1059,17 +1361,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 return false;
             }
 
-            // Re-check after unpack
-            if (game == "Persona 5 Strikers")
-                needsUnpack = !Directory.Exists(Path.Combine(originalDir, "motor_rsc"));
-            else if (game == "Persona 1 (PSP)")
-                needsUnpack = !Directory.Exists(originalDir)
-                    || !Directory.EnumerateFiles(originalDir, "*.bin", SearchOption.AllDirectories).Any();
-            else
-                needsUnpack = !Directory.Exists(originalDir)
-                    || !Directory.EnumerateFiles(originalDir, "*.bf", SearchOption.AllDirectories).Any();
-
-            if (needsUnpack) {
+            if (!BaseFilesExist(game)) {
                 AppendConsole("[ERROR] Base files still missing after unpack. Please set up game paths in config.");
                 return false;
             }
@@ -1167,7 +1459,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     break;
                 case "Persona 3 FES":
                     if (!string.IsNullOrEmpty(GamePath)) {
-                        var elf = !string.IsNullOrEmpty(ElfPath) ? ElfPath : null;
+                        var elf = !string.IsNullOrEmpty(BootElf) ? BootElf : null;
                         // PCSX2 version detection was removed, upgrade already or else.
                         var launcherName = Path.GetFileNameWithoutExtension(LauncherPath).ToLowerInvariant();
                         if (elf != null)
@@ -1219,10 +1511,10 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void OpenModDir() {
-        if (!string.IsNullOrEmpty(ModPath) && Directory.Exists(ModPath)) {
+        if (!string.IsNullOrEmpty(OutputDir) && Directory.Exists(OutputDir)) {
             try {
                 Process.Start(new ProcessStartInfo {
-                    FileName = ModPath,
+                    FileName = OutputDir,
                     UseShellExecute = true
                 });
             }
@@ -1249,7 +1541,8 @@ public partial class MainWindowViewModel : ObservableObject {
             LauncherPath = LauncherPath ?? "",
             ElfPath = ElfPath ?? "",
             CheatsPath = CheatsPath ?? "",
-            CheatsWSPath = CheatsWSPath ?? "",
+            PatchesPath = PatchesPath ?? "",
+            Pcsx2Path = FindPcsx2()?.Root ?? "",
             TexturesPath = TexturesPath ?? "",
             CpkName = CpkName ?? "",
             EmptySND = EmptySND,
@@ -1263,6 +1556,11 @@ public partial class MainWindowViewModel : ObservableObject {
             UpdatesEnabled = UpdatesEnabled,
             UpdateAll = UpdateAll,
             ShowUnpack = SelectedGame != "Persona 5 Strikers",
+            ShowIrxLoader = IrxRelease.GameIdOf(SelectedGame) != null,
+            HasIrxLoader = IsLoaderInPcsx2,
+            BuildsBesideIso = HasPcsx2Loader(),
+            BuildsForConsole = BuildsForConsole,
+            ConsoleFolder = ConsolePath ?? "",
         };
 
         switch (SelectedGame) {
@@ -1280,17 +1578,11 @@ public partial class MainWindowViewModel : ObservableObject {
             case "Persona 3 FES":
                 vm.ShowExePath = true;
                 vm.ExeLabel = "P3F ISO Path";
-                vm.ShowElfPath = true;
                 vm.ElfLabel = "P3F ELF Path";
-                vm.ShowLauncherPath = true;
                 vm.LauncherLabel = "PCSX2 Path";
-                vm.ShowCheatsPath = true;
-                vm.CheatsLabel = "Cheats Folder";
-                vm.ShowCheatsWSPath = true;
-                vm.CheatsWSLabel = "Cheats WS Folder";
-                vm.ShowTexturesPath = true;
-                vm.TexturesLabel = "Textures Folder";
-                vm.ShowAdvancedLaunch = true;
+                vm.Pcsx2Game = Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes;
+                vm.ShowPcsx2 = true;
+                vm.SeparateFolders = new[] { CheatsPath, PatchesPath, TexturesPath }.Any(path => !string.IsNullOrEmpty(path));
                 break;
             case "Persona 3 Portable":
                 vm.ShowExePath = true;
@@ -1424,8 +1716,13 @@ public partial class MainWindowViewModel : ObservableObject {
         LauncherPath = configVm.LauncherPath;
         ElfPath = configVm.ElfPath;
         CheatsPath = configVm.CheatsPath;
-        CheatsWSPath = configVm.CheatsWSPath;
+        PatchesPath = configVm.PatchesPath;
+        Pcsx2Path = configVm.Pcsx2Path;
         TexturesPath = configVm.TexturesPath;
+        ConsolePath = configVm.ConsoleFolder;
+        BuildsForConsole = configVm.BuildsForConsole;
+        if (configVm.ShowPcsx2 && !configVm.SeparateFolders)
+            CheatsPath = PatchesPath = TexturesPath = "";
         EmptySND = configVm.EmptySND;
         UseCpk = configVm.UseCpk;
         CreateIso = configVm.CreateIso;
@@ -1456,8 +1753,11 @@ public partial class MainWindowViewModel : ObservableObject {
                 Config.p3fConfig.elfPath = ElfPath;
                 Config.p3fConfig.launcherPath = LauncherPath;
                 Config.p3fConfig.cheatsPath = CheatsPath;
-                Config.p3fConfig.cheatsWSPath = CheatsWSPath;
+                Config.p3fConfig.patchesPath = PatchesPath;
+                Config.p3fConfig.pcsx2Path = Pcsx2Path;
                 Config.p3fConfig.texturesPath = TexturesPath;
+                Config.p3fConfig.consolePath = ConsolePath ?? "";
+                Config.p3fConfig.consoleBuild = BuildsForConsole;
                 Config.p3fConfig.advancedLaunchOptions = AdvancedLaunchOptions;
                 Config.p3fConfig.buildFinished = BuildFinished;
                 Config.p3fConfig.buildWarning = BuildWarning;
@@ -1552,6 +1852,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         ApplyLastLoadoutConfig();
         UpdateConfig();
+        UpdateLoaderState();
         AppendConsole("[INFO] Config saved");
     }
 
@@ -1564,57 +1865,42 @@ public partial class MainWindowViewModel : ObservableObject {
         config.updateAll = UpdateAll;
     }
 
+    private async Task<string?> PickUnpackSource(string title, bool folder) {
+        if (_dialogService == null) return null;
+        return folder ? await _dialogService.ShowOpenFolderDialog(title) : await _dialogService.ShowOpenFileDialog(title, "CPK archive", "*.cpk", "*.CPK");
+    }
+
     public async Task UnpackBaseFiles() {
         AppendConsole($"[INFO] Unpacking base files for {SelectedGame}...");
         IsBuildEnabled = false;
         try {
+            var game = SelectedGame;
+            var source = game switch {
+                "Persona 5 Strikers" => ModPath,
+                "Persona 4 Golden" or "Persona 5" => Path.GetDirectoryName(GamePath),
+                "Persona 5 Royal (PS4)" or "Persona 5 Royal (Switch)" => await PickUnpackSource("Select the folder that holds the game's CPK files", true),
+                "Persona 4 Golden (Vita)" or "Persona Q" or "Persona Q2" => await PickUnpackSource("Select the game's data.cpk", false),
+                _ => GamePath,
+            };
+            if (string.IsNullOrEmpty(source)) {
+                AppendConsole("[ERROR] There is nothing to unpack from. Please set the game path in config.");
+                return;
+            }
+
             await Task.Run(async () => {
-                switch (SelectedGame) {
-                    case "Persona 1 (PSP)":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.UnzipAndUnBin(GamePath);
-                        break;
-                    case "Persona 3 FES":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.Unzip(GamePath);
-                        break;
-                    case "Persona 3 Portable":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ISO path not set."); return; }
-                        await PacUnpacker.UnzipAndUnpackCPK(GamePath);
-                        break;
-                    case "Persona 4 Golden":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] Game path not set."); return; }
-                        PacUnpacker.Unpack(GamePath, CpkLang ?? "data_e.cpk");
-                        break;
-                    case "Persona 4 Golden (Vita)":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        await PacUnpacker.UnpackP4GCPK(ModPath);
-                        break;
-                    case "Persona 5":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] Game path not set."); return; }
-                        await PacUnpacker.UnpackP5CPK(GamePath);
-                        break;
-                    case "Persona 5 Royal (PS4)":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        await PacUnpacker.UnpackP5RCPKs(ModPath, CpkLang ?? "English", GameVersion ?? ">= 1.02");
-                        break;
-                    case "Persona 5 Royal (Switch)":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackP5RSwitchCPKs(GamePath, CpkLang ?? "English");
-                        break;
-                    case "Persona 5 Strikers":
-                        if (string.IsNullOrEmpty(ModPath)) { AppendConsole("[ERROR] Output path not set."); return; }
-                        // Strikers just backs up
-                        global::AemulusModManager.Utilities.KT.Merger.Backup(ModPath);
-                        break;
-                    case "Persona Q":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackPQCPK(GamePath);
-                        break;
-                    case "Persona Q2":
-                        if (string.IsNullOrEmpty(GamePath)) { AppendConsole("[ERROR] ROM path not set."); return; }
-                        await PacUnpacker.UnpackPQ2CPK(GamePath);
-                        break;
+                switch (game) {
+                    case "Persona 1 (PSP)": await PacUnpacker.UnzipAndUnBin(source); break;
+                    case "Persona 3 FES": await PacUnpacker.Unzip(source); break;
+                    case "Persona 3 Portable": await PacUnpacker.UnzipAndUnpackCPK(source); break;
+                    case "Persona 4 Golden": PacUnpacker.Unpack(source, CpkLang ?? "data_e.cpk"); break;
+                    case "Persona 4 Golden (Vita)": await PacUnpacker.UnpackP4GCPK(source); break;
+                    case "Persona 5": await PacUnpacker.UnpackP5CPK(source); break;
+                    case "Persona 5 Royal (PS4)": await PacUnpacker.UnpackP5RCPKs(source, CpkLang ?? "English", GameVersion ?? ">= 1.02"); break;
+                    case "Persona 5 Royal (Switch)": await PacUnpacker.UnpackP5RSwitchCPKs(source, CpkLang ?? "English"); break;
+                    // Strikers just backs up
+                    case "Persona 5 Strikers": global::AemulusModManager.Utilities.KT.Merger.Backup(source); break;
+                    case "Persona Q": await PacUnpacker.UnpackPQCPK(source); break;
+                    case "Persona Q2": await PacUnpacker.UnpackPQ2CPK(source); break;
                 }
             });
             AppendConsole("[INFO] Unpack finished!");
@@ -1632,8 +1918,7 @@ public partial class MainWindowViewModel : ObservableObject {
     #region Context Menu / Package Operations
 
     /// <summary>
-    /// Opens a file/folder picker to add packages. Used as the primary install method
-    /// (drag-drop doesn't work on Wayland).
+    /// Opens a file/folder picker to add packages.
     /// </summary>
     public async Task AddPackagesFromPicker(Window owner) {
         var sp = owner.StorageProvider;
@@ -1680,7 +1965,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 var pkgDir = Path.Combine(_dataDir, "Packages", SelectedGame, dirName);
                 Directory.CreateDirectory(pkgDir);
 
-                var xmlPath = Path.Combine(pkgDir, "Package.xml");
+                var xmlPath = FileManagement.ResolveCase(pkgDir, "Package.xml");
                 using (var stream = File.Create(xmlPath))
                     _xsp.Serialize(stream, window.ResultMetadata);
 
@@ -1696,7 +1981,6 @@ public partial class MainWindowViewModel : ObservableObject {
             }
 
             RefreshPackageList();
-            SavePackages();
         }
     }
 
@@ -1714,12 +1998,28 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private string PackageDirOf(DisplayedMetadata package) => Path.Combine(_dataDir, "Packages", SelectedGame, package.path);
+
+    [RelayCommand]
+    private async Task ConfigurePackage() {
+        if (SelectedPackage == null || _dialogService == null || IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return;
+        var package = PackageDirOf(SelectedPackage);
+        var settings = ModSettings.Load(gameId);
+        if (!string.IsNullOrEmpty(HostDir))
+            IrxPlugins.AdoptChanges(package, gameId, HostDir, settings);
+        var window = new Views.ModSettingsWindow(new ModSettingsViewModel(package, SelectedPackage.name, SelectedGame, gameId, settings));
+        var name = SelectedPackage.name;
+        await window.ShowDialog(_dialogService.OwnerWindow);
+        if (window.IsSaved)
+            ParallelLogger.Log($"[INFO] Saved the settings of {name}. Build to use them in the game");
+    }
+
     [RelayCommand]
     private async Task EditPackageMetadata() {
         if (SelectedPackage == null || string.IsNullOrEmpty(SelectedPackage.path)) return;
         if (_dialogService == null) return;
 
-        var xmlPath = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path, "Package.xml");
+        var xmlPath = FileManagement.ResolveCase(_dataDir, "Packages", SelectedGame, SelectedPackage.path, "Package.xml");
         if (!File.Exists(xmlPath)) {
             AppendConsole($"[WARNING] No Package.xml found for {SelectedPackage.path}");
             return;
@@ -1739,14 +2039,17 @@ public partial class MainWindowViewModel : ObservableObject {
         await window.ShowDialog(_dialogService.OwnerWindow);
 
         if (window.ResultMetadata != null) {
+            window.ResultMetadata.replaces = SelectedPackage.replaces;
+            window.ResultMetadata.depends = SelectedPackage.depends;
+            window.ResultMetadata.optdepends = SelectedPackage.optdepends;
             try {
                 using var stream = File.Create(xmlPath);
                 _xsp.Serialize(stream, window.ResultMetadata);
 
                 if (!string.IsNullOrEmpty(window.ThumbnailPath) && File.Exists(window.ThumbnailPath)) {
                     var pkgDir = Path.Combine(_dataDir, "Packages", SelectedGame, SelectedPackage.path);
-                    foreach (var old in new DirectoryInfo(pkgDir).GetFiles("Preview.*"))
-                        old.Delete();
+                    foreach (var old in FileManagement.FindFiles(pkgDir, "Preview.*", false))
+                        File.Delete(old);
                     var ext = Path.GetExtension(window.ThumbnailPath).ToLower();
                     File.Copy(window.ThumbnailPath, Path.Combine(pkgDir, $"Preview{ext}"), true);
                 }
@@ -1757,7 +2060,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         RefreshPackageList();
-        SavePackages();
     }
 
     [RelayCommand]
@@ -1781,7 +2083,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         RefreshPackageList();
-        SavePackages();
         SelectedPackage = null;
         Description = "";
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
@@ -1796,37 +2097,19 @@ public partial class MainWindowViewModel : ObservableObject {
         if (!Directory.Exists(pkgDir)) return;
 
         var savePath = await _dialogService.ShowSaveFileDialog(
-            $"{SelectedPackage.path}.7z", "7zip", "*.7z");
+            $"{SelectedPackage.path}.zip", "Zip archive", "*.zip");
         if (string.IsNullOrEmpty(savePath)) return;
 
         await Task.Run(() => {
-            var sevenZip = Find7Zip();
-            if (sevenZip == null) {
-                AppendConsole("[ERROR] 7z not found");
-                return;
+            ParallelLogger.Log($"[INFO] Zipping {SelectedPackage.path}...");
+            try {
+                if (File.Exists(savePath)) File.Delete(savePath);
+                ZipFile.CreateFromDirectory(pkgDir, savePath);
+                ParallelLogger.Log($"[INFO] Created {savePath}");
             }
-
-            if (File.Exists(savePath)) File.Delete(savePath);
-
-            var psi = new ProcessStartInfo {
-                FileName = sevenZip,
-                Arguments = $"a \"{savePath}\" \"{Path.GetFileName(SelectedPackage.path)}/*\"",
-                WorkingDirectory = Path.Combine(_dataDir, "Packages", SelectedGame),
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-
-            // On non-Windows, use mono if it's a .exe
-            if (!OperatingSystem.IsWindows() && sevenZip.EndsWith(".exe")) {
-                psi.Arguments = $"\"{sevenZip}\" {psi.Arguments}";
-                psi.FileName = "mono";
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                ParallelLogger.Log($"[ERROR] Couldn't create {savePath} ({ex.Message})");
             }
-
-            AppendConsole($"[INFO] Zipping {SelectedPackage.path}...");
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-            AppendConsole($"[INFO] Created {savePath}");
         });
     }
 
@@ -1854,7 +2137,7 @@ public partial class MainWindowViewModel : ObservableObject {
             }
         }
 
-        var modsAem = Path.Combine(pkgDir, "mods.aem");
+        var modsAem = FileManagement.ResolveCase(pkgDir, "mods.aem");
         if (File.Exists(modsAem)) {
             var text = File.ReadAllText(modsAem);
             text = Regex.Replace(text, "data0000[0-6]", cpkBase);
@@ -1870,8 +2153,9 @@ public partial class MainWindowViewModel : ObservableObject {
         SelectedPackage.hidden = true;
         foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
             p.hidden = true;
+        AppendConsole($"[INFO] Hid {SelectedPackage.name}. It won't be built until you unhide it");
         SavePackages();
-        AppendConsole($"[INFO] Hid {SelectedPackage.name}");
+        ApplySearch();
     }
 
     [RelayCommand]
@@ -1880,8 +2164,9 @@ public partial class MainWindowViewModel : ObservableObject {
         SelectedPackage.hidden = false;
         foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
             p.hidden = false;
-        SavePackages();
         AppendConsole($"[INFO] Unhid {SelectedPackage.name}");
+        SavePackages();
+        ApplySearch();
     }
 
     [RelayCommand]
@@ -1902,7 +2187,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 ReplacePackagesXML();
 
             RefreshPackageList();
-            SavePackages();
             AppendConsole("[INFO] Finished checking for updates!");
         }
         finally {
@@ -1921,7 +2205,7 @@ public partial class MainWindowViewModel : ObservableObject {
             _cancellationToken = new CancellationTokenSource();
             AppendConsole("[INFO] Checking for updates for all applicable packages...");
 
-            var updatableRows = DisplayedPackages
+            var updatableRows = _allPackages
                 .Where(p => !string.IsNullOrEmpty(p.link))
                 .ToArray();
 
@@ -1931,7 +2215,6 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (Directory.Exists(configTemp))
                     ReplacePackagesXML();
                 RefreshPackageList();
-                SavePackages();
             }
             _updating = false;
             AppendConsole("[INFO] Finished checking for updates!");
@@ -2001,10 +2284,9 @@ public partial class MainWindowViewModel : ObservableObject {
                     dest = Path.Combine(packagesDir, $"{Path.GetFileName(file)} ({index})");
                     index++;
                 }
-                Directory.Move(file, dest);
-                dropped = true;
+                if (await Task.Run(() => FileManagement.MoveFolder(file, dest))) dropped = true;
             }
-            else if (IsArchive(file)) {
+            else if (Archives.IsArchive(file)) {
                 await ExtractArchive(file, packagesDir, game);
                 dropped = true;
             }
@@ -2024,53 +2306,26 @@ public partial class MainWindowViewModel : ObservableObject {
             try { Directory.Delete(tempPath, true); } catch { }
         }
 
-        if (dropped) {
-            RefreshPackageList();
-            SavePackages();
-            if (loadout != null) {
-                var loadouts = new Loadouts(game);
-                _loadoutChanging = true;
-                LoadoutItems = loadouts.LoadoutItems;
-                SelectedLoadout = loadout;
-                _lastLoadout = loadout;
-                _loadoutChanging = false;
-                OnPropertyChanged(nameof(SelectedLoadout));
-            }
+        if (loadout != null) {
+            _lastLoadout = loadout;
+            LoadPackages();
+            ApplyLastLoadoutConfig();
+            UpdateConfig();
         }
+        else if (dropped)
+            RefreshPackageList();
     }
-
-    private static bool IsArchive(string file) =>
-        Path.GetExtension(file).ToLower() is ".7z" or ".rar" or ".zip";
 
     private async Task ExtractArchive(string file, string packagesDir, string game) {
         var tempDir = Path.Combine(_dataDir, "temp");
         Directory.CreateDirectory(tempDir);
 
-        var sevenZip = Find7Zip();
-        if (sevenZip == null) {
-            AppendConsole("[ERROR] 7z not found");
-            return;
-        }
-
         AppendConsole($"[INFO] Extracting {Path.GetFileName(file)} into Packages/{game}");
 
-        await Task.Run(() => {
-            var psi = new ProcessStartInfo {
-                FileName = sevenZip,
-                Arguments = $"x -y \"{file}\" -o\"{tempDir}\"",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-
-            if (!OperatingSystem.IsWindows() && sevenZip.EndsWith(".exe")) {
-                psi.Arguments = $"\"{sevenZip}\" {psi.Arguments}";
-                psi.FileName = "mono";
-            }
-
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-        });
+        if (!await Task.Run(() => Archives.Extract(file, tempDir))) {
+            Directory.Delete(tempDir, true);
+            return;
+        }
 
         // Determine destination
         var entries = Directory.GetFileSystemEntries(tempDir);
@@ -2130,11 +2385,14 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private async Task EditLoadout() {
-        if (SelectedLoadout == null || _loadoutChanging) return;
+        if (SelectedLoadout == null || _loadoutChanging || _dialogService == null) return;
 
         var window = new Views.CreateEditLoadoutWindow(_dialogService.DialogWindow, SelectedGame, SelectedLoadout, true);
-        await window.ShowDialog(_dialogService?.OwnerWindow);
+        await window.ShowDialog(_dialogService.OwnerWindow);
+        _lastLoadout = window.ResultName ?? _lastLoadout;
         LoadPackages();
+        ApplyLastLoadoutConfig();
+        UpdateConfig();
     }
 
     [RelayCommand]
@@ -2142,29 +2400,6 @@ public partial class MainWindowViewModel : ObservableObject {
         Config.showHiddenPackages = !Config.showHiddenPackages;
         UpdateConfig();
         ShowHiddenPackages = !ShowHiddenPackages;
-    }
-
-    private string? Find7Zip() {
-        // Check for native 7z first
-        var native7z = Path.Combine(_exeDir, "Dependencies", "7z", "7z");
-        if (File.Exists(native7z)) return native7z;
-        var exe7z = Path.Combine(_exeDir, "Dependencies", "7z", "7z.exe");
-        if (File.Exists(exe7z)) return exe7z;
-
-        // Try system PATH
-        try {
-            var psi = new ProcessStartInfo("7z", "--help") {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true
-            };
-            using var proc = Process.Start(psi);
-            proc?.WaitForExit();
-            if (proc?.ExitCode == 0) return "7z";
-        }
-        catch { }
-
-        return null;
     }
 
     [RelayCommand]
@@ -2182,7 +2417,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public void ToggleSelectedPackageEnabled() {
-        if (SelectedPackage == null) return;
+        if (SelectedPackage == null || SelectedPackage.needsLoader) return;
         var newState = !SelectedPackage.enabled;
         TogglePackageEnabled(SelectedPackage, newState);
     }
@@ -2192,8 +2427,9 @@ public partial class MainWindowViewModel : ObservableObject {
     #region Selection Changes
 
     partial void OnSelectedPackageChanged(DisplayedMetadata? value) {
-        Description = value?.description ?? "";
+        ShowDescription();
         LoadPreviewImage(value);
+        HasPackageSettings = value?.type?.HasPlugins == true && IrxRelease.GameIdOf(SelectedGame) is { } gameId && ModSettingsViewModel.HasSettings(PackageDirOf(value), gameId);
     }
 
     private static readonly Lazy<Bitmap?> _placeholderImage_dark = new(() => {
@@ -2229,9 +2465,9 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         try {
-            var previewFiles = new DirectoryInfo(packageDir).GetFiles("Preview.*");
+            var previewFiles = FileManagement.FindFiles(packageDir, "Preview.*", false);
             if (previewFiles.Length > 0) {
-                var bytes = File.ReadAllBytes(previewFiles[0].FullName);
+                var bytes = File.ReadAllBytes(previewFiles[0]);
                 using var ms = new MemoryStream(bytes);
                 PreviewImage = new Bitmap(ms);
                 return;
@@ -2244,16 +2480,15 @@ public partial class MainWindowViewModel : ObservableObject {
         PreviewImage = DarkMode ? _placeholderImage_dark.Value : _placeholderImage_light.Value;
     }
 
-    partial void OnSearchTextChanged(string value) {
-        if (string.IsNullOrEmpty(value)) {
-            RefreshPackageList();
-            return;
-        }
+    partial void OnSearchTextChanged(string value) => ApplySearch();
 
-        var search = value.ToLowerInvariant();
+    partial void OnShowHiddenPackagesChanged(bool value) => ApplySearch();
+
+    private void ApplySearch() {
+        var search = (SearchText ?? "").ToLowerInvariant();
         // Filter the already built DisplayedMetadata list for consistent display names
         var filtered = new ObservableCollection<DisplayedMetadata>(
-            _displayedPackages.Where(dm =>
+            _allPackages.Where(dm => ShowHiddenPackages || !dm.hidden).Where(dm => search.Length == 0 ||
                 (!string.IsNullOrEmpty(dm.name) && dm.name.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.author) && dm.author.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.path) && dm.path.ToLowerInvariant().Contains(search))
@@ -2274,14 +2509,12 @@ public partial class MainWindowViewModel : ObservableObject {
     public void AppendConsole(string message) {
         if (message.Contains("[DEBUG]") && Environment.GetEnvironmentVariable("DEBUG_LOGGING") != "1")
             return;
-        ConsoleOutput += message + Environment.NewLine;
         ConsoleEntries.Add(new LogEntry(message, BrushForLine(message)));
     }
 
     public void AppendConsoleRaw(string text) {
         if (text.Contains("[DEBUG]") && Environment.GetEnvironmentVariable("DEBUG_LOGGING") != "1")
             return;
-        ConsoleOutput += text;
         // Raw text may contain multiple newline-terminated lines from ParallelLogger
         foreach (var line in text.Split('\n')) {
             var trimmed = line.TrimEnd('\r');
@@ -2292,7 +2525,6 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void ClearConsole() {
-        ConsoleOutput = "";
         ConsoleEntries.Clear();
     }
 
@@ -2301,35 +2533,29 @@ public partial class MainWindowViewModel : ObservableObject {
         GameAccentColor = SolidColorBrush.Parse(Converters.GameColorConverter.GetHex(SelectedGame));
     }
 
-    public async void UpdateStats() {
-        var version = _appVersion;
-        if (version.Length > 0 && version.Contains('.')) {
-            var lastDot = version.LastIndexOf('.');
-            if (lastDot > 0) version = version[..lastDot];
-        }
-        PackageStats = $"-- packages \u2022 -- enabled \u2022 -- files \u2022 -- Bytes \u2022 v{version}";
-
-        var game = SelectedGame;
-        var packagesDir = Path.Combine(_dataDir, "Packages", game);
-        if (!Directory.Exists(packagesDir)) {
-            PackageStats = $"0 packages \u2022 0 enabled \u2022 0 files \u2022 0 Bytes \u2022 v{version}";
-            return;
-        }
-
-        var packageCount = _packageList.Count;
-        var enabledCount = _packageList.Count(x => x.enabled);
-
-        await Task.Run(() => {
+    private async void UpdateStats() {
+        var request = ++_statsRequest;
+        var packagesDir = Path.Combine(_dataDir, "Packages", SelectedGame);
+        var fileStats = await Task.Run(() => {
             try {
                 var numFiles = Directory.GetFiles(packagesDir, "*", SearchOption.AllDirectories).Length;
                 var dirSize = AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(
                     new DirectoryInfo(packagesDir).GetDirectorySize());
-                PackageStats = $"{packageCount} packages \u2022 {enabledCount} enabled \u2022 {numFiles:N0} files \u2022 {dirSize} \u2022 v{version}";
+                return $"{numFiles:N0} files \u2022 {dirSize} \u2022 ";
             }
             catch {
-                PackageStats = $"{packageCount} packages \u2022 {enabledCount} enabled \u2022 v{version}";
+                return "";
             }
         });
+        if (request != _statsRequest) return;
+        _fileStats = fileStats;
+        ShowStats();
+    }
+
+    private void ShowStats() {
+        var version = _appVersion[.._appVersion.LastIndexOf('.')];
+        var hidden = _packageList.Count(x => x.hidden);
+        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => x.enabled && !x.hidden && !NeedsLoader(x))} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
     }
 }
 

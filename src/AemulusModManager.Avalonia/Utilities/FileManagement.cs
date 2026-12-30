@@ -1,62 +1,67 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
+using AemulusModManager.Utilities;
+
 namespace AemulusModManager.Avalonia.Utilities;
 
 public static class FileManagement {
-    public static string ValidatePathCaseInsensitive(string pathAndFileName) {
-        string resultFileName = pathAndFileName;
-        if (OperatingSystem.IsWindows() && (File.Exists(pathAndFileName) || Directory.Exists(pathAndFileName)))
-            return pathAndFileName; // File exists as is, return it
-        if (File.Exists(pathAndFileName) || Directory.Exists(pathAndFileName))
-            return pathAndFileName; // File exists as is, return it
-
-        string file = Path.GetFileName(pathAndFileName);
-        string[] directories = Path.GetDirectoryName(Path.Combine(pathAndFileName))?
-                                    .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries) ?? [];
-
-        string finalPath = Path.GetPathRoot(pathAndFileName) ?? "";
-        string parentDirectory = Path.GetDirectoryName(pathAndFileName) ?? "";
-
-        foreach (string dir in directories) {
-            IEnumerable<string> foundDirs = Directory.EnumerateDirectories(finalPath)
-            .Where(s => Path.GetFileName(s).Equals(dir, StringComparison.OrdinalIgnoreCase));
-            if (foundDirs.Any()) {
-                if (foundDirs.Count() > 1) {
-                    // More than two directories with the same name but different case spelling found
-                    throw new Exception("Ambiguous Directory reference for " + dir);
-                }
-                else {
-                    finalPath = foundDirs.First();
-                }
-            }
-            else {
-                return null; // Directory not found
-            }
+    public static bool MoveFolder(string source, string target) {
+        try {
+            Directory.Move(source, target);
+            return true;
         }
-
-        IEnumerable<string> foundFiles = Directory.EnumerateFiles(finalPath)
-            .Where(s => Path.GetFileName(s).Equals(file, StringComparison.OrdinalIgnoreCase));
-        if (!foundFiles.Any()) {
-            foundFiles = Directory.EnumerateDirectories(finalPath)
-            .Where(s => Path.GetFileName(s).Equals(file, StringComparison.OrdinalIgnoreCase));//Fall back to directory check
+        catch (IOException) when (!Directory.Exists(target)) {
+            return CopyFolder(source, target);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't move {source} ({ex.Message})");
+            return false;
+        }
+    }
 
-        if (foundFiles.Any()) {
-            if (foundFiles.Count() > 1) {
-                // More than two files with the same name but different case spelling found
-                throw new Exception("Ambiguous File reference for " + pathAndFileName);
+    private static bool CopyFolder(string source, string target) {
+        try {
+            var files = new DirectoryInfo(source).GetFiles("*", SearchOption.AllDirectories);
+            var progress = new ProgressLog($"Copying {Path.GetFileName(source)}") { Total = files.Sum(file => file.Length) };
+            foreach (var file in files) {
+                var copy = Path.Combine(target, Path.GetRelativePath(source, file.FullName));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                file.CopyTo(copy);
+                progress.Add(file.Length);
             }
-            else {
-                resultFileName = foundFiles.First();
-            }
+            ParallelLogger.Log($"[INFO] {source} is on another drive, so it was copied. You can delete it there.");
+            return true;
         }
-        else {
-            return null; // File not found
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't copy {source} ({ex.Message})");
+            if (Directory.Exists(target)) Directory.Delete(target, true);
+            return false;
         }
+    }
 
-        return resultFileName;
+    public static string ResolveCase(string baseDir, params string[] relativePath) {
+        var current = baseDir;
+        foreach (var part in relativePath.SelectMany(path => path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))) {
+            var next = Path.Combine(current, part);
+            if (!OperatingSystem.IsWindows() && !Path.Exists(next) && Directory.Exists(current)) {
+                next = Directory.EnumerateFileSystemEntries(current)
+                    .Where(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase))
+                    .Order(StringComparer.Ordinal).FirstOrDefault() ?? next;
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    public static string[] FindFiles(string directory, string pattern, bool recursive = true) {
+        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, RecurseSubdirectories = recursive, AttributesToSkip = 0, IgnoreInaccessible = false };
+        return Directory.GetFiles(directory, pattern, options);
+    }
+
+    public static string[] ReadIgnoreList(string mod) {
+        var ignoreFile = ResolveCase(mod, "Ignore.aem");
+        if (!File.Exists(ignoreFile)) return Array.Empty<string>();
+        return File.ReadAllLines(ignoreFile).Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => line.Replace('\\', Path.DirectorySeparatorChar)).ToArray();
     }
 }

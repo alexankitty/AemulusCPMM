@@ -1,34 +1,48 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
-  <Target Name="SetGitRoot" BeforeTargets="BeforeBuild">
-    <Exec Command="git rev-parse --show-toplevel > gitroot.txt" />
-    <ReadLinesFromFile File="gitroot.txt">
-      <Output TaskParameter="Lines" PropertyName="GitRoot" />
-    </ReadLinesFromFile>
-    <Delete Files="gitroot.txt" />
-  </Target>
-
   <PropertyGroup>
     <DependenciesFolder>$(MSBuildThisFileDirectory)Dependencies</DependenciesFolder>
-    <ModulesFolder>../../modules</ModulesFolder>
-    <RidFlag Condition="'$(RuntimeIdentifier)' != ''">-r $(RuntimeIdentifier)</RidFlag>
-    <RidFlag Condition="'$(RuntimeIdentifier)' == ''"></RidFlag>
+    <ModulesFolder>$(MSBuildThisFileDirectory)../../modules</ModulesFolder>
+    <TargetsWindows>false</TargetsWindows>
+    <TargetsWindows Condition="$(ToolRuntimeIdentifier.StartsWith('win')) Or ('$(ToolRuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">true</TargetsWindows>
+    <ExecutableSuffix Condition="'$(TargetsWindows)' == 'true'">.exe</ExecutableSuffix>
+    <NativeCompiler>gcc</NativeCompiler>
+    <NativeCompiler Condition="'$(TargetsWindows)' == 'true' And !$([MSBuild]::IsOSPlatform('Windows'))">x86_64-w64-mingw32-gcc</NativeCompiler>
+    <FrameworkFlag>&quot;-p:BeforeTargetFrameworkInferenceTargets=$(MSBuildThisFileDirectory)ToolFramework.targets&quot;</FrameworkFlag>
+    <RidFlag Condition="'$(ToolRuntimeIdentifier)' != ''">-r $(ToolRuntimeIdentifier) --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true</RidFlag>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+  <PropertyGroup Condition="'$(ToolRuntimeIdentifier)' == 'win-x64'">
     <CargoBuildTarget>x86_64-pc-windows-gnu</CargoBuildTarget>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
+  <PropertyGroup Condition="'$(ToolRuntimeIdentifier)' == 'linux-x64'">
     <CargoBuildTarget>x86_64-unknown-linux-gnu</CargoBuildTarget>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'osx-x64'">
+  <PropertyGroup Condition="'$(ToolRuntimeIdentifier)' == 'osx-x64'">
     <CargoBuildTarget>x86_64-apple-darwin</CargoBuildTarget>
   </PropertyGroup>
+  <PropertyGroup>
+    <CargoTargetFlag Condition="'$(CargoBuildTarget)' != ''">--target $(CargoBuildTarget)</CargoTargetFlag>
+    <CargoOutput>$(ModulesFolder)/rdb_tool/target/$(CargoBuildTarget)/release/rdb_tool$(ExecutableSuffix)</CargoOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DotnetTool Include="AtlusScriptCompiler" Project="Atlus-Script-Tools/Source/AtlusScriptCompiler/AtlusScriptCompiler.csproj" />
+    <DotnetTool Include="AtlusFileSystemLibrary" Project="AtlusFileSystemLibrary/Source/PackTools/PAKPack/PAKPack.csproj" />
+    <DotnetTool Include="AtlusPM1MessageScriptEditor" Project="AtlusPM1MessageScriptEditor/src/AtlusPM1MessageScriptEditor/AtlusPM1MessageScriptEditor.csproj" />
+    <DotnetTool Include="preappfile" Project="preappfile/preappfile/preappfile.csproj" />
+    <DotnetTool Include="AcbEditor" Project="SonicAudioToolsCLI/Source/AcbEditor/AcbEditor.csproj" />
+    <DotnetTool Include="P5-SPD-Patcher" Project="P5-SPD-Patcher/src/SPDPatcher/SPDPatcher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="ScriptFunctions/**" />
+  </ItemGroup>
 
   <!-- Individual build targets (no BeforeTargets — driven by BuildDependencies) -->
 
@@ -36,94 +50,40 @@
     <RemoveDir Directories="$(DependenciesFolder)" />
   </Target>
 
-  <Target Name="BuildAtlusScriptCompiler">
-    <Exec Command="dotnet publish $(ModulesFolder)/Atlus-Script-Tools/Source/AtlusScriptCompiler/AtlusScriptCompiler.csproj -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/AtlusScriptCompiler/" />
+  <Target Name="BuildDotnetTools">
+    <Error Condition="!Exists('$(ModulesFolder)/%(DotnetTool.Project)')" Text="%(DotnetTool.Project) is missing. Run git submodule update --init --recursive first." />
+    <Exec Command="dotnet publish &quot;$(ModulesFolder)/%(DotnetTool.Project)&quot; -c Release $(FrameworkFlag) $(RidFlag) &quot;--property:PublishDir=$(DependenciesFolder)/%(DotnetTool.Identity)/&quot;" />
   </Target>
 
-  <Target Name="BuildAtlusFileSystemLibrary">
-    <Exec Command="dotnet publish $(ModulesFolder)/AtlusFileSystemLibrary/Source -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/AtlusFileSystemLibrary/" />
-  </Target>
-
-  <Target Name="BuildAtlusPM1MessageScriptEditor">
-    <Exec Command="dotnet publish $(ModulesFolder)/AtlusPM1MessageScriptEditor/src/AtlusPM1MessageScriptEditor/AtlusPM1MessageScriptEditor.csproj -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/AtlusPM1MessageScriptEditor/" />
-  </Target>
-
-  <Target Name="BuildPreappfile">
-    <Exec Command="dotnet publish $(ModulesFolder)/preappfile/preappfile/preappfile.csproj -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/preappfile/" />
-  </Target>
-
-  <Target Name="BuildAcbEditor">
-    <Exec Command="dotnet publish $(ModulesFolder)/SonicAudioToolsCLI/Source/AcbEditor/AcbEditor.csproj -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/AcbEditor/" />
-  </Target>
-
-  <Target Name="BuildP5SPDTool">
-    <Exec Command="dotnet publish $(ModulesFolder)/P5-SPD-Patcher/src/SPDPatcher/SPDPatcher.csproj -c Release $(RidFlag) --property:PublishDir=$(DependenciesFolder)/P5-SPD-Patcher/" />
+  <Target Name="AddScriptFunctions">
+    <Exec Command="dotnet run --file &quot;$(MSBuildThisFileDirectory)ScriptFunctions/AddScriptFunctions.cs&quot; -- &quot;$(MSBuildThisFileDirectory)ScriptFunctions&quot; &quot;$(DependenciesFolder)/AtlusScriptCompiler/Libraries&quot;" />
   </Target>
 
   <Target Name="BuildRdbTool">
-    <Exec Condition="'$(RuntimeIdentifier)' != ''"
-          Command="cargo build --target $(CargoBuildTarget) --manifest-path=$(ModulesFolder)/rdb_tool/Cargo.toml -r" />
-    <Exec Condition="'$(RuntimeIdentifier)' == ''"
-          Command="cargo build --manifest-path=$(ModulesFolder)/rdb_tool/Cargo.toml -r" />
-    <Exec Command="mkdir -p $(DependenciesFolder)/rdb_tool" />
-    <Exec Condition="'$(RuntimeIdentifier)' != ''"
-          Command="cp $(ModulesFolder)/rdb_tool/target/$(CargoBuildTarget)/release/rdb_tool* $(DependenciesFolder)/rdb_tool/" />
-    <Exec Condition="'$(RuntimeIdentifier)' == ''"
-          Command="cp $(ModulesFolder)/rdb_tool/target/release/rdb_tool* $(DependenciesFolder)/rdb_tool/" />
+    <Exec Command="cargo build --config &quot;build.warnings='allow'&quot; $(CargoTargetFlag) &quot;--manifest-path=$(ModulesFolder)/rdb_tool/Cargo.toml&quot; -r" />
+    <Copy SourceFiles="$(CargoOutput)" DestinationFolder="$(DependenciesFolder)/rdb_tool" />
   </Target>
 
   <Target Name="BuildAWBTools">
-    <Exec Command="gcc ./AwbTools/AWB_unpacker.c -o ./AwbTools/AWB_unpacker" />
-    <Exec Command="gcc ./AwbTools/AWB_repacker.c -o ./AwbTools/AWB_repacker" />
-    <Exec Command="x86_64-w64-mingw32-gcc ./AwbTools/AWB_unpacker.c -o ./AwbTools/AWB_unpacker.exe" />
-    <Exec Command="x86_64-w64-mingw32-gcc ./AwbTools/AWB_repacker.c -o ./AwbTools/AWB_repacker.exe" />
+    <MakeDir Directories="$(DependenciesFolder)/AWBTools" />
+    <Exec Command="$(NativeCompiler) ./AwbTools/AWB_unpacker.c -o &quot;$(DependenciesFolder)/AWBTools/AWB_unpacker$(ExecutableSuffix)&quot;" />
+    <Exec Command="$(NativeCompiler) ./AwbTools/AWB_repacker.c -o &quot;$(DependenciesFolder)/AWBTools/AWB_repacker$(ExecutableSuffix)&quot;" />
   </Target>
 
-  <Target Name="BuildDecebootRT" Condition="'$(RuntimeIdentifier)' != ''">
-    <Exec Command="make -C ./deceboot/src all PLATFORM=$(RuntimeIdentifier)" />
-  </Target>
-  <Target Name="BuildDeceboot" Condition="'$(RuntimeIdentifier)' == ''">
-    <Exec Command="make -C ./deceboot/src all" />
+  <Target Name="BuildDeceboot">
+    <PropertyGroup>
+      <DecebootPlatform Condition="'$(ToolRuntimeIdentifier)' != ''">PLATFORM=$(ToolRuntimeIdentifier)</DecebootPlatform>
+    </PropertyGroup>
+    <Exec Command="make -C ./deceboot/src all $(DecebootPlatform)" />
+    <Copy SourceFiles="./deceboot/src/deceboot$(ExecutableSuffix)" DestinationFolder="$(DependenciesFolder)/deceboot" />
   </Target>
 
   <!-- Master orchestrator: clean first, then build everything in order -->
-  <Target Name="BuildDependencies" BeforeTargets="BeforeBuild"
+  <Target Name="BuildDependencies" BeforeTargets="BeforeBuild" Condition="'$(SkipDependencies)' != 'true'"
           DependsOnTargets="CleanModulePublishFolders;
-                            BuildAtlusScriptCompiler;
-                            BuildAtlusFileSystemLibrary;
-                            BuildAtlusPM1MessageScriptEditor;
-                            BuildPreappfile;
-                            BuildAcbEditor;
-                            BuildP5SPDTool;
+                            BuildDotnetTools;
+                            AddScriptFunctions;
                             BuildRdbTool;
                             BuildAWBTools;
-                            BuildDecebootRT;
                             BuildDeceboot" />
-
-
-<!-- Add dependencies to output and publish directories -->
-<Target Name="CollectDependencies" AfterTargets="BuildDependencies">
-  <ItemGroup>
-    <_BuiltDependencies Include="$(DependenciesFolder)/**" 
-                        DefaultItemExcludes=""
-                        DefaultExcludesInProjectDirectory=""/>
-    
-    <_ExtraDependencies Include="./AwbTools/AWB_unpacker.exe"  TargetPath="Dependencies/AWBTools/AWB_unpacker.exe" />
-    <_ExtraDependencies Include="./AwbTools/AWB_repacker.exe"  TargetPath="Dependencies/AWBTools/AWB_repacker.exe" />
-    <_ExtraDependencies Include="./AwbTools/AWB_unpacker"      Condition="'$(RuntimeIdentifier)' != 'win-x64'" TargetPath="Dependencies/AWBTools/AWB_unpacker" />
-    <_ExtraDependencies Include="./AwbTools/AWB_repacker"      Condition="'$(RuntimeIdentifier)' != 'win-x64'" TargetPath="Dependencies/AWBTools/AWB_repacker" />
-    <_ExtraDependencies Include="./deceboot/src/deceboot.exe"  TargetPath="Dependencies/deceboot/deceboot.exe" />
-    <_ExtraDependencies Include="./deceboot/src/deceboot"      Condition="'$(RuntimeIdentifier)' != 'win-x64'" TargetPath="Dependencies/deceboot/deceboot" />
-  </ItemGroup>
-
-  <!-- Glob items: preserve subdirectory structure under Dependencies/ -->
-  <Copy SourceFiles="@(_BuiltDependencies)"
-        DestinationFiles="@(_BuiltDependencies->'$(OutputPath)Dependencies/%(RecursiveDir)%(Filename)%(Extension)')"
-        SkipUnchangedFiles="true" />
-
-  <!-- Manually specified items with explicit target paths -->
-  <Copy SourceFiles="@(_ExtraDependencies)"
-        DestinationFiles="@(_ExtraDependencies->'$(OutputPath)%(TargetPath)')"
-        SkipUnchangedFiles="true" />
-</Target>
 </Project>

@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 using CriFsV2Lib;
 using CriFsV2Lib.Definitions;
@@ -25,37 +24,10 @@ public static class PacUnpacker {
         }
     }
 
-    private static string AppDir => AemulusModManager.Avalonia.Utilities.AppPaths.ExeDir;
-    private static string DataDir => AemulusModManager.Avalonia.Utilities.AppPaths.DataDir;
+    private static readonly HashSet<string> P3FExtensions = new(StringComparer.OrdinalIgnoreCase) { ".BIN", ".PAK", ".PAC", ".TBL", ".SPR", ".BF", ".BMD", ".PM1", ".FPC" };
 
-    private static string? FindSevenZip() {
-        // Check bundled first
-        var bundled = Path.Combine(AppDir, "Dependencies", "7z", "7z.exe");
-        if (File.Exists(bundled)) return bundled;
-        var bundled2 = Path.Combine(AppDir, "Dependencies", "7z", "7z");
-        if (File.Exists(bundled2)) return bundled2;
-
-        // Check system path (Linux)
-        foreach (var name in new[] { "7z", "7za", "7zz" }) {
-            try {
-                var proc = Process.Start(new ProcessStartInfo {
-                    FileName = "which",
-                    Arguments = name,
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                if (proc != null) {
-                    var path = proc.StandardOutput.ReadToEnd().Trim();
-                    proc.WaitForExit();
-                    if (proc.ExitCode == 0 && !string.IsNullOrEmpty(path))
-                        return path;
-                }
-            }
-            catch { }
-        }
-        return null;
-    }
+    private static string AppDir => AppPaths.ExeDir;
+    private static string DataDir => AppPaths.DataDir;
 
     // P1PSP
     public static async Task UnzipAndUnBin(string iso) {
@@ -66,14 +38,8 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
-            return;
-        }
-
         ParallelLogger.Log($"[INFO] Extracting files from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\"");
+        await Task.Run(() => DiscFiles.Extract(iso, outputDir, _ => true));
 
         var ebootPath = Path.Combine(outputDir, "PSP_GAME", "SYSDIR", "EBOOT.BIN");
         var ebootEncPath = Path.Combine(outputDir, "PSP_GAME", "SYSDIR", "EBOOT_ENC.BIN");
@@ -81,16 +47,12 @@ public static class PacUnpacker {
         if (File.Exists(ebootPath)) {
             File.Move(ebootPath, ebootEncPath, true);
 
-            // DecEboot is Windows-only, check if available
-            var decEboot = Path.Combine(AppDir, "Dependencies", "DecEboot", "deceboot.exe");
-            if (File.Exists(decEboot)) {
-                ParallelLogger.Log("[INFO] Decrypting EBOOT.BIN");
-                await RunProcess(decEboot, $"\"{ebootEncPath}\" \"{ebootPath}\"");
-                if (File.Exists(ebootEncPath))
-                    File.Delete(ebootEncPath);
-            }
+            ParallelLogger.Log("[INFO] Decrypting EBOOT.BIN");
+            await RunProcess(ExternalTools.DecEboot, $"\"{ebootEncPath}\" \"{ebootPath}\"");
+            if (File.Exists(ebootPath))
+                File.Delete(ebootEncPath);
             else {
-                ParallelLogger.Log("[WARNING] DecEboot not found - EBOOT.BIN not decrypted. Copy decrypted EBOOT.BIN manually.");
+                ParallelLogger.Log("[WARNING] EBOOT.BIN could not be decrypted. Copy decrypted EBOOT.BIN manually.");
                 File.Move(ebootEncPath, ebootPath, true);
             }
         }
@@ -105,33 +67,17 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
-            return;
-        }
-
         var outputDir = Path.Combine(DataDir, "Original", "Persona 3 FES");
         Directory.CreateDirectory(outputDir);
 
-        ParallelLogger.Log($"[INFO] Extracting BTL.CVM and DATA.CVM from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\" BTL.CVM DATA.CVM");
-
-        var btlCvm = Path.Combine(outputDir, "BTL.CVM");
-        var dataCvm = Path.Combine(outputDir, "DATA.CVM");
-
-        ParallelLogger.Log("[INFO] Extracting base files from BTL.CVM");
-        await RunProcess(sevenZip,
-            $"x -y \"{btlCvm}\" -o\"{Path.Combine(outputDir, "BTL")}\" *.BIN *.PAK *.PAC *.TBL *.SPR *.BF *.BMD *.PM1 *.bf *.bmd *.pm1 *.FPC -r");
-
-        ParallelLogger.Log("[INFO] Extracting base files from DATA.CVM");
-        await RunProcess(sevenZip,
-            $"x -y \"{dataCvm}\" -o\"{Path.Combine(outputDir, "DATA")}\" *.BIN *.PAK *.PAC *.TBL *.SPR *.BF *.BMD *.PM1 *.bf *.bmd *.pm1 *.FPC -r");
+        foreach (var folder in new[] { "BTL", "DATA" }) {
+            ParallelLogger.Log($"[INFO] Extracting base files from {folder}.CVM in {iso}");
+            var count = await Task.Run(() => DiscFiles.ExtractCvm(iso, $"{folder}.CVM", Path.Combine(outputDir, folder), file => P3FExtensions.Contains(Path.GetExtension(file))));
+            if (count == 0)
+                ParallelLogger.Log($"[ERROR] No base files found in {folder}.CVM. Please check that the ISO is Persona 3 FES.");
+        }
 
         ExtractWantedFiles(outputDir);
-
-        if (File.Exists(btlCvm)) File.Delete(btlCvm);
-        if (File.Exists(dataCvm)) File.Delete(dataCvm);
 
         ParallelLogger.Log("[INFO] Finished unpacking base files!");
     }
@@ -145,14 +91,8 @@ public static class PacUnpacker {
             return;
         }
 
-        var sevenZip = FindSevenZip();
-        if (sevenZip == null) {
-            ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
-            return;
-        }
-
         ParallelLogger.Log($"[INFO] Extracting umd0.cpk from {iso}");
-        await RunProcess(sevenZip, $"x -y \"{iso}\" -o\"{outputDir}\" PSP_GAME/USRDIR/umd0.cpk");
+        await Task.Run(() => DiscFiles.Extract(iso, outputDir, file => file.Equals(Path.Combine("PSP_GAME", "USRDIR", "umd0.cpk"), StringComparison.OrdinalIgnoreCase)));
 
         var csvPath = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_umd0.csv");
         var umd0Path = Path.Combine(outputDir, "PSP_GAME", "USRDIR", "umd0.cpk");
@@ -207,33 +147,15 @@ public static class PacUnpacker {
                 break;
         }
 
-        var preappfile = OperatingSystem.IsWindows() ? Path.Combine(AppDir, "Dependencies", "Preappfile", "preappfile.exe") : Path.Combine(AppDir, "Dependencies", "Preappfile", "preappfile");
-        if (!File.Exists(preappfile)) {
-            ParallelLogger.Log($"[ERROR] Couldn't find preappfile. This tool is Windows-only.");
-            ParallelLogger.Log("[INFO] For P4G on Linux, consider extracting the CPK manually with a CRI tool.");
+        if (!ExternalTools.IsAvailable(ExternalTools.Preappfile))
             return;
-        }
 
         List<string> globs = new() { "*[!0-9].bin", "*2[0-1][0-9].bin", "*.arc", "*.pac", "*.pack", "*.bf", "*.bmd", "*.pm1" };
         foreach (var pac in pacs) {
             ParallelLogger.Log($"[INFO] Unpacking files for {pac}...");
             foreach (var glob in globs) {
-                var args = $"-i \"{Path.Combine(directory, pac)}\" -o \"{Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac))}\" --unpack-filter {glob}";
-                var proc = Process.Start(new ProcessStartInfo {
-                    FileName = preappfile,
-                    Arguments = args,
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                });
-                if (proc != null) {
-                    while (!proc.HasExited) {
-                        var text = proc.StandardOutput.ReadLine();
-                        if (!string.IsNullOrEmpty(text))
-                            ParallelLogger.Log($"[INFO] {text}");
-                    }
-                    proc.WaitForExit();
-                }
+                var args = new[] { "-i", FileManagement.ResolveCase(directory, pac), "-o", Path.Combine(outputDir, Path.GetFileNameWithoutExtension(pac)), "--unpack-filter", glob };
+                ExternalTools.Run(ExternalTools.Preappfile, args, text => ParallelLogger.Log($"[INFO] {text}"));
             }
         }
 
@@ -244,7 +166,7 @@ public static class PacUnpacker {
 
         // Backup CPK
         foreach (var cpkFile in new[] { cpk, "movie.cpk" }) {
-            var srcPath = Path.Combine(directory, cpkFile);
+            var srcPath = FileManagement.ResolveCase(directory, cpkFile);
             var dstPath = Path.Combine(outputDir, cpkFile);
             if (File.Exists(srcPath) && !File.Exists(dstPath)) {
                 ParallelLogger.Log($"[INFO] Backing up {cpkFile}");
@@ -263,15 +185,15 @@ public static class PacUnpacker {
         }
 
         // Handle split ps3.cpk
-        var ps3Cpk = Path.Combine(directory, "ps3.cpk");
+        var ps3Cpk = FileManagement.ResolveCase(directory, "ps3.cpk");
         if (!File.Exists(ps3Cpk) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66600")) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66601")) &&
-            File.Exists(Path.Combine(directory, "ps3.cpk.66602"))) {
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66600")) &&
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66601")) &&
+            File.Exists(FileManagement.ResolveCase(directory, "ps3.cpk.66602"))) {
             ParallelLogger.Log("[INFO] Combining ps3.cpk parts");
             using var output = File.Create(ps3Cpk);
             foreach (var part in new[] { "ps3.cpk.66600", "ps3.cpk.66601", "ps3.cpk.66602" }) {
-                using var input = File.OpenRead(Path.Combine(directory, part));
+                using var input = File.OpenRead(FileManagement.ResolveCase(directory, part));
                 await input.CopyToAsync(output);
             }
         }
@@ -287,7 +209,7 @@ public static class PacUnpacker {
             return;
         }
 
-        var dataCpk = Path.Combine(directory, "data.cpk");
+        var dataCpk = FileManagement.ResolveCase(directory, "data.cpk");
         if (File.Exists(dataCpk)) {
             ParallelLogger.Log("[INFO] Extracting data.cpk");
             CriFsUnpack(dataCpk, outputDir, File.ReadAllLines(dataCsv));
@@ -325,7 +247,7 @@ public static class PacUnpacker {
             return;
         }
 
-        var dataRCpk = Path.Combine(directory, "dataR.cpk");
+        var dataRCpk = FileManagement.ResolveCase(directory, "dataR.cpk");
         if (File.Exists(dataRCpk)) {
             ParallelLogger.Log("[INFO] Extracting dataR.cpk");
             CriFsUnpack(dataRCpk, outputDir, File.ReadAllLines(dataCsv));
@@ -333,7 +255,7 @@ public static class PacUnpacker {
         else
             ParallelLogger.Log($"[ERROR] Couldn't find dataR.cpk in {directory}.");
 
-        var ps4RCpk = Path.Combine(directory, "ps4R.cpk");
+        var ps4RCpk = FileManagement.ResolveCase(directory, "ps4R.cpk");
         if (File.Exists(ps4RCpk)) {
             ParallelLogger.Log("[INFO] Extracting ps4R.cpk");
             CriFsUnpack(ps4RCpk, outputDir, File.ReadAllLines(ps4Csv));
@@ -353,7 +275,7 @@ public static class PacUnpacker {
             if (!string.IsNullOrEmpty(localizedCpk)) {
                 var localizedCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_dataR_Localized.csv");
                 if (File.Exists(localizedCsv)) {
-                    var fullPath = Path.Combine(directory, localizedCpk);
+                    var fullPath = FileManagement.ResolveCase(directory, localizedCpk);
                     if (File.Exists(fullPath)) {
                         ParallelLogger.Log($"[INFO] Extracting {localizedCpk}");
                         CriFsUnpack(fullPath, outputDir, File.ReadAllLines(localizedCsv));
@@ -368,13 +290,13 @@ public static class PacUnpacker {
         if (version == ">= 1.02") {
             var patchCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", "filtered_patch2R.csv");
             if (File.Exists(patchCsv)) {
-                var patchCpk = Path.Combine(directory, "patch2R.cpk");
+                var patchCpk = FileManagement.ResolveCase(directory, "patch2R.cpk");
                 if (File.Exists(patchCpk)) {
                     ParallelLogger.Log("[INFO] Extracting patch2R.cpk");
                     CriFsUnpack(patchCpk, outputDir, File.ReadAllLines(patchCsv));
                 }
                 else
-                    ParallelLogger.Log("[ERROR] Couldn't find patch2R.cpk in {directory}.");
+                    ParallelLogger.Log($"[ERROR] Couldn't find patch2R.cpk in {directory}.");
 
                 if (language != "English") {
                     var patchSuffix = language switch {
@@ -386,7 +308,7 @@ public static class PacUnpacker {
                     };
                     if (!string.IsNullOrEmpty(patchSuffix)) {
                         var localPatchCsv = Path.Combine(AppDir, "Dependencies", "FilteredCpkCsv", $"filtered_patch2R{patchSuffix}.csv");
-                        var localPatchCpk = Path.Combine(directory, $"patch2R{patchSuffix}.cpk");
+                        var localPatchCpk = FileManagement.ResolveCase(directory, $"patch2R{patchSuffix}.cpk");
                         if (File.Exists(localPatchCsv) && File.Exists(localPatchCpk)) {
                             ParallelLogger.Log($"[INFO] Extracting patch2R{patchSuffix}.cpk");
                             CriFsUnpack(localPatchCpk, outputDir, File.ReadAllLines(localPatchCsv));
@@ -411,7 +333,7 @@ public static class PacUnpacker {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (Switch)");
         Directory.CreateDirectory(outputDir);
 
-        var patch1 = Path.Combine(directory, "PATCH1.CPK");
+        var patch1 = FileManagement.ResolveCase(directory, "PATCH1.CPK");
         if (File.Exists(patch1)) {
             ParallelLogger.Log("[INFO] Extracting PATCH1.CPK");
             CriFsUnpack(patch1, outputDir);
@@ -419,7 +341,7 @@ public static class PacUnpacker {
         else
             ParallelLogger.Log($"[ERROR] Couldn't find PATCH1.CPK in {directory}.");
 
-        var allUseu = Path.Combine(directory, "ALL_USEU.CPK");
+        var allUseu = FileManagement.ResolveCase(directory, "ALL_USEU.CPK");
         if (File.Exists(allUseu)) {
             ParallelLogger.Log("[INFO] Extracting ALL_USEU.CPK (This will take awhile)");
             CriFsUnpack(allUseu, outputDir);
@@ -442,55 +364,21 @@ public static class PacUnpacker {
         var outputDir = Path.Combine(DataDir, "Original", "Persona 5 Royal (PC)");
         Directory.CreateDirectory(outputDir);
 
-        var cpkMakeC = Path.Combine(AppDir, "Dependencies", "CpkMakeC", "cpkmakec.exe");
-        if (!File.Exists(cpkMakeC)) {
-            // Fall back to CriFsLib for extraction
-            ParallelLogger.Log("[INFO] cpkmakec not found, using CriFsLib for extraction");
-            var baseCpk = Path.Combine(directory, "BASE.CPK");
-            if (File.Exists(baseCpk)) {
-                ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
-                CriFsUnpack(baseCpk, outputDir);
+        var localCpk = language switch {
+            "French" => "FR.CPK",
+            "Italian" => "IT.CPK",
+            "German" => "DE.CPK",
+            "Spanish" => "ES.CPK",
+            _ => "EN.CPK"
+        };
+        foreach (var name in new[] { "BASE.CPK", localCpk }) {
+            var cpk = FileManagement.ResolveCase(directory, name);
+            if (File.Exists(cpk)) {
+                ParallelLogger.Log($"[INFO] Extracting {name} (This will take awhile)");
+                CriFsUnpack(cpk, outputDir);
             }
             else
-                ParallelLogger.Log($"[ERROR] Couldn't find BASE.CPK in {directory}.");
-
-            var localCpk = language switch {
-                "English" => "EN.CPK",
-                "French" => "FR.CPK",
-                "Italian" => "IT.CPK",
-                "German" => "DE.CPK",
-                "Spanish" => "ES.CPK",
-                _ => "EN.CPK"
-            };
-            var localPath = Path.Combine(directory, localCpk);
-            if (File.Exists(localPath)) {
-                ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
-                CriFsUnpack(localPath, outputDir);
-            }
-            else
-                ParallelLogger.Log($"[ERROR] Couldn't find {localCpk} in {directory}.");
-        }
-        else {
-            // Use cpkmakec (Windows)
-            var baseCpk = Path.Combine(directory, "BASE.CPK");
-            if (File.Exists(baseCpk)) {
-                ParallelLogger.Log("[INFO] Extracting BASE.CPK (This will take awhile)");
-                await RunProcess(cpkMakeC, $"\"{baseCpk}\" -extract=\"{outputDir}\"");
-            }
-
-            var localCpk = language switch {
-                "English" => "EN.CPK",
-                "French" => "FR.CPK",
-                "Italian" => "IT.CPK",
-                "German" => "DE.CPK",
-                "Spanish" => "ES.CPK",
-                _ => "EN.CPK"
-            };
-            var localPath = Path.Combine(directory, localCpk);
-            if (File.Exists(localPath)) {
-                ParallelLogger.Log($"[INFO] Extracting {localCpk} (This will take awhile)");
-                await RunProcess(cpkMakeC, $"\"{localPath}\" -extract=\"{outputDir}\"");
-            }
+                ParallelLogger.Log($"[ERROR] Couldn't find {name} in {directory}.");
         }
 
         ExtractWantedFiles(outputDir);
@@ -593,68 +481,11 @@ public static class PacUnpacker {
         ArrayRental.Reset();
     }
 
-    private static string? FindPAKPack() {
-        if (!OperatingSystem.IsWindows()) {
-            var pakPack = Path.Combine(AppDir, "Dependencies", "AtlusFileSystemLibrary", "PAKPack");
-            if (File.Exists(pakPack)) return pakPack;
-        }
-        var pakPackExe = Path.Combine(AppDir, "Dependencies", "AtlusFileSystemLibrary", "PAKPack.exe");
-        if (File.Exists(pakPackExe)) return pakPackExe;
-
-        return null;
-    }
-
-    private static void PAKPackCMD(string args) {
-        var pakPack = FindPAKPack();
-        if (pakPack == null) {
-            ParallelLogger.Log("[ERROR] PAKPack.exe not found in Dependencies/PAKPack/");
-            return;
-        }
-
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo {
-            FileName = pakPack,
-            Arguments = args,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-        process.Start();
-        process.WaitForExit();
-    }
-
-    private static List<string> GetFileContents(string path) {
-        var pakPack = FindPAKPack();
-        if (pakPack == null) return new List<string>();
-
-        string fileName = pakPack;
-        string finalArgs = $"list \"{path}\"";
-
-        var contents = new List<string>();
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo {
-            FileName = fileName,
-            Arguments = finalArgs,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-        process.Start();
-        while (!process.StandardOutput.EndOfStream) {
-            var line = process.StandardOutput.ReadLine();
-            if (line != null && !line.Contains(' '))
-                contents.Add(line);
-        }
-        process.WaitForExit();
-        return contents;
-    }
-
     private static void ExtractWantedFiles(string directory) {
         if (!Directory.Exists(directory))
             return;
 
-        if (FindPAKPack() == null) {
+        if (!PAKPackHelper.IsAvailable()) {
             ParallelLogger.Log("[WARNING] PAKPack not found, skipping archive extraction. Some files may be missing.");
             return;
         }
@@ -664,7 +495,7 @@ public static class PacUnpacker {
             .Where(s => extensions.Any(ext => s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
 
         foreach (string file in files) {
-            List<string> contents = GetFileContents(file).Select(x => x.ToLower()).ToList();
+            List<string> contents = PAKPackHelper.GetFileContents(file).Select(x => x.ToLower()).ToList();
             bool containersFound = contents.Exists(x =>
                 x.EndsWith(".bin") || x.EndsWith(".pac") || x.EndsWith(".pak") ||
                 x.EndsWith(".abin") || x.EndsWith(".arc"));
@@ -674,7 +505,7 @@ public static class PacUnpacker {
                 x.EndsWith(".dat") || x.EndsWith(".ctd") || x.EndsWith(".ftd") ||
                 x.EndsWith(".spd") || x.EndsWith(".acb") || x.EndsWith(".awb") || containersFound)) {
                 ParallelLogger.Log($"[INFO] Unpacking {file}");
-                PAKPackCMD($"unpack \"{file}\"");
+                PAKPackHelper.Unpack(file);
 
                 if (containersFound)
                     ExtractWantedFiles(Path.Combine(
@@ -684,18 +515,5 @@ public static class PacUnpacker {
         }
     }
 
-    private static async Task RunProcess(string fileName, string arguments) {
-        var startInfo = new ProcessStartInfo {
-            FileName = fileName,
-            Arguments = arguments,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-        await process.WaitForExitAsync();
-    }
+    private static Task RunProcess(string fileName, string arguments) => Task.Run(() => ExternalTools.Run(fileName, arguments));
 }

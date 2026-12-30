@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using AemulusModManager.Avalonia.Utilities;
 using AemulusModManager.Utilities;
 using AemulusModManager.Utilities.TblPatching;
 using Newtonsoft.Json;
@@ -16,8 +16,8 @@ namespace AemulusModManager;
 /// for game TBL files, using PAKPackHelper for archive operations.
 /// </summary>
 public static class tblPatch {
-    private static string AppDir => AemulusModManager.Avalonia.Utilities.AppPaths.ExeDir;
-    private static string DataDir => AemulusModManager.Avalonia.Utilities.AppPaths.DataDir;
+    private static string AppDir => AppPaths.ExeDir;
+    private static string DataDir => AppPaths.DataDir;
     private static string? tblDir;
 
     private static byte[] SliceArray(byte[] source, int start, int end) {
@@ -30,7 +30,7 @@ public static class tblPatch {
     private static void unpackTbls(string archive, string game) {
         if (game == "Persona 3 FES" || game == "Persona 5 Royal (Switch)")
             return;
-        PAKPackHelper.PAKPackCMD($"unpack \"{archive}\" \"{tblDir}\"");
+        PAKPackHelper.Unpack(archive, tblDir);
     }
 
     private static void repackTbls(string tbl, string archive, string game) {
@@ -46,7 +46,7 @@ public static class tblPatch {
             parent = "table";
         else if (game == "Persona 3 FES")
             return;
-        PAKPackHelper.PAKPackCMD($"replace \"{archive}\" {parent}/{Path.GetFileName(tbl)} \"{tbl}\"");
+        PAKPackHelper.Replace(archive, $"{parent}/{Path.GetFileName(tbl)}", tbl);
     }
 
     private static readonly string[] p4gTables = { "SKILL", "UNIT", "MSG", "PERSONA", "ENCOUNT", "EFFECT", "MODEL", "AICALC", "ITEMTBL" };
@@ -57,7 +57,7 @@ public static class tblPatch {
 
     public static void Patch(List<string> ModList, string modDir, bool useCpk, string cpkLang, string game) {
         if (!PAKPackHelper.IsAvailable()) {
-            ParallelLogger.Log("[ERROR] PAKPack not available. TBL patching requires PAKPack + mono on Linux.");
+            ParallelLogger.Log("[ERROR] PAKPack not available. TBL patching requires it.");
             return;
         }
         ParallelLogger.Log("[INFO] Patching TBLs...");
@@ -85,9 +85,9 @@ public static class tblPatch {
             archive = Path.Combine("battle", "table.pac");
 
         if (game != "Persona 3 FES" && game != "Persona 5 Royal (Switch)" && game != "Persona Q" && game != "Persona Q2") {
-            var archiveFull = Path.Combine(modDir, archive!);
+            var archiveFull = FileManagement.ResolveCase(modDir, archive!);
             if (!File.Exists(archiveFull)) {
-                var origArchive = Path.Combine(DataDir, "Original", game, archive!);
+                var origArchive = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), archive!);
                 if (File.Exists(origArchive)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(archiveFull)!);
                     File.Copy(origArchive, archiveFull, true);
@@ -99,7 +99,7 @@ public static class tblPatch {
                 }
             }
 
-            tblDir = Path.Combine(modDir, Path.ChangeExtension(archive!, null) + "_tbls");
+            tblDir = FileManagement.ResolveCase(modDir, Path.ChangeExtension(archive!, null) + "_tbls");
             ParallelLogger.Log($"[INFO] Unpacking TBLs from {archive}...");
             unpackTbls(archiveFull, game);
         }
@@ -109,14 +109,14 @@ public static class tblPatch {
 
         foreach (string dir in ModList) {
             ParallelLogger.Log($"[INFO] Searching for/applying tblpatches in {dir}...");
-            var tblpatchesDir = Path.Combine(dir, "tblpatches");
+            var tblpatchesDir = FileManagement.ResolveCase(dir, "tblpatches");
             if (!Directory.Exists(tblpatchesDir)) {
                 ParallelLogger.Log($"[INFO] No tblpatches folder found in {dir}");
                 continue;
             }
 
             // Apply .tblpatch files
-            foreach (var t in Directory.GetFiles(tblpatchesDir, "*.tblpatch", SearchOption.AllDirectories)) {
+            foreach (var t in FileManagement.FindFiles(tblpatchesDir, "*.tblpatch")) {
                 byte[] file = File.ReadAllBytes(t);
                 string fileName = Path.GetFileName(t);
                 ParallelLogger.Log($"[INFO] Loading {fileName}");
@@ -150,7 +150,7 @@ public static class tblPatch {
                     File.WriteAllBytes(tblPath, tblBytes);
                 }
                 else {
-                    var nameTblPath = Path.Combine(tblDir!, "table", tblName);
+                    var nameTblPath = FileManagement.ResolveCase(tblDir!, "table", tblName);
                     sections = GetNameSections(nameTblPath);
                     if (file.Length < 6) {
                         ParallelLogger.Log("[ERROR] Improper .tblpatch format.");
@@ -166,7 +166,7 @@ public static class tblPatch {
 
             // Apply .tbp (JSON) patches
             var tables = new List<Table>();
-            foreach (var t in Directory.GetFiles(tblpatchesDir, "*.tbp", SearchOption.AllDirectories)) {
+            foreach (var t in FileManagement.FindFiles(tblpatchesDir, "*.tbp")) {
                 TablePatches? tablePatches = null;
                 try {
                     tablePatches = JsonConvert.DeserializeObject<TablePatches>(File.ReadAllText(t));
@@ -184,7 +184,7 @@ public static class tblPatch {
                         ParallelLogger.Log($"[INFO] Current patch: tbl={patch.tbl}, section={patch.section}, offset={patch.offset}, index={patch.index}");
 
                         if (!tables.Exists(x => x.tableName == patch.tbl)) {
-                            if (!IsTableValid(patch.tbl, game)) {
+                            if (patch.tbl == null || !IsTableValid(patch.tbl, game)) {
                                 ParallelLogger.Log($"[ERROR] {patch.tbl} doesn't exist in {game}, skipping...");
                                 continue;
                             }
@@ -239,9 +239,9 @@ public static class tblPatch {
                 else
                     ParallelLogger.Log($"[INFO] Replacing {u} in {archive}");
                 if (game == "Persona 5" || game == "Persona 5 Royal (PS4)")
-                    repackTbls(Path.Combine(tblDir!, "table", u), Path.Combine(modDir, archive!), game);
+                    repackTbls(FileManagement.ResolveCase(tblDir!, "table", u), FileManagement.ResolveCase(modDir, archive!), game);
                 else
-                    repackTbls(Path.Combine(tblDir!, "battle", u), Path.Combine(modDir, archive!), game);
+                    repackTbls(FileManagement.ResolveCase(tblDir!, "battle", u), FileManagement.ResolveCase(modDir, archive!), game);
             }
 
             ParallelLogger.Log("[INFO] Deleting temp tbl folder...");
@@ -314,9 +314,9 @@ public static class tblPatch {
 
     private static string? GetTblPath(string tblName, string modDir, string game) {
         if (game == "Persona 3 FES") {
-            var p = Path.Combine(modDir, "BTL", "BATTLE", tblName);
+            var p = FileManagement.ResolveCase(modDir, "BTL", "BATTLE", tblName);
             if (!File.Exists(p)) {
-                var orig = Path.Combine(DataDir, "Original", game, "BTL", "BATTLE", tblName);
+                var orig = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), "BTL", "BATTLE", tblName);
                 if (File.Exists(orig)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(p)!);
                     File.Copy(orig, p, true);
@@ -330,9 +330,9 @@ public static class tblPatch {
             return p;
         }
         else if (game == "Persona 5 Royal (Switch)") {
-            var p = Path.Combine(modDir, "BASE", "BATTLE", "TABLE", tblName);
+            var p = FileManagement.ResolveCase(modDir, "BASE", "BATTLE", "TABLE", tblName);
             if (!File.Exists(p)) {
-                var orig = Path.Combine(DataDir, "Original", game, "BASE", "BATTLE", "TABLE", tblName);
+                var orig = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), "BASE", "BATTLE", "TABLE", tblName);
                 if (File.Exists(orig)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(p)!);
                     File.Copy(orig, p, true);
@@ -347,9 +347,9 @@ public static class tblPatch {
         }
         else {
             if (game == "Persona 4 Golden" || game == "Persona 4 Golden (Vita)")
-                return Path.Combine(tblDir!, "battle", tblName);
+                return FileManagement.ResolveCase(tblDir!, "battle", tblName);
             else
-                return Path.Combine(tblDir!, "table", tblName);
+                return FileManagement.ResolveCase(tblDir!, "table", tblName);
         }
     }
 
@@ -364,9 +364,9 @@ public static class tblPatch {
 
     private static string? GetTablePathForTbp(string tblName, string modDir, string game, string cpkLang) {
         if (game == "Persona 3 FES") {
-            var p = Path.Combine(modDir, "BTL", "BATTLE", $"{tblName}.TBL");
+            var p = FileManagement.ResolveCase(modDir, "BTL", "BATTLE", $"{tblName}.TBL");
             if (!File.Exists(p)) {
-                var orig = Path.Combine(DataDir, "Original", game, "BTL", "BATTLE", $"{tblName}.TBL");
+                var orig = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), "BTL", "BATTLE", $"{tblName}.TBL");
                 if (File.Exists(orig)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(p)!);
                     File.Copy(orig, p, true);
@@ -381,11 +381,11 @@ public static class tblPatch {
         }
         else if (game == "Persona 5 Royal (Switch)") {
             var p = tblName.Equals("NAME", StringComparison.InvariantCultureIgnoreCase)
-                ? Path.Combine(modDir, cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
-                : Path.Combine(modDir, "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
+                ? FileManagement.ResolveCase(modDir, cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
+                : FileManagement.ResolveCase(modDir, "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
             var origP = tblName.Equals("NAME", StringComparison.InvariantCultureIgnoreCase)
-                ? Path.Combine(DataDir, "Original", game, cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
-                : Path.Combine(DataDir, "Original", game, "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
+                ? FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
+                : FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
             if (!File.Exists(p)) {
                 if (File.Exists(origP)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(p)!);
@@ -400,8 +400,8 @@ public static class tblPatch {
             return p;
         }
         else if (game == "Persona Q" || game == "Persona Q2") {
-            var p = Path.Combine(modDir, tblName);
-            var origP = Path.Combine(DataDir, "Original", game, tblName);
+            var p = FileManagement.ResolveCase(modDir, tblName);
+            var origP = FileManagement.ResolveCase(Path.Combine(DataDir, "Original", game), tblName);
             if (!File.Exists(p)) {
                 if (File.Exists(origP)) {
                     Directory.CreateDirectory(Path.GetDirectoryName(p)!);
@@ -416,25 +416,25 @@ public static class tblPatch {
             return p;
         }
         else if (game == "Persona 4 Golden" || game == "Persona 4 Golden (Vita)" || game == "Persona 3 Portable")
-            return tblName.Equals("ITEMTBL") ? Path.Combine(tblDir!, "init", "itemtbl.bin") : Path.Combine(tblDir!, "battle", $"{tblName}.TBL");
+            return tblName.Equals("ITEMTBL") ? FileManagement.ResolveCase(tblDir!, "init", "itemtbl.bin") : FileManagement.ResolveCase(tblDir!, "battle", $"{tblName}.TBL");
         else if (game == "Persona 5" || game == "Persona 5 Royal (PS4)")
-            return Path.Combine(tblDir!, "table", $"{tblName}.TBL");
+            return FileManagement.ResolveCase(tblDir!, "table", $"{tblName}.TBL");
         return null;
     }
 
     private static string? GetTableWritePath(string tblName, string modDir, string game, string cpkLang) {
         if (game == "Persona 3 FES")
-            return Path.Combine(modDir, "BTL", "BATTLE", $"{tblName}.TBL");
+            return FileManagement.ResolveCase(modDir, "BTL", "BATTLE", $"{tblName}.TBL");
         else if (game == "Persona 5 Royal (Switch)")
             return tblName.Equals("NAME", StringComparison.InvariantCultureIgnoreCase)
-                ? Path.Combine(modDir, cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
-                : Path.Combine(modDir, "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
+                ? FileManagement.ResolveCase(modDir, cpkLang, "BATTLE", "TABLE", $"{tblName}.TBL")
+                : FileManagement.ResolveCase(modDir, "BASE", "BATTLE", "TABLE", $"{tblName}.TBL");
         else if (game == "Persona 4 Golden" || game == "Persona 4 Golden (Vita)" || game == "Persona 3 Portable")
-            return tblName.Equals("ITEMTBL") ? Path.Combine(tblDir!, "init", "itemtbl.bin") : Path.Combine(tblDir!, "battle", $"{tblName}.TBL");
+            return tblName.Equals("ITEMTBL") ? FileManagement.ResolveCase(tblDir!, "init", "itemtbl.bin") : FileManagement.ResolveCase(tblDir!, "battle", $"{tblName}.TBL");
         else if (game == "Persona 5" || game == "Persona 5 Royal (PS4)")
-            return Path.Combine(tblDir!, "table", $"{tblName}.TBL");
+            return FileManagement.ResolveCase(tblDir!, "table", $"{tblName}.TBL");
         else if (game == "Persona Q" || game == "Persona Q2")
-            return Path.Combine(modDir, tblName);
+            return FileManagement.ResolveCase(modDir, tblName);
         return null;
     }
 

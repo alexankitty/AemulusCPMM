@@ -8,9 +8,11 @@ namespace AemulusModManager.Avalonia.Views;
 public partial class ErrorDialog : Window {
     private readonly CancellationTokenSource _cts;
 
+    public ErrorDialog() : this("", new CancellationTokenSource()) { }
+
     public ErrorDialog(string message, CancellationTokenSource cts) {
         InitializeComponent();
-        this.FindControl<TextBlock>("ErrorText").Text = message;
+        ErrorText.Text = message;
         _cts = cts;
     }
 

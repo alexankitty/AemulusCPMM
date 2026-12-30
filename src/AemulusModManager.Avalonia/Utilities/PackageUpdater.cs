@@ -25,14 +25,12 @@ public class PackageUpdater {
     private readonly GitHubClient gitHubClient;
     private readonly DialogService _dialogService;
     private UpdateProgressBox? _progressBox;
-    private string assemblyLocation;
     private string dataLocation;
 
     public PackageUpdater(DialogService dialogService) {
         client = new HttpClient();
         gitHubClient = new GitHubClient(new ProductHeaderValue("Aemulus"));
         _dialogService = dialogService;
-        assemblyLocation = Utilities.AppPaths.ExeDir;
         dataLocation = Utilities.AppPaths.DataDir;
     }
 
@@ -63,7 +61,7 @@ public class PackageUpdater {
                 var urlCounts = new Dictionary<string, int>();
                 var modList = new Dictionary<string, List<DisplayedMetadata>>();
                 foreach (var row in gameBananaRows) {
-                    Uri uri = CreateUri(row.link);
+                    Uri? uri = CreateUri(row.link);
                     if (uri == null) continue;
                     string MOD_TYPE = uri.Segments[1];
                     MOD_TYPE = char.ToUpper(MOD_TYPE[0]) + MOD_TYPE.Substring(1, MOD_TYPE.Length - 3);
@@ -145,7 +143,7 @@ public class PackageUpdater {
             if (gitHubRows.Length > 0) {
                 foreach (DisplayedMetadata row in gitHubRows) {
                     try {
-                        Uri uri = CreateUri(row.link);
+                        Uri? uri = CreateUri(row.link);
                         if (uri == null) continue;
                         Release latestRelease = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
                         if (await GitHubUpdate(latestRelease, row, game, new Progress<DownloadProgress>(ReportUpdateProgress), cancellationToken, downloadingMissing))
@@ -168,7 +166,7 @@ public class PackageUpdater {
 
     public async Task<bool> CheckForAemulusUpdate(string aemulusVersion, CancellationTokenSource cancellationToken) {
         try {
-            Uri uri = CreateUri("https://github.com/TekkaGB/AemulusModManager");
+            Uri? uri = CreateUri("https://github.com/TekkaGB/AemulusModManager");
             if (uri == null) return false;
             Release release = await gitHubClient.Repository.Release.GetLatest(uri.Segments[1].Replace("/", ""), uri.Segments[2].Replace("/", ""));
             Match onlineVersionMatch = Regex.Match(release.TagName, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
@@ -203,7 +201,7 @@ public class PackageUpdater {
     private async Task<bool> GameBananaUpdate(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing) {
         var updated = false;
         if (!downloadingMissing && item.HasUpdates != null && (bool)item.HasUpdates) {
-            GameBananaItemUpdate[] updates = item.Updates;
+            GameBananaItemUpdate[] updates = item.Updates ?? Array.Empty<GameBananaItemUpdate>();
             int updateIndex = 0;
             string? onlineVersion = ExtractVersion(updates, ref updateIndex);
 
@@ -218,7 +216,7 @@ public class PackageUpdater {
             }
             if (UpdateAvailable(onlineVersion, localVersion)) {
                 AemulusModManager.Utilities.ParallelLogger.Log($"[INFO] An update is available for {row.name} ({onlineVersion})");
-                var packageXmlPath = Path.Combine(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
+                var packageXmlPath = Utilities.FileManagement.ResolveCase(dataLocation, "Packages", game, row.path ?? "", "Package.xml");
                 var (yesNo, _) = await _dialogService.ShowChangelog(updates[updateIndex], row.name,
                     $"Would you like to update {row.name} to version {onlineVersion}?",
                     row, onlineVersion ?? "", packageXmlPath, false);
@@ -249,8 +247,8 @@ public class PackageUpdater {
         string? onlineVersion = null;
         Match match;
         for (int i = 0; i < Math.Min(updates.Length, 2); i++) {
-            if (updates[i].Version != null) {
-                match = Regex.Match(updates[i].Version, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
+            if (updates[i].Version is string version) {
+                match = Regex.Match(version, @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
                 if (match.Success) { updateIndex = i; return match.Groups["version"].Value; }
             }
             match = Regex.Match(updates[i].Title ?? "", @"(?<version>([0-9]+\.?)+)[^a-zA-Z]*");
@@ -262,7 +260,7 @@ public class PackageUpdater {
     private async Task GameBananaDownload(GameBananaAPIV4 item, DisplayedMetadata row, string game, Progress<DownloadProgress> progress, CancellationTokenSource cancellationToken, bool downloadingMissing, GameBananaItemUpdate[]? updates, string? onlineVersion, int updateIndex) {
         string? downloadUrl = null;
         string? fileName = null;
-        List<GameBananaItemFile> aemulusCompatibleFiles = item.Files.Where(x => item.ModManagerIntegrations.ContainsKey(x.ID)).ToList();
+        List<GameBananaItemFile> aemulusCompatibleFiles = (item.Files ?? new()).Where(x => x.ID != null && item.ModManagerIntegrations?.ContainsKey(x.ID) == true).ToList();
         if (aemulusCompatibleFiles.Count > 1) {
             var (url, name) = await _dialogService.ShowFileSelector(aemulusCompatibleFiles, row.name);
             downloadUrl = url;
@@ -385,33 +383,15 @@ public class PackageUpdater {
     }
 
     private void ExtractFile(string file, string game) {
-        var ext = Path.GetExtension(file).ToLower();
-        if (ext == ".7z" || ext == ".rar" || ext == ".zip") {
+        if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
             var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-            Directory.CreateDirectory(tempDir);
-
-            // Use 7z command (cross-platform)
-            var sevenZipPath = FindSevenZip();
-            if (sevenZipPath == null) {
-                AemulusModManager.Utilities.ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
-                return;
-            }
-
             var filePath = Path.Combine(dataLocation, "Downloads", file);
-            var startInfo = new ProcessStartInfo {
-                CreateNoWindow = true,
-                FileName = sevenZipPath,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false,
-                Arguments = $"x -y \"{filePath}\" -o\"{tempDir}\""
-            };
-            using (var process = Process.Start(startInfo)) {
-                process?.WaitForExit();
-            }
+            if (!AemulusModManager.Utilities.Archives.Extract(filePath, tempDir))
+                return;
 
             var tempBase = Path.Combine(dataLocation, "temp");
             foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                .Where(x => File.Exists(Path.Combine(x, "Package.xml")) || File.Exists(Path.Combine(x, "Mod.xml")))) {
+                .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
                 string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
                 int index = 2;
                 while (Directory.Exists(path)) {
@@ -438,42 +418,6 @@ public class PackageUpdater {
         var tempPath = Path.Combine(dataLocation, "temp");
         if (Directory.Exists(tempPath))
             Directory.Delete(tempPath, true);
-    }
-
-    private string? FindSevenZip() {
-        // Check for bundled 7z first
-        var bundled = Path.Combine(assemblyLocation, "Dependencies", "7z", "7z");
-        if (File.Exists(bundled)) return bundled;
-        bundled += ".exe";
-        if (File.Exists(bundled)) return bundled;
-
-        // Check system PATH
-        try {
-            var psi = new ProcessStartInfo("7z", "--help") {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7z";
-        }
-        catch { }
-
-        // Try 7za (p7zip)
-        try {
-            var psi = new ProcessStartInfo("7za", "--help") {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7za";
-        }
-        catch { }
-
-        return null;
     }
 
     private void MoveDirectory(string source, string target) {

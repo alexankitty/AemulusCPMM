@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -20,6 +21,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace AemulusModManager.Avalonia.Views;
 
@@ -35,16 +37,21 @@ public partial class MainWindow : Window {
     private int _page = 1;
     private bool _searched;
     private bool _filterChanging;
-    private Dictionary<GameFilter, Dictionary<TypeFilter, List<GameBananaCategory>>>? _cats;
+    private int _feedRequest;
+    private static readonly HttpClient _categoryClient = new();
+    private readonly Dictionary<(GameFilter, TypeFilter), Task<List<GameBananaCategory>>> _cats = new();
+    private List<GameBananaCategory> _shownCats = new();
 
     // Row reorder drag state (mirrors ContextDragBehavior internals)
     private int _dragRowIndex = -1;
     private int _dropFromIndex = -1;   // held across DoDragDrop await
     private Point _dragStartPoint;
-    private PointerEventArgs? _triggerEvent;
+    private PointerPressedEventArgs? _triggerEvent;
     private bool _dragLock;
     private bool _dragCaptured;
     public string[]? Args;
+
+    public MainWindow() : this(null) { }
 
     public MainWindow(string[]? args) {
         Args = args;
@@ -56,8 +63,11 @@ public partial class MainWindow : Window {
         ViewModel.PropertyChanged += (_, e) => {
             if (e.PropertyName == nameof(ViewModel.GameAccentColor))
                 Resources["GameAccentIndicator"] = ViewModel.GameAccentColor;
+            else if (e.PropertyName == nameof(ViewModel.SelectedGame))
+                ShowTypeColumn();
         };
         Resources["GameAccentIndicator"] = ViewModel.GameAccentColor;
+        ShowTypeColumn();
         ViewModel.ConsoleEntries.CollectionChanged += (_, e) => {
             var tb = this.FindControl<SelectableTextBlock>("ConsoleText");
             if (tb == null) return;
@@ -77,22 +87,24 @@ public partial class MainWindow : Window {
         // use LoadingRow so each DataGridRow gets the handlers directly.
         PackageGrid.LoadingRow += OnPackageGridRowLoading;
         PackageGrid.UnloadingRow += OnPackageGridRowUnloading;
-        PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, AllRoutes, handledEventsToo: true);
-        PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, AllRoutes, handledEventsToo: true);
+        PackageGrid.AddHandler(DragDrop.DragOverEvent, OnPackageGridDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        PackageGrid.AddHandler(DragDrop.DropEvent, OnPackageGridDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    private static readonly RoutingStrategies AllRoutes =
-        RoutingStrategies.Direct | RoutingStrategies.Tunnel | RoutingStrategies.Bubble;
+    private void ShowTypeColumn() => PackageGrid.Columns.Single(column => column.Header is "Type").IsVisible = IrxRelease.GameIdOf(ViewModel.SelectedGame) != null;
 
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
-        e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragEnterEvent, OnRowDragOver, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragOverEvent, OnRowDragOver, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DragLeaveEvent, OnRowDragLeave, AllRoutes, handledEventsToo: true);
-        e.Row.AddHandler(DragDrop.DropEvent, OnRowDrop, AllRoutes, handledEventsToo: true);
+        var hidden = e.Row.DataContext is DisplayedMetadata { hidden: true };
+        e.Row.Classes.Set("hidden", hidden);
+        e.Row.BindClass("needsLoader", new Binding(nameof(DisplayedMetadata.needsLoader)), null!);
+        ToolTip.SetTip(e.Row, hidden ? "Hidden packages aren't built" : null);
+        e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        e.Row.AddHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost, RoutingStrategies.Direct, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DragEnterEvent, OnRowDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DragOverEvent, OnRowDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        e.Row.AddHandler(DragDrop.DropEvent, OnRowDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private void OnPackageGridRowUnloading(object? sender, DataGridRowEventArgs e) {
@@ -102,7 +114,6 @@ public partial class MainWindow : Window {
         e.Row.RemoveHandler(PointerCaptureLostEvent, OnRowPointerCaptureLost);
         e.Row.RemoveHandler(DragDrop.DragEnterEvent, OnRowDragOver);
         e.Row.RemoveHandler(DragDrop.DragOverEvent, OnRowDragOver);
-        e.Row.RemoveHandler(DragDrop.DragLeaveEvent, OnRowDragLeave);
         e.Row.RemoveHandler(DragDrop.DropEvent, OnRowDrop);
     }
 
@@ -143,9 +154,9 @@ public partial class MainWindow : Window {
         _triggerEvent = null;
         _dropFromIndex = _dragRowIndex;
 
-        var data = new DataObject();
-        data.Set("aemulus/row", "1");
-        await DragDrop.DoDragDrop(triggerEvent, data, DragDropEffects.Move);
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(RowFormat, "1"));
+        await DragDrop.DoDragDropAsync(triggerEvent, data, DragDropEffects.Move);
 
         _dropFromIndex = -1;
     }
@@ -170,19 +181,6 @@ public partial class MainWindow : Window {
             e.DragEffects = DragDropEffects.Move;
             e.Handled = true;
         }
-        else if (HasFiles(e.Data)) {
-            e.DragEffects = DragDropEffects.Copy;
-            DropOverlay.IsVisible = true;
-            e.Handled = true;
-        }
-    }
-
-    private void OnRowDragLeave(object? sender, RoutedEventArgs e) {
-        // Only hide the overlay when the cursor leaves a row during a file drag
-        // (not during a row reorder). The window-level OnDragLeave handles the
-        // case of leaving the window entirely.
-        if (_dropFromIndex < 0)
-            DropOverlay.IsVisible = false;
     }
 
     private void OnRowDrop(object? sender, DragEventArgs e) {
@@ -237,57 +235,29 @@ public partial class MainWindow : Window {
     }
 
     private void SetupDragDrop() {
-        AddHandler(DragDrop.DragEnterEvent, OnDragOver, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragEnterEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
-    // Both Avalonia's mapped format AND the raw MIME type Linux file managers send.
-    private static bool HasFiles(IDataObject data)
-        => data.Contains(DataFormats.Files)
-        || data.Contains(DataFormats.Text)
-        || data.Contains("text/uri-list");
+    private static readonly DataFormat<string> RowFormat = DataFormat.CreateStringApplicationFormat("aemulus-row");
 
-    private static string[] GetDroppedPaths(IDataObject data) {
+    private static bool HasFiles(IDataTransfer data) => data.Contains(DataFormat.File) || data.Contains(DataFormat.Text);
+
+    private static string[] GetDroppedPaths(IDataTransfer data) {
         // Primary: Avalonia storage items (works on X11 and sometimes Wayland)
-        if (data.Contains(DataFormats.Files)) {
-            var files = data.GetFiles();
-            if (files != null) {
-                var paths = files
-                    .Select(f => f.TryGetLocalPath())
-                    .Where(p => !string.IsNullOrEmpty(p))
-                    .ToArray();
-                if (paths.Length > 0) return paths!;
-            }
-        }
+        var paths = (data.TryGetFiles() ?? []).Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+        if (paths.Length > 0) return paths;
 
-        // Fallback: raw text/uri-list MIME type or plain text.
-        // On Linux some DEs send "text/uri-list" without Avalonia mapping it to Files.
         // Split on both \r and \n, skip comment lines, handle file:// and file:///.
-        foreach (var fmt in new[] { "text/uri-list", DataFormats.Text }) {
-            if (!data.Contains(fmt)) continue;
-            var text = data.Get(fmt) as string ?? data.GetText();
-            if (string.IsNullOrEmpty(text)) continue;
-            var paths = text
-                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(l => l.Trim())
-                .Where(l => l.StartsWith("file://") && !l.StartsWith("#"))
-                .Select(l => {
-                    try { return new Uri(l).LocalPath; }
-                    catch { return null; }
-                })
-                .Where(p => !string.IsNullOrEmpty(p))
-                .ToArray();
-            if (paths.Length > 0) return paths!;
-        }
-
-        return Array.Empty<string>();
+        return (data.TryGetText() ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : null).OfType<string>().ToArray();
     }
 
     private void OnDragOver(object? sender, DragEventArgs e) {
         if (_dropFromIndex >= 0) return;
-        if (HasFiles(e.Data)) {
+        if (HasFiles(e.DataTransfer)) {
             e.DragEffects = DragDropEffects.Copy;
             DropOverlay.IsVisible = true;
             e.Handled = true;
@@ -295,6 +265,8 @@ public partial class MainWindow : Window {
     }
 
     private void OnDragLeave(object? sender, DragEventArgs e) {
+        // Only hide the overlay when the cursor leaves a row during a file drag
+        // (not during a row reorder).
         if (_dropFromIndex < 0)
             DropOverlay.IsVisible = false;
     }
@@ -304,13 +276,12 @@ public partial class MainWindow : Window {
         DropOverlay.IsVisible = false;
         e.Handled = true;
 
-        var paths = GetDroppedPaths(e.Data);
+        var paths = GetDroppedPaths(e.DataTransfer);
         if (paths.Length == 0) return;
 
         ViewModel.IsUiEnabled = false;
         try {
             await ViewModel.ExtractPackages(paths);
-            ViewModel.UpdateStats();
         }
         finally {
             ViewModel.IsUiEnabled = true;
@@ -338,7 +309,7 @@ public partial class MainWindow : Window {
 
     private void SetupConsoleRedirect() {
         var logPath = Path.Combine(Utilities.AppPaths.DataDir, "Aemulus.log");
-        var sw = new StreamWriter(logPath, false, Encoding.UTF8, 4096);
+        var sw = new StreamWriter(logPath, false, Encoding.UTF8, 4096) { AutoFlush = true };
         _outputter = new TextBoxOutputter(sw);
         _outputter.WriteEvent += OnConsoleWrite;
         _outputter.WriteLineEvent += OnConsoleWriteLine;
@@ -358,26 +329,37 @@ public partial class MainWindow : Window {
         _dialogService = new DialogService(this);
         _packageDownloader = new PackageDownloader(_dialogService);
         ViewModel.SetDialogService(_dialogService);
-        ViewModel.UpdateStats();
         // Required to ensure colors get set once the dialog service is available.
-        if (!ProtocolRegistration.CheckRegistration()) {
-            _dialogService.ShowConfirmation("The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.").ContinueWith(t => {
-                if (t.Result) {
-                    ProtocolRegistration.RegisterProtocol();
-                    Dispatcher.UIThread.InvokeAsync(() => {
-                        ViewModel.UpdateGameAccentColor();
-                        _ = _dialogService.ShowNotification("Protocol registered! You may now use 1-Click Install links.");
-                    });
-                }
-            });
-        }
-
         ViewModel.UpdateGameAccentColor();
+        _ = AskForSetup(_dialogService);
+
         if (Args != null && Args.Length >= 1) {
             if (Args[0].Contains("://")) {
                 _ = _packageDownloader.DownloadTaskIPC(Args[0]);
             }
         }
+    }
+
+    private async Task AskForSetup(DialogService dialogService) {
+        if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
+            await AskToRegisterProtocol(dialogService);
+        await ViewModel.AskForIrxLoader();
+    }
+
+    private async Task AskToRegisterProtocol(DialogService dialogService) {
+        var box = new NotificationBox(dialogService.DialogWindow, "The Aemulus Protocol is not registered. Would you like to register it now? This is required for some features such as downloading packages directly from GameBanana.\n\nYou can also register it later in the config window.", false, true);
+        await box.ShowDialog(this);
+        if (box.Never) {
+            ViewModel.Config.skipProtocolPrompt = true;
+            ViewModel.UpdateConfig();
+        }
+        else if (box.YesNo)
+            await RegisterProtocol(dialogService, this);
+    }
+
+    private static async Task RegisterProtocol(DialogService dialogService, Window owner) {
+        var registered = await Task.Run(ProtocolRegistration.RegisterProtocol);
+        await new NotificationBox(dialogService.DialogWindow, registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check the console for details.").ShowDialog(owner);
     }
 
     private void SetupGuide_Click(object? sender, PointerPressedEventArgs e) {
@@ -399,18 +381,30 @@ public partial class MainWindow : Window {
             ViewModel.ApplyConfigChanges(configVm);
             await ViewModel.UnpackBaseFiles();
         };
+        configWindow.IrxLoaderRequested += async install => {
+            ViewModel.ApplyConfigChanges(configVm);
+            if (install) await ViewModel.InstallIrxLoader(true);
+            else ViewModel.RemoveIrxLoader();
+            return ViewModel.IsLoaderInPcsx2;
+        };
+        configWindow.RegisterProtocolRequested += async () => {
+            if (_dialogService != null)
+                await RegisterProtocol(_dialogService, configWindow);
+        };
         await configWindow.ShowDialog(this);
         ViewModel.ApplyConfigChanges(configVm);
     }
 
-    private void OnPackageChecked(object? sender, RoutedEventArgs e) {
-        if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
-            ViewModel.TogglePackageEnabled(package, true);
+    private async void IrxWarning_Click(object? sender, RoutedEventArgs e) => await ViewModel.SetUpIrxLoader();
+
+    private async void DependencyWarning_Click(object? sender, RoutedEventArgs e) {
+        if (sender is Button { DataContext: DisplayedMetadata package })
+            await ViewModel.ResolveDependencies(package);
     }
 
-    private void OnPackageUnchecked(object? sender, RoutedEventArgs e) {
+    private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
-            ViewModel.TogglePackageEnabled(package, false);
+            ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);
     }
 
     #region Download Tab
@@ -444,85 +438,67 @@ public partial class MainWindow : Window {
         FilterBox.ItemsSource = new[] { "Featured", "Recent", "Popular" };
         FilterBox.SelectedIndex = 1;
 
-
-        // Fetch categories using apiv4
-        _cats = new Dictionary<GameFilter, Dictionary<TypeFilter, List<GameBananaCategory>>>();
-        LoadingPanel.IsVisible = true;
-        ErrorPanel.IsVisible = false;
-
-        try {
-            using var httpClient = new HttpClient();
-            for (int g = 0; g < GameIds.Length; g++) {
-                var gameFilter = (GameFilter)g;
-                _cats[gameFilter] = new Dictionary<TypeFilter, List<GameBananaCategory>>();
-                for (int t = 0; t < TypeNames.Length; t++) {
-                    var typeFilter = (TypeFilter)t;
-                    var allCats = new List<GameBananaCategory>();
-                    try {
-                        var url = $"https://gamebanana.com/apiv4/{TypeNames[t]}Category/ByGame?_aGameRowIds[]={GameIds[g]}" +
-                            "&_sRecordSchema=Custom&_csvProperties=_idRow,_sName,_sProfileUrl,_sIconUrl,_idParentCategoryRow&_nPerpage=50&_bReturnMetadata=true";
-                        var responseMsg = await httpClient.GetAsync(url);
-                        var responseString = await responseMsg.Content.ReadAsStringAsync();
-                        responseString = Regex.Replace(responseString, @"""(\d+)""", @"$1");
-                        var parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString);
-                        if (parsed != null) allCats.AddRange(parsed);
-
-                        // Check for pagination
-                        if (responseMsg.Headers.TryGetValues("X-GbApi-Metadata_nRecordCount", out var vals)) {
-                            if (int.TryParse(vals.FirstOrDefault(), out int count)) {
-                                int totalPages = (int)Math.Ceiling(count / 50.0);
-                                for (int p = 2; p <= totalPages; p++) {
-                                    var pageUrl = $"{url}&_nPage={p}";
-                                    responseString = await httpClient.GetStringAsync(pageUrl);
-                                    responseString = Regex.Replace(responseString, @"""(\d+)""", @"$1");
-                                    parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString);
-                                    if (parsed != null) allCats.AddRange(parsed);
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex) {
-                        ParallelLogger.Log($"[WARNING] Failed to fetch {TypeNames[t]} categories for {GameNames[g]}: {ex.Message}");
-                    }
-                    _cats[gameFilter][typeFilter] = allCats;
-                }
-            }
-        }
-        catch (Exception ex) {
-            ParallelLogger.Log($"[ERROR] Failed to fetch categories: {ex.Message}");
-            ErrorPanel.IsVisible = true;
-            BrowserMessage.Text = ex.Message;
-            LoadingPanel.IsVisible = false;
-            _filterChanging = false;
-            return;
-        }
+        _filterChanging = false;
 
         UpdateCategoryBoxes();
-        _filterChanging = false;
         await RefreshFilter();
     }
 
-    private void UpdateCategoryBoxes() {
-        var gameFilter = (GameFilter)GameFilterBox.SelectedIndex;
-        var typeFilter = (TypeFilter)TypeBox.SelectedIndex;
+    private Task<List<GameBananaCategory>> GetCategories(GameFilter game, TypeFilter type) {
+        if (!_cats.TryGetValue((game, type), out var categories) || categories.IsFaulted)
+            _cats[(game, type)] = categories = Task.Run(() => FetchCategories(game, type));
+        return categories;
+    }
 
-        var catItems = new List<GameBananaCategory> { AllCategory };
-        if (_cats != null && _cats.TryGetValue(gameFilter, out var types) && types.TryGetValue(typeFilter, out var catList))
-            catItems.AddRange(catList.Where(c => c.RootID == 0).OrderBy(c => c.ID));
+    private static async Task<List<GameBananaCategory>> FetchCategories(GameFilter game, TypeFilter type) {
+        // Fetch categories using apiv4
+        var allCats = new List<GameBananaCategory>();
+        var url = $"https://gamebanana.com/apiv4/{TypeNames[(int)type]}Category/ByGame?_aGameRowIds[]={GameIds[(int)game]}" +
+            "&_sRecordSchema=Custom&_csvProperties=_idRow,_sName,_sProfileUrl,_sIconUrl,_idParentCategoryRow&_nPerpage=50&_bReturnMetadata=true";
+        int totalPages = 1;
+        for (int p = 1; p <= totalPages; p++) {
+            using var responseMsg = await _categoryClient.GetAsync(p == 1 ? url : $"{url}&_nPage={p}");
+            responseMsg.EnsureSuccessStatusCode();
+            var responseString = Regex.Replace(await responseMsg.Content.ReadAsStringAsync(), @"""(\d+)""", @"$1");
+            allCats.AddRange(Newtonsoft.Json.JsonConvert.DeserializeObject<List<GameBananaCategory>>(responseString) ?? new());
 
-        CatBox.ItemsSource = catItems;
+            // Check for pagination
+            if (p == 1 && responseMsg.Headers.TryGetValues("X-GbApi-Metadata_nRecordCount", out var vals) && int.TryParse(vals.FirstOrDefault(), out int count))
+                totalPages = (int)Math.Ceiling(count / 50.0);
+        }
+        return allCats;
+    }
+
+    private async void UpdateCategoryBoxes() {
+        var gameFilter = GetCurrentGameFilter();
+        var typeFilter = GetCurrentTypeFilter();
+        SetCategories(new List<GameBananaCategory>());
+
+        try {
+            var catList = await GetCategories(gameFilter, typeFilter);
+            if (gameFilter == GetCurrentGameFilter() && typeFilter == GetCurrentTypeFilter())
+                SetCategories(catList);
+        }
+        catch (Exception ex) {
+            ParallelLogger.Log($"[WARNING] Failed to fetch {TypeNames[(int)typeFilter]} categories for {GameNames[(int)gameFilter]}: {ex.Message}");
+        }
+    }
+
+    private void SetCategories(List<GameBananaCategory> categories) {
+        _shownCats = categories;
+        _filterChanging = true;
+        CatBox.ItemsSource = categories.Where(c => c.RootID == 0).OrderBy(c => c.ID).Prepend(AllCategory).ToList();
         CatBox.SelectedIndex = 0;
         SubCatBox.ItemsSource = new List<GameBananaCategory> { NoneCategory };
         SubCatBox.SelectedIndex = 0;
+        _filterChanging = false;
     }
 
     private void UpdateSubCategoryBox() {
-        var gameFilter = (GameFilter)GameFilterBox.SelectedIndex;
-        var typeFilter = (TypeFilter)TypeBox.SelectedIndex;
         var selectedCat = CatBox.SelectedItem as GameBananaCategory;
 
-        if (selectedCat?.ID != null && _cats != null && _cats.TryGetValue(gameFilter, out var types) && types.TryGetValue(typeFilter, out var catList)) {
-            var subs = catList.Where(c => c.RootID == selectedCat.ID).OrderBy(c => c.ID).ToList();
+        if (selectedCat?.ID != null) {
+            var subs = _shownCats.Where(c => c.RootID == selectedCat.ID).OrderBy(c => c.ID).ToList();
             if (subs.Any()) {
                 var subItems = new List<GameBananaCategory> { AllCategory };
                 subItems.AddRange(subs);
@@ -549,7 +525,8 @@ public partial class MainWindow : Window {
         return (FeedFilter)Math.Max(0, FilterBox.SelectedIndex);
     }
 
-    private async System.Threading.Tasks.Task RefreshFilter() {
+    private async Task RefreshFilter() {
+        var request = ++_feedRequest;
         LoadingPanel.IsVisible = true;
         ErrorPanel.IsVisible = false;
 
@@ -560,6 +537,7 @@ public partial class MainWindow : Window {
         try {
             await FeedGenerator.GetFeed(_page, GetCurrentGameFilter(), GetCurrentTypeFilter(),
                 GetCurrentFeedFilter(), category, subcategory, 25, search);
+            if (request != _feedRequest) return;
 
             if (FeedGenerator.error) {
                 ErrorPanel.IsVisible = true;
@@ -589,18 +567,14 @@ public partial class MainWindow : Window {
     private void GameFilterSelectionChanged(object? sender, SelectionChangedEventArgs e) {
         if (_filterChanging || !_browserInitialized) return;
         _page = 1;
-        _filterChanging = true;
         UpdateCategoryBoxes();
-        _filterChanging = false;
         _ = RefreshFilter();
     }
 
     private void TypeFilterSelectionChanged(object? sender, SelectionChangedEventArgs e) {
         if (_filterChanging || !_browserInitialized) return;
         _page = 1;
-        _filterChanging = true;
         UpdateCategoryBoxes();
-        _filterChanging = false;
         _ = RefreshFilter();
     }
 
@@ -647,7 +621,7 @@ public partial class MainWindow : Window {
     }
 
     private void IncrementPage(object? sender, RoutedEventArgs e) {
-        if (_page < (FeedGenerator.CurrentFeed?.TotalPages ?? 1)) {
+        if (_page < PageBox.ItemCount) {
             _page++;
             _ = RefreshFilter();
         }
@@ -671,12 +645,11 @@ public partial class MainWindow : Window {
         if (sender is Button btn && btn.Tag is GameBananaRecord record && _packageDownloader != null) {
             var gameName = GameNames[Math.Max(0, GameFilterBox.SelectedIndex)];
             await _packageDownloader.BrowserDownload(record, gameName);
-            ViewModel.RefreshPackageList();
         }
     }
 
     private async void MoreInfo_Click(object? sender, RoutedEventArgs e) {
-        if (sender is Button btn && btn.Tag is GameBananaRecord record) {
+        if (sender is Button btn && btn.Tag is GameBananaRecord record && _dialogService != null) {
             var desc = record.Text ?? record.Description ?? "No description available.";
             var box = new NotificationBox(_dialogService.DialogWindow, $"{record.Title}\n\nby {record.Owner?.Name}\n\n{desc}", true);
             await box.ShowDialog(this);
@@ -690,7 +663,7 @@ public partial class MainWindow : Window {
     }
 
     private void TabControl_SelectionChanged(object? sender, SelectionChangedEventArgs e) {
-        if (sender is TabControl tc && tc.SelectedIndex == 1) {
+        if (sender is TabControl tc && ReferenceEquals(e.Source, tc) && tc.SelectedIndex == 1) {
             InitializeBrowser();
         }
     }

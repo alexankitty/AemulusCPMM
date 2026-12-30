@@ -1,0 +1,106 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:AemulusModManager.Avalonia.ViewModels" x:Class="AemulusModManager.Avalonia.Views.ModSettingsWindow" x:DataType="vm:ModSettingsViewModel" Title="{Binding Title}" Width="640" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner" Background="#121212">
+  <Window.Styles>
+    <Style Selector="Button.Dark">
+      <Setter Property="Background" Value="#303030" />
+      <Setter Property="Foreground" Value="#f2f2f2" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#202020" />
+      <Setter Property="Foreground" Value="#f2f2f2" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="Background" Value="#202020" />
+      <Setter Property="Foreground" Value="#f2f2f2" />
+    </Style>
+    <Style Selector="TextBlock.Error">
+      <Setter Property="Foreground" Value="#ff6b6b" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#202020" />
+      <Setter Property="BorderBrush" Value="#424242" />
+      <Setter Property="Foreground" Value="#f2f2f2" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
+      <Setter Property="Fill" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <Style Selector="CheckBox:pointerover /template/ Border#NormalRectangle">
+      <Setter Property="Opacity" Value="0.7" />
+    </Style>
+    <Style Selector="CheckBox:pressed /template/ Border#NormalRectangle">
+      <Setter Property="Opacity" Value="0.8" />
+    </Style>
+  </Window.Styles>
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:SettingHeading">
+      <TextBlock Text="{Binding Text}" Foreground="#f2f2f2" FontWeight="Bold" FontSize="17" Margin="0,8,0,2" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SettingGroup">
+      <TextBlock Text="{Binding Text}" Foreground="LightGray" FontWeight="Bold" FontSize="14" Margin="0,8,0,0" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SettingNote">
+      <TextBlock Text="{Binding Text}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,2" />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SwitchItem">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+        <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <CheckBox Grid.Column="1" IsChecked="{Binding IsOn}" AutomationProperties.Name="{Binding Name}" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="vm:NumberItem">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+        <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <NumericUpDown Grid.Column="1" Value="{Binding Number}" Minimum="{Binding Min}" Maximum="{Binding Max}" Increment="{Binding Step}" FormatString="{Binding Format}" Width="160" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Name}" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="vm:ChoiceItem">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+        <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="vm:ChoiceOption">
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="vm:TextItem">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+        <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <TextBox Grid.Column="1" Text="{Binding Text}" AutomationProperties.Name="{Binding Name}" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </Grid>
+    </DataTemplate>
+  </Window.DataTemplates>
+  <DockPanel Margin="15,10">
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,12,0,0">
+      <Button Classes="Dark" Content="Reset to defaults" Click="Reset_Click" />
+      <TextBlock Grid.Column="1" Text="Used from the next build on" Foreground="#a0a0a0" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" />
+      <Button Grid.Column="2" Classes="Dark" Content="Cancel" Click="Cancel_Click" Margin="0,0,8,0" IsCancel="True" />
+      <Button Grid.Column="3" Classes="Dark" Content="Save" Click="Save_Click" IsDefault="True" />
+    </Grid>
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
+      <StackPanel Spacing="6" Margin="0,0,16,0">
+        <ItemsControl ItemsSource="{Binding Items}" />
+        <Expander Header="Other settings" IsVisible="{Binding HasOtherItems}" HorizontalAlignment="Stretch" Margin="0,8,0,0">
+          <ItemsControl ItemsSource="{Binding OtherItems}" />
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

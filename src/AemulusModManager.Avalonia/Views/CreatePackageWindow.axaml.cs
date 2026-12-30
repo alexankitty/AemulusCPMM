@@ -115,7 +115,7 @@ public partial class CreatePackageWindow : Window {
 
     private bool PackageUpdatable() {
         if (string.IsNullOrEmpty(LinkBox.Text)) return false;
-        string host = AemulusModManager.Avalonia.Converters.UrlConverter.ConvertUrl(LinkBox.Text);
+        string? host = AemulusModManager.Avalonia.Converters.UrlConverter.ConvertUrl(LinkBox.Text);
         return (host == "GameBanana" || host == "GitHub") && !string.IsNullOrEmpty(VersionBox.Text);
     }
 

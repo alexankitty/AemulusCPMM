@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
+using AemulusModManager.Utilities;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AemulusModManager;
 
@@ -22,6 +25,7 @@ public class AemulusConfig {
     public bool updateAemulus { get; set; } = true;
     public bool darkMode { get; set; } = true;
     public bool showHiddenPackages { get; set; } = false;
+    public bool skipProtocolPrompt { get; set; }
     public ConfigP3F? p3fConfig { get; set; }
     public ConfigP3P? p3pConfig { get; set; }
     public ConfigP4G? p4gConfig { get; set; }
@@ -102,11 +106,18 @@ public class ConfigP1PSP {
 public class ConfigP3F {
     public string modDir { get; set; } = "";
     public string isoPath { get; set; } = "";
+    public string isoBuildPath { get; set; } = "";
+    public bool consoleBuild { get; set; }
+    public string consolePath { get; set; } = "";
     public string elfPath { get; set; } = "";
     public string launcherPath { get; set; } = "";
+    public string pcsx2Path { get; set; } = "";
     public string cheatsPath { get; set; } = "";
     public string cheatsWSPath { get; set; } = "";
+    public string patchesPath { get; set; } = "";
     public string texturesPath { get; set; } = "";
+    public bool irxLoaderDeclined { get; set; }
+    public string irxLoaderUrl { get; set; } = "";
     public bool buildWarning { get; set; } = true;
     public bool buildFinished { get; set; } = true;
     public bool updateConfirm { get; set; } = true;
@@ -264,7 +275,21 @@ public class Metadata {
     public string version { get; set; } = "";
     public string link { get; set; } = "";
     public string description { get; set; } = "";
-    public string skippedVersion { get; set; } = "";
+    public string? skippedVersion { get; set; } = "";
+    public string? replaces { get; set; }
+    [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
+    [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
+
+    public bool ShouldSerializedepends() => depends?.Count > 0;
+    public bool ShouldSerializeoptdepends() => optdepends?.Count > 0;
+}
+
+public class Dependency {
+    [XmlAttribute] public string? id { get; set; }
+    [XmlAttribute] public string? name { get; set; }
+    [XmlAttribute] public string? link { get; set; }
+    [XmlAttribute] public string? version { get; set; }
+    [XmlText] public string? reason { get; set; }
 }
 
 [Serializable, XmlRoot("Mod")]
@@ -280,15 +305,25 @@ public class ModXmlMetadata {
     public string UpdateUrl { get; set; } = "";
 }
 
-public class DisplayedMetadata {
+public class DisplayedMetadata : ObservableObject {
+    private bool _enabled;
+    private bool _hidden;
+    private bool _needsLoader;
+    private string _dependencyWarning = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
-    public bool enabled { get; set; }
+    public bool enabled { get => _enabled; set => SetProperty(ref _enabled, value); }
     public string version { get; set; } = "";
     public string description { get; set; } = "";
     public string link { get; set; } = "";
     public string path { get; set; } = "";
-    public string skippedVersion { get; set; } = "";
-    public bool hidden { get; set; } = false;
+    public string? skippedVersion { get; set; } = "";
+    public string? replaces { get; set; }
+    public List<Dependency>? depends { get; set; }
+    public List<Dependency>? optdepends { get; set; }
+    public string dependencyWarning { get => _dependencyWarning; set => SetProperty(ref _dependencyWarning, value); }
+    public PackageType? type { get; set; }
+    public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
+    public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
 }

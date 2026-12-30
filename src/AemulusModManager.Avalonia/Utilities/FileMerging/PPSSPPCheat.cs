@@ -38,7 +38,7 @@ namespace AemulusModManager.Utilities.FileMerging {
             PPSSPPCheatFile cheatFile = new PPSSPPCheatFile(new List<PPSSPPCheat>(), "", "");
 
             try {
-                PPSSPPCheat currentCheat = null;
+                PPSSPPCheat? currentCheat = null;
                 foreach (var line in File.ReadLines(cheatFilePath)) {
                     // Game id
                     if (Regex.IsMatch(line, @"^_S .*")) {
@@ -64,7 +64,8 @@ namespace AemulusModManager.Utilities.FileMerging {
                     if (currentCheat != null)
                         currentCheat.Contents.Add(line);
                 }
-                cheatFile.Cheats.Add(currentCheat);
+                if (currentCheat != null)
+                    cheatFile.Cheats.Add(currentCheat);
             }
             catch (Exception e) {
                 Utilities.ParallelLogger.Log($"[ERROR] Unable to parse cheats of {cheatFilePath}: {e.Message}");

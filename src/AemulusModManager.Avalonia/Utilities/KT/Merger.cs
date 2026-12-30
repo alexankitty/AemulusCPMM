@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using AemulusModManager.Avalonia.Utilities;
 
 namespace AemulusModManager.Utilities.KT {
     public static class Merger {
@@ -34,23 +33,32 @@ namespace AemulusModManager.Utilities.KT {
                 "0x5af9ec1e.file", "0x677fed08.file", "0x8a4bdbd7.file", "0x99596bfb.file", "0x9bdb529c.file",
                 "0xab0a4b3d.file", "0xbb926ba0.file", "0xc42cd365.file", "0xcb51f50c.file", "0xd2b2d491.file" };
 
+        private static string BackupDir => Path.Combine(AppPaths.OriginalDir, "Persona 5 Strikers", "motor_rsc");
+
+        public static bool IsBackedUp() {
+            return Directory.Exists(BackupDir)
+                && original_data.All(file => File.Exists(Path.Combine(BackupDir, "data", file)))
+                && FileManagement.FindFiles(BackupDir, "*.rdb", false).Any();
+        }
+
         public static void Backup(string modPath) {
-            Directory.CreateDirectory($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data");
+            Directory.CreateDirectory(Path.Combine(BackupDir, "data"));
             foreach (var file in original_data) {
-                ParallelLogger.Log($@"[INFO] Backing up {modPath}\data\{file}");
-                if (File.Exists($@"{modPath}\data\{file}"))
-                    File.Copy($@"{modPath}\data\{file}", $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{file}", true);
+                var source = FileManagement.ResolveCase(modPath, Path.Combine("data", file));
+                ParallelLogger.Log($"[INFO] Backing up {source}");
+                if (File.Exists(source))
+                    File.Copy(source, Path.Combine(BackupDir, "data", file), true);
                 else
-                    ParallelLogger.Log($@"[ERROR] Couldn't find {modPath}\data\{file}");
+                    ParallelLogger.Log($"[ERROR] Couldn't find {source}");
             }
-            foreach (var rdb in Directory.GetFiles(modPath, "*.rdb")) {
+            foreach (var rdb in FileManagement.FindFiles(modPath, "*.rdb", false)) {
                 ParallelLogger.Log($"[INFO] Backing up {rdb}");
-                File.Copy(rdb, $@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\{Path.GetFileName(rdb)}", true);
+                File.Copy(rdb, Path.Combine(BackupDir, Path.GetFileName(rdb)), true);
             }
         }
 
         public static string GetChecksumString(string filePath) {
-            string checksumString = null;
+            string checksumString;
 
             // get md5 checksum of file
             using (var md5 = MD5.Create()) {
@@ -66,12 +74,14 @@ namespace AemulusModManager.Utilities.KT {
         }
         public static void Restart(string modPath) {
             ParallelLogger.Log($"[INFO] Restoring directory to original state...");
+            var dataDir = FileManagement.ResolveCase(modPath, "data");
             // Just in case its missing for some reason
-            Directory.CreateDirectory($@"{modPath}\data");
+            Directory.CreateDirectory(dataDir);
             // Clear data directory
-            Parallel.ForEach(Directory.GetFiles($@"{modPath}\data"), file => {
+            Parallel.ForEach(Directory.GetFiles(dataDir), file => {
+                var original = Path.Combine(BackupDir, "data", Path.GetFileName(file));
                 // Delete if not found in Original
-                if (!File.Exists($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{Path.GetFileName(file)}")) {
+                if (!File.Exists(original)) {
                     ParallelLogger.Log($@"[INFO] Deleting {file}...");
                     try {
                         File.Delete(file);
@@ -81,11 +91,11 @@ namespace AemulusModManager.Utilities.KT {
                     }
                 }
                 // Overwrite if file size/date modified are different
-                else if (new FileInfo(file).Length != new FileInfo($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{Path.GetFileName(file)}").Length
-                    || File.GetLastWriteTime(file) != File.GetLastWriteTime($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{Path.GetFileName(file)}")) {
+                else if (new FileInfo(file).Length != new FileInfo(original).Length
+                    || File.GetLastWriteTime(file) != File.GetLastWriteTime(original)) {
                     ParallelLogger.Log($@"[INFO] Reverting {file} to original...");
                     try {
-                        File.Copy($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{Path.GetFileName(file)}", file, true);
+                        File.Copy(original, file, true);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't overwrite {file} ({e.Message})");
@@ -95,10 +105,11 @@ namespace AemulusModManager.Utilities.KT {
 
             // Copy over original files that may have accidentally been deleted
             foreach (var file in original_data) {
-                if (!File.Exists($@"{modPath}\data\{file}") && File.Exists($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{file}")) {
+                var original = Path.Combine(BackupDir, "data", file);
+                if (!File.Exists(Path.Combine(dataDir, file)) && File.Exists(original)) {
                     ParallelLogger.Log($"[INFO] Restoring {file}...");
                     try {
-                        File.Copy($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\data\{file}", $@"{modPath}\data\{file}", true);
+                        File.Copy(original, Path.Combine(dataDir, file), true);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't copy over {file} ({e.Message})");
@@ -107,10 +118,10 @@ namespace AemulusModManager.Utilities.KT {
             }
 
             // Copy over backed up original rdbs
-            foreach (var file in Directory.GetFiles(modPath, "*.rdb")) {
+            foreach (var file in FileManagement.FindFiles(modPath, "*.rdb", false)) {
                 ParallelLogger.Log($@"[INFO] Reverting {file} to original...");
                 try {
-                    File.Copy($@"{Path.GetDirectoryName(Assembly.GetEntryAssembly().Location)}\Original\Persona 5 Strikers\motor_rsc\{Path.GetFileName(file)}", file, true);
+                    File.Copy(Path.Combine(BackupDir, Path.GetFileName(file)), file, true);
                 }
                 catch (Exception e) {
                     ParallelLogger.Log($"[ERROR] Couldn't overwrite {file} ({e.Message})");
@@ -119,46 +130,30 @@ namespace AemulusModManager.Utilities.KT {
 
         }
         public static void Merge(List<string> ModList, string modDir) {
+            var outputDir = FileManagement.ResolveCase(modDir, "data");
             foreach (var mod in ModList) {
                 if (!Directory.Exists(mod)) {
                     ParallelLogger.Log($"[ERROR] Cannot find {mod}");
                     continue;
                 }
 
-                // Run prebuild.bat
-                if (File.Exists($@"{mod}\prebuild.bat") && new FileInfo($@"{mod}\prebuild.bat").Length > 0) {
-                    ParallelLogger.Log($@"[INFO] Running {mod}\prebuild.bat...");
+                ExternalTools.RunPrebuild(mod);
 
-                    ProcessStartInfo ProcessInfo;
-
-                    ProcessInfo = new ProcessStartInfo();
-                    ProcessInfo.FileName = Path.GetFullPath($@"{mod}\prebuild.bat");
-                    ProcessInfo.CreateNoWindow = true;
-                    ProcessInfo.UseShellExecute = false;
-                    ProcessInfo.WorkingDirectory = Path.GetFullPath(mod);
-
-                    using (Process process = new Process()) {
-                        process.StartInfo = ProcessInfo;
-                        process.Start();
-                        process.WaitForExit();
-                    }
-
-                    ParallelLogger.Log($@"[INFO] Finished running {mod}\prebuild.bat!");
-                }
-
-                if (!Directory.Exists($@"{mod}\data")) {
+                var dataDir = FileManagement.ResolveCase(mod, "data");
+                if (!Directory.Exists(dataDir)) {
                     ParallelLogger.Log($"[WARNING] No data folder found in {mod}, skipping...");
                     continue;
                 }
 
                 // Copy over .files, hashing them when neccessary
-                foreach (var file in Directory.GetFiles($@"{mod}\data", "*", SearchOption.AllDirectories)) {
+                foreach (var file in Directory.GetFiles(dataDir, "*", SearchOption.AllDirectories)) {
                     string fileName = Path.GetFileName(file);
                     if (Path.GetExtension(file).ToLower() != ".file")
                         fileName = Hash(Path.GetFileName(file));
-                    ParallelLogger.Log($@"[INFO] Copying over {file} to {modDir}\data\{fileName}");
+                    var target = Path.Combine(outputDir, fileName.ToLower());
+                    ParallelLogger.Log($"[INFO] Copying over {file} to {target}");
                     try {
-                        File.Copy(file, $@"{modDir}\data\{fileName.ToLower()}", true);
+                        File.Copy(file, target, true);
                     }
                     catch (Exception e) {
                         ParallelLogger.Log($"[ERROR] Couldn't copy over {file} ({e.Message})");
@@ -169,65 +164,43 @@ namespace AemulusModManager.Utilities.KT {
         }
 
         public static void Patch(string modDir) {
-            ProcessStartInfo startInfo = new ProcessStartInfo();
-            startInfo.CreateNoWindow = true;
-            startInfo.FileName = OperatingSystem.IsWindows() ? Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly().Location), "Dependencies", "rdb_tool.exe") : Path.Combine(Path.GetDirectoryName(Assembly.GetEntryAssembly().Location), "Dependencies", "rdb_tool");
-            if (!File.Exists(startInfo.FileName)) {
-                ParallelLogger.Log($"[ERROR] Couldn't find {startInfo.FileName}. Please check if it was blocked by your anti-virus.");
-                return;
-            }
-
-            startInfo.WindowStyle = ProcessWindowStyle.Hidden;
-            startInfo.RedirectStandardOutput = true;
-            startInfo.UseShellExecute = false;
-            foreach (var rdb in Directory.GetFiles(modDir, "*.rdb")) {
-                startInfo.Arguments = $@"""{rdb}"" ""{rdb}""";
+            var dataDir = FileManagement.ResolveCase(modDir, "data");
+            foreach (var rdb in FileManagement.FindFiles(modDir, "*.rdb", false)) {
                 ParallelLogger.Log($"[INFO] Patching {rdb}...");
-                using (Process process = new Process()) {
-                    process.StartInfo = startInfo;
-                    process.Start();
-                    while (!process.HasExited) {
-                        string text = process.StandardOutput.ReadLine();
-                        if (text != "" && text != null)
-                            ParallelLogger.Log($"[INFO] {text}");
-                    }
-                }
+                ExternalTools.Run(ExternalTools.RdbTool, new[] { "patch", rdb, rdb, dataDir }, text => ParallelLogger.Log($"[INFO] {text}"), modDir);
             }
         }
 
         public static void UpperAll(string modDir) {
             Utilities.ParallelLogger.Log($"[INFO] Attempting to rename all in {modDir} to uppercase for platform support.");
-            Stack<string> directoryStack = new Stack<string>();
-            directoryStack.Push(modDir);
-            while (directoryStack.Count > 0) {
-                string currentDir = directoryStack.Pop();
-                if (Directory.Exists(currentDir)) {
-                    DirectoryInfo directoryInfo = new DirectoryInfo(currentDir);
-                    foreach (DirectoryInfo subdir in directoryInfo.GetDirectories()) {
-                        string newName = Path.Combine(subdir.Parent!.FullName, subdir.Name.ToUpper());
-                        if (newName != subdir.FullName) {
-                            string tempName = subdir.FullName + "_aemupper";
-                            Directory.Move(subdir.FullName, tempName);
-                            Directory.Move(tempName, newName);
-                        }
-                        directoryStack.Push(newName);
-                    }
-                    foreach (FileInfo file in directoryInfo.GetFiles()) {
-                        string name = Path.GetFileNameWithoutExtension(file.Name);
-                        string extension = Path.GetExtension(file.Name);
+            foreach (var dir in Directory.GetDirectories(modDir).Where(dir => !IrxPlugins.IsPluginFolder(dir, "Persona 3 FES")))
+                UpperEntry(dir);
+            foreach (var file in Directory.GetFiles(modDir).Where(file => !binMerge.IsDiscFile(file)))
+                UpperEntry(file);
+        }
 
-                        string newName = Path.Combine(directoryInfo.FullName, name.ToUpper() + extension.ToUpper());
-                        if (newName != file.FullName) {
-                            string tempName = file.FullName + "_aemupper";
-                            File.Move(file.FullName, tempName);
-                            File.Move(tempName, newName);
-                        }
-                    }
-                }
-                else {
-                    throw new DirectoryNotFoundException("Directory not found: " + currentDir);
-                }
+        private static void UpperEntry(string entry) {
+            var target = Path.Combine(Path.GetDirectoryName(entry)!, Path.GetFileName(entry).ToUpperInvariant());
+            if (File.Exists(entry)) {
+                if (entry != target) File.Move(entry, target, true);
+                return;
             }
+            foreach (var child in Directory.GetFileSystemEntries(entry))
+                UpperEntry(child);
+            if (entry != target) MoveDirectory(entry, target);
+        }
+
+        private static void MoveDirectory(string source, string target) {
+            if (OperatingSystem.IsWindows() || !Directory.Exists(target)) {
+                Directory.Move(source, $"{target}_aemupper");
+                Directory.Move($"{target}_aemupper", target);
+                return;
+            }
+            foreach (var dir in Directory.GetDirectories(source))
+                MoveDirectory(dir, Path.Combine(target, Path.GetFileName(dir)));
+            foreach (var file in Directory.GetFiles(source))
+                File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
+            Directory.Delete(source);
         }
 
         public static string Hash(string file) {

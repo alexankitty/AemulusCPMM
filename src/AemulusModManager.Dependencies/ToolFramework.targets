@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework Condition="'$(TargetFramework)' == 'net8.0'">net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Contains('Atlus-Script-Tools')) Or '$(MSBuildProjectName)' == 'Amicitia.IO'">
+    <WarningLevel>0</WarningLevel>
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
+</Project>

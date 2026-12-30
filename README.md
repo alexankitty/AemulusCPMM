@@ -10,22 +10,26 @@ Tekka's [Aemulus Mod Manager](https://github.com/TekkaGB/AemulusModManager) port
 
 # Dependencies
 ## Build
-### AemulusCPMM
-All build dependencies in ThirdParty.
-`dotnet-sdk-8.0`
+Clone with the submodules, because the bundled tools are built from them:
 
-### ThirdParty
-deceboot: `gcc g++`
+`git clone --recursive https://github.com/alexankitty/AemulusCPMM`
 
-awbtools: `gcc`
+| Needed for | Packages |
+|---|---|
+| Aemulus, AtlusScriptCompiler, PAKPack, PM1MessageScriptEditor, preappfile, AcbEditor, SPDPatcher | `dotnet-sdk-10.0` |
+| rdb_tool (Persona 5 Strikers) | `rust` |
+| AWB tools (sound mods), deceboot (Persona 1) | `gcc g++ make` |
+| Windows release from Linux | `mingw-w64-gcc zip` and the Rust target `x86_64-pc-windows-gnu` |
+| AppImage | `imagemagick wget` |
 
-Atlus-Script-Tools: `dotnet-sdk-8.0`
+These are the Arch package names. A newer .NET SDK builds it too, but running your own build still needs `dotnet-runtime-10.0`. Releases bring their own runtime.
 
-AtlusFileSystemLibrary: `dotnet-sdk-8.0`
+`dotnet build src/AemulusModManager.Avalonia` builds everything. Add `-p:SkipDependencies=true` to skip the bundled tools when they are already built.
 
+`src/AemulusModManager.Avalonia/publish.sh` makes the release files.
 
 ## Runtime
-Linux: `7z mono` (Both of these will be phased out eventually)
+Linux: `xdg-utils` for 1-Click Install links, which most desktops already have. `mono` and `7z` are no longer needed.
 
 Windows: A not broken OS, idk.
 
@@ -34,9 +38,132 @@ Windows: A not broken OS, idk.
 Welcome partner, you're in for a wild ride of testing this software. I don't have the time and energy to test every single use-case so I am counting on you to report issues to me along with the steps to reproduce them so I can take a look and get it fixed. 
 
 # Known Issues
-* Drag and drop doesn't function due to limitations of Avalonia under Wayland. Either run the application under xorg, or use the add package button.
-* No CPK support under Linux (currently)
-* There may be a few other build time dependencies missing for other games. They will be addressed in time.
+* Creating an ISO for Persona 1 (PSP) isn't supported yet.
+* A `prebuild.bat` in a package only runs on Windows. Add a `prebuild.sh` for Linux.
+* On Linux, older versions could replace a package's own `.bf` scripts with the game's. Most of those packages work again after a build. If the console warns that a script is the same as the game's or another package's, reinstall that package.
+
+# IRX Plugins
+Persona 3 FES can load plugins made for PS2-IRX-ME. In a package, put them where they go beside the game:
+
+```
+MyPackage/
+    irxme/
+        p3fes/
+            myplugin.irx
+            myplugin.toml
+            plugins.txt
+```
+
+* `plugins.txt` is only needed to set the order or give a plugin arguments. Without it, every `.irx` and `.ram` is loaded.
+* Libraries another plugin needs are loaded first. When two packages bring the same library, the newer one is used.
+* Loose files in the package's top folder, like a readme, aren't copied to the game.
+* Changes you make to `.toml` files and to `plugins.txt` beside the game are kept as your settings, also when the mod is updated. Other files you change are left alone.
+
+The `Type` column shows what a package holds:
+
+| Type | Contents |
+|---|---|
+| Legacy | Only files and patches, which work without the loader |
+| IRX | Plugins in `irxme/p3fes` |
+| IRX + files | Plugins, and other files that are built like any other package's |
+| Old IRX | Plugins for the older p3irx loader. They're left out of the build until there's an updated version |
+
+Plugins need the IRX patch from PS2-IRX-ME. Aemulus offers to install it as soon as you have an IRX package. Until it's there, those packages are gray, say "No IRX Patch Present" and aren't built. They keep their tick, and clicking that text installs the patch. When Aemulus asks, pick the PS2-IRX-ME release archive for the game. Aemulus adds its patch to PCSX2 and turns on Host Filesystem, both for this game only. Patches that write something else to the same memory, like the old HostFS patch, are turned off. Both buttons for it are in the Persona 3 FES config, and removing the loader puts everything back.
+
+A plugin that does the same as an older package can name it in its `Package.xml`, by id or link and separated by commas: `<replaces>author.oldpackage, https://gamebanana.com/mods/1</replaces>`. The build then warns if both are enabled.
+
+PCSX2 has to be started once before, so its settings exist.
+
+A package can also bring a Vulkan layer that shows movies over the game, in `irxme/p3fes/movies` with a `movie_layer.json`. The build adds it to PCSX2, so it's there however you start PCSX2, and a build without the package takes it out again. It needs the Vulkan renderer and doesn't work in a Flatpak. A layer that other programs refuse by themselves has an `implementation_version` of 2 or higher. With a lower one it's only added to the AppImage set as `PCSX2 Path` in config.
+
+## Settings of IRX mods
+Right-click a package and pick `Configure` to change its settings. It shows every setting in the `.toml` files in `irxme/p3fes`, with the comment above it as the explanation. What you change is saved apart from the package and used from the next build on. Two packages with the same settings file share their settings.
+
+A package can add a `Settings.xml` beside its `Package.xml` for better names, lists of choices, and the options of a plugin in `plugins.txt`:
+
+```xml
+<Settings>
+  <File path="mymod.toml">
+    <Setting key="sound.language" name="Language">
+      <Choice value="english" name="English" />
+      <Choice value="japanese" name="Japanese" />
+    </Setting>
+    <Group name="Advanced">
+      <Setting key="sound.volume" name="Volume" help="In percent" min="0" max="100" step="5" />
+    </Group>
+  </File>
+  <Plugin path="myplugin.irx">
+    <Setting option="-border" name="Black border" />
+  </Plugin>
+</Settings>
+```
+
+* `path` is the file's place in `irxme/p3fes`, and `key` is the table and the name of a setting. Only `path`, and `key` or `option`, are needed.
+* Settings you don't list are still there, under `Other settings`.
+* A `Setting` without `option` can pick between options of a plugin: give each `Choice` the options as its `value`, or an empty one for none.
+
+## Where P3 FES mods are built
+With the loader installed, mods are built in the folder that holds the ISO, and the game starts from the ISO. The loader reads `irxme`, `DATA`, `BTL` and `BGM` from there, so Output Folder and ELF Path aren't needed and are hidden in config.
+
+* Aemulus only removes files that it put there and that haven't changed since. The ISO, other games and your own files stay.
+* If a mod needs a file that you already have there, yours is kept in `aemulus/backup` and comes back when the mod is off.
+* An older build in a separate output folder stays where it is, but the game doesn't use it anymore.
+* Without the loader, Output Folder and ELF Path come back with the values they had.
+
+## Building for a PS2
+Tick `Build for a PS2 instead of PCSX2` in the Persona 3 FES config and pick a `PS2 Folder`: an empty folder, or the drive itself. PCSX2, its settings and your last build for it stay as they are, and unticking it brings them back.
+
+The game is started by [Neutrino](https://github.com/rickgaiser/neutrino) 1.9.0-beta6 or later, which isn't included. The loader has to be a PS2-IRX-ME release that has a `neutrino` folder. This is what you get:
+
+```
+PS2 Folder/
+    mods/p3fes/     goes to the top of the drive, so it's mods/p3fes there
+    neutrino/       goes into your Neutrino folder
+```
+
+| Drive | Where the ISO and `mods` go | Neutrino's options |
+|---|---|---|
+| USB, FAT32 or exFAT | The top of the drive | `-bsd=usb -dvd=mass:p3f.iso -cfg=irxme-p3fes` |
+| Internal hard disk, PS2 format (APA) | The game is installed as for OPL, and `mods` goes into a normal partition like `+OPL` | `-bsd=ata -bsdfs=hdl "-dvd=hdl:Persona 3 FES" -cfg=irxme-p3fes` |
+| Internal hard disk, FAT32 or exFAT | The top of the drive | `-bsd=ata -dvd=ata:p3f.iso -cfg=irxme-p3fes` |
+| MX4SIO or iLink | The top of the drive | `-bsd=mx4sio -dvd=mx4sio:p3f.iso -cfg=irxme-p3fes`, or the same with `ilink` |
+| The original disc, with `mods` on USB | The top of the USB drive | `-bsd=usb -cfg=irxme-p3fes-disc` |
+
+* PS2-IRX-ME has only been tried on a real PS2 with USB. The PS2 format needs a release newer than 0.10.0. The network and memory card adapters like the MemCard PRO aren't supported.
+* Drives need an MBR, not GPT, and an ISO over 4 GB needs exFAT.
+* Cheats, patches, textures and the movie overlay only work in PCSX2. They're left out, and the build says which mods that affects.
+* A PS2 finds at most 1024 files, 7 folders deep, with only plain letters in their names. The build warns if it goes over that.
+* When you copy a new build over an older one, delete `mods/p3fes` on the drive first, or files of mods you turned off stay there. With the drive itself as `PS2 Folder`, Aemulus does that.
+
+# Mods that need other mods
+A package for any game can name the mods it needs, and the ones it works better with, in its `Package.xml`:
+
+```xml
+<depends>
+  <package id="author.moviepack" name="Movie Pack" link="https://gamebanana.com/mods/1" version="1.2" />
+</depends>
+<optdepends>
+  <package id="author.biggerfont" name="Bigger Font">Letters that are easier to read</package>
+</optdepends>
+```
+
+* `id` is the other package's `<id>`. With several, separated by commas, any one of them is enough. For a mod without a fixed id, leave `id` out and use its `link`.
+* `name` and `link` tell people what to get when it's missing. `version` is the lowest one that works. The text says what an optional mod adds. All of these can be left out.
+* A package that `<replaces>` the needed one counts as well.
+* When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns. Click the text to turn the mod on or open its page. Optional mods only show in the description.
+
+# PCSX2 (Persona 3 FES)
+Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak and for a portable PCSX2. You can also pick it in config. Its cheats, patches and textures folders are used from there, also when you moved them in PCSX2. To use other folders, tick `Advanced` in config.
+
+| Folder in a package | Goes to | What Aemulus turns on in PCSX2 |
+|---|---|---|
+| `cheats` | PCSX2's cheats folder | Enable Cheats, and every named cheat in the files |
+| `patches` | PCSX2's patches folder | Every named patch in the files, and Aspect Ratio on Auto so 16:9 patches work |
+| `cheats_ws` | PCSX2's patches folder | The same as `patches`. Old files get a name and 16:9, because PCSX2 no longer has a folder for them |
+| `texture_override` | `textures/SLUS-21621/replacements` | Nothing. Turn on Load Textures in PCSX2 yourself |
+
+* File names have to start with the game's CRC, such as `94A82AAA.MyPatch.pnach`.
+* Everything is set for this game only. A build without the package puts it back, except for what you changed in PCSX2 yourself.
 
 # Installation
 I don't want to deal with packaging, so if you want to run an AUR package or something let me know.

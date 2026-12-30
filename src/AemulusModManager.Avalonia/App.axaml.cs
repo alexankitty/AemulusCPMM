@@ -9,12 +9,12 @@ namespace AemulusModManager.Avalonia;
 public partial class App : Application {
     public static IPC? Ipc;
     public override void Initialize() {
-        Ipc = new IPC();
         AvaloniaXamlLoader.Load(this);
     }
 
     public override void OnFrameworkInitializationCompleted() {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+            Ipc = new IPC();
             desktop.MainWindow = new MainWindow(desktop.Args);
         }
 

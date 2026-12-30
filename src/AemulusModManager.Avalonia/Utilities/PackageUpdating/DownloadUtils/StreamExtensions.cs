@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace AemulusModManager {
     // Taken from https://stackoverflow.com/a/46497896
     public static class StreamExtensions {
-        public static async Task CopyToAsync(this Stream source, Stream destination, int bufferSize, IProgress<long> progress = null, CancellationToken cancellationToken = default) {
+        public static async Task CopyToAsync(this Stream source, Stream destination, int bufferSize, IProgress<long>? progress = null, CancellationToken cancellationToken = default) {
             if (source == null)
                 throw new ArgumentNullException(nameof(source));
             if (!source.CanRead)

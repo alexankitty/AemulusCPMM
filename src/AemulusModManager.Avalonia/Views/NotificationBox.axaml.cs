@@ -7,12 +7,13 @@ namespace AemulusModManager.Avalonia.Views;
 
 public partial class NotificationBox : Window {
     public bool YesNo { get; set; }
+    public bool Never { get; private set; }
 
     public NotificationBox() {
         InitializeComponent();
     }
 
-    public NotificationBox(DialogWindowViewModel dialogVm, string message, bool ok = true) {
+    public NotificationBox(DialogWindowViewModel dialogVm, string message, bool ok = true, bool never = false) {
         InitializeComponent();
         DataContext = dialogVm;
         foreach (var prop in dialogVm.AccentProps) {
@@ -25,12 +26,18 @@ public partial class NotificationBox : Window {
         else {
             YesButton.IsVisible = true;
             NoButton.IsVisible = true;
+            NeverButton.IsVisible = never;
         }
         if (message.Length > 40)
             Notification.TextAlignment = global::Avalonia.Media.TextAlignment.Left;
     }
 
     private void Button_Click(object? sender, RoutedEventArgs e) {
+        Close();
+    }
+
+    private void Never_Button_Click(object? sender, RoutedEventArgs e) {
+        Never = true;
         Close();
     }
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -22,7 +21,6 @@ public class PackageDownloader {
     private string? URL;
     private string? DL_ID;
     private string? fileName;
-    private string assemblyLocation = Utilities.AppPaths.ExeDir;
     private string dataLocation = Utilities.AppPaths.DataDir;
     private bool cancelled;
     private HttpClient client = new HttpClient();
@@ -56,7 +54,7 @@ public class PackageDownloader {
             }
             else if (record.Files.Count > 1) {
                 var (url, name) = await _dialogService.ShowFileSelector(
-                    record.Files.Cast<GameBananaItemFile>().ToList(), record.Title);
+                    record.Files.Cast<GameBananaItemFile>().ToList(), record.Title ?? "");
                 downloadUrl = url;
                 downloadFileName = name;
             }
@@ -81,6 +79,7 @@ public class PackageDownloader {
                 if (yes) {
                     await DownloadFile(URL_TO_ARCHIVE!, fileName!, new Progress<DownloadProgress>(ReportUpdateProgress),
                         CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token));
+                    if (cancelled) return;
                     var gameName = response.Game?.Name ?? "";
                     gameName = gameName switch {
                         "Persona 4 Golden PC (32 Bit)" => "Persona 4 Golden",
@@ -103,7 +102,7 @@ public class PackageDownloader {
         try {
             string responseString = await client.GetStringAsync(URL);
             response = JsonConvert.DeserializeObject<GameBananaAPIV4>(responseString) ?? new GameBananaAPIV4();
-            fileName = response.Files.Where(x => x.ID == DL_ID).ToArray()[0].FileName;
+            fileName = (response.Files ?? new()).Where(x => x.ID == DL_ID).ToArray()[0].FileName;
             return true;
         }
         catch (Exception e) {
@@ -139,6 +138,7 @@ public class PackageDownloader {
     }
 
     private async Task DownloadFile(string uri, string downloadFileName, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
+        cancelled = false;
         try {
             var downloadsDir = Path.Combine(dataLocation, "Downloads");
             Directory.CreateDirectory(downloadsDir);
@@ -178,31 +178,14 @@ public class PackageDownloader {
 
     private async Task ExtractFile(string file, string game) {
         await Task.Run(() => {
-            var ext = Path.GetExtension(file).ToLower();
-            if (ext == ".7z" || ext == ".rar" || ext == ".zip") {
+            if (AemulusModManager.Utilities.Archives.IsArchive(file)) {
                 var tempDir = Path.Combine(dataLocation, "temp", Path.GetFileNameWithoutExtension(file));
-                Directory.CreateDirectory(tempDir);
-
-                var sevenZipPath = FindSevenZip();
-                if (sevenZipPath == null) {
-                    AemulusModManager.Utilities.ParallelLogger.Log("[ERROR] Couldn't find 7z. Please install p7zip or 7zip.");
+                if (!AemulusModManager.Utilities.Archives.Extract(file, tempDir))
                     return;
-                }
-
-                var startInfo = new ProcessStartInfo {
-                    CreateNoWindow = true,
-                    FileName = sevenZipPath,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    UseShellExecute = false,
-                    Arguments = $"x -y \"{file}\" -o\"{tempDir}\""
-                };
-                using (var process = Process.Start(startInfo)) {
-                    process?.WaitForExit();
-                }
 
                 var tempBase = Path.Combine(dataLocation, "temp");
                 foreach (var folder in Directory.GetDirectories(tempBase, "*", SearchOption.AllDirectories)
-                    .Where(x => File.Exists(Path.Combine(x, "Package.xml")) || File.Exists(Path.Combine(x, "Mod.xml")))) {
+                    .Where(x => File.Exists(Utilities.FileManagement.ResolveCase(x, "Package.xml")) || File.Exists(Utilities.FileManagement.ResolveCase(x, "Mod.xml")))) {
                     string path = Path.Combine(dataLocation, "Packages", game, Path.GetFileName(folder));
                     int index = 2;
                     while (Directory.Exists(path)) {
@@ -230,28 +213,6 @@ public class PackageDownloader {
             if (Directory.Exists(tempPath))
                 Directory.Delete(tempPath, true);
         });
-    }
-
-    private string? FindSevenZip() {
-        var bundled = Path.Combine(assemblyLocation, "Dependencies", "7z", "7z");
-        if (File.Exists(bundled)) return bundled;
-        bundled += ".exe";
-        if (File.Exists(bundled)) return bundled;
-        try {
-            var psi = new ProcessStartInfo("7z", "--help") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7z";
-        }
-        catch { }
-        try {
-            var psi = new ProcessStartInfo("7za", "--help") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
-            using var p = Process.Start(psi);
-            p?.WaitForExit();
-            if (p?.ExitCode == 0) return "7za";
-        }
-        catch { }
-        return null;
     }
 
     private void MoveDirectory(string source, string target) {

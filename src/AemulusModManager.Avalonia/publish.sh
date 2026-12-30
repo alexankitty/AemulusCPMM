@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="AemulusModManager.Avalonia.csproj"
+REPOSITORY="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
 OUT_DIR="$SCRIPT_DIR/publish/output"
 TARGETS=()
 
@@ -32,10 +33,22 @@ else
     done
 fi
 
+require() {
+    for cmd in "$@"; do
+        command -v "$cmd" &>/dev/null || { echo "Error: '$cmd' is required but not found."; exit 1; }
+    done
+}
+
+require dotnet cargo gcc g++ make git
+[[ " ${TARGETS[*]} " == *" windows "* ]] && require x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ zip
+[[ " ${TARGETS[*]} " == *" appimage "* ]] && require wget file
+
+git -C "$REPOSITORY" submodule update --init --recursive
 mkdir -p "$OUT_DIR"
 
 build_windows() {
     echo "==> Publishing Windows x64..."
+    rm -rf "$SCRIPT_DIR/publish/win-x64"
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r win-x64 \
@@ -43,12 +56,14 @@ build_windows() {
         -o "$SCRIPT_DIR/publish/win-x64"
 
     echo "==> Creating Windows archive..."
+    rm -f "$OUT_DIR/AemulusPackageManager-win-x64.zip"
     (cd "$SCRIPT_DIR/publish/win-x64" && zip -qr "$OUT_DIR/AemulusPackageManager-win-x64.zip" .)
     echo "    -> $OUT_DIR/AemulusPackageManager-win-x64.zip"
 }
 
 build_linux() {
     echo "==> Publishing Linux x64..."
+    rm -rf "$SCRIPT_DIR/publish/linux-x64"
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r linux-x64 \
@@ -61,17 +76,8 @@ build_linux() {
 }
 
 build_appimage() {
-    # Check dependencies
-    for cmd in convert wget; do
-        if ! command -v "$cmd" &>/dev/null; then
-            echo "Error: '$cmd' is required but not found."
-            [[ "$cmd" == "convert" ]] && echo "  Install with: sudo apt install imagemagick"
-            [[ "$cmd" == "wget" ]]    && echo "  Install with: sudo apt install wget"
-            exit 1
-        fi
-    done
-
     echo "==> Publishing Linux x64 (non-single-file for AppImage)..."
+    rm -rf "$SCRIPT_DIR/publish/linux-x64-appimage"
     dotnet publish "$SCRIPT_DIR/$PROJECT" \
         -c Release \
         -r linux-x64 \
@@ -88,7 +94,7 @@ build_appimage() {
     cp -r "$SCRIPT_DIR/publish/linux-x64-appimage/"* "$APPDIR/usr/bin/"
 
     # Convert .ico to .png for AppImage icon (use largest frame)
-    convert "$SCRIPT_DIR/Assets/Aemulus.ico[7]" "$APPDIR/AemulusPackageManager.png"
+    "$(command -v magick || command -v convert)" "$SCRIPT_DIR/Assets/Aemulus.ico[7]" "$APPDIR/AemulusPackageManager.png"
     cp "$APPDIR/AemulusPackageManager.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/AemulusPackageManager.png"
 
     # Generate desktop file
@@ -109,7 +115,6 @@ EOF
 #!/bin/bash
 HERE="$(dirname "$(readlink -f "${0}")")"
 export PATH="${HERE}/usr/bin:${PATH}"
-export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH}"
 exec "${HERE}/usr/bin/AemulusPackageManager" "$@"
 EOF
     chmod +x "$APPDIR/AppRun"
@@ -123,7 +128,7 @@ EOF
         chmod +x "$TOOL"
     fi
 
-    ARCH=x86_64 "$TOOL" "$APPDIR" "$OUT_DIR/AemulusPackageManager-x86_64.AppImage"
+    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" "$APPDIR" "$OUT_DIR/AemulusPackageManager-x86_64.AppImage"
     echo "    -> $OUT_DIR/AemulusPackageManager-x86_64.AppImage"
 }
 

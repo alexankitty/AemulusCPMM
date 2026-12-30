@@ -1,28 +1,18 @@
 using System;
 using AemulusModManager.Avalonia.Utilities;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia.Utilities.FileMerging;
 
 /// <summary>
-/// Cross-platform wrapper for AtlusScriptCompiler.exe and PM1MessageScriptEditor.exe.
-/// On Linux/macOS, runs via mono.
+/// Cross-platform wrapper for AtlusScriptCompiler and AtlusPM1MessageScriptEditor.
 /// </summary>
 public static class ScriptCompiler {
-    private static readonly string AppDir = AppPaths.ExeDir;
-    private static readonly string DataDir = AppPaths.DataDir;
-
-    private static string? _monoPath;
-    private static bool _monoChecked;
-    private static string CompilerPath => Path.Combine(AppDir, "Dependencies", "AtlusScriptCompiler", "AtlusScriptCompiler.exe");
-    // Native self-contained linux-x64 binary (no .exe, no mono required)
-    private static string PM1Path => Path.Combine(AppDir, "Dependencies", "PM1MessageScriptEditor", "PM1MessageScriptEditor.exe");
+    private static readonly string LogsDir = AppPaths.LogsDir;
 
     private static readonly Dictionary<string, (string Library, string Encoding, string FlowFormat, string MsgFormat)> GameInfo = new() {
         ["Persona 4 Golden"] = ("p4g", "P4", "V1", "V1"),
@@ -35,81 +25,23 @@ public static class ScriptCompiler {
         ["Persona Q2"] = ("pq2", "SJ", "V2", "V1"),
     };
 
-    private static string? FindMono() {
-        if (_monoChecked) return _monoPath;
-        _monoChecked = true;
-        if (OperatingSystem.IsWindows()) return null;
-        try {
-            var proc = Process.Start(new ProcessStartInfo {
-                FileName = "which",
-                Arguments = "mono",
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
-            if (proc != null) {
-                var path = proc.StandardOutput.ReadToEnd().Trim();
-                proc.WaitForExit();
-                if (proc.ExitCode == 0 && !string.IsNullOrEmpty(path))
-                    _monoPath = path;
-            }
-        }
-        catch { }
-        return _monoPath;
+    private static int RunCompiler(string args) {
+        Directory.CreateDirectory(LogsDir);
+        return ExternalTools.Run(ExternalTools.AtlusScriptCompiler, args, workingDir: LogsDir);
     }
 
-    public static void RunExe(string exePath, string args) {
-        string fileName;
-        string finalArgs;
-        if (!OperatingSystem.IsWindows()) {
-            // Prefer native self-contained binary (strip .exe → AtlusScriptCompiler)
-            var nativePath = Path.Combine(Path.GetDirectoryName(exePath)!, Path.GetFileNameWithoutExtension(exePath));
-            if (File.Exists(nativePath)) {
-                fileName = nativePath;
-                finalArgs = args;
-            }
-            else {
-                ParallelLogger.Log($"[INFO] Native binary at {nativePath} not found. Attempting to run {exePath} via mono.");
-                var mono = FindMono();
-                if (mono == null) {
-                    ParallelLogger.Log("[ERROR] Neither a native binary nor mono was found for this tool on Linux.");
-                    return;
-                }
-                fileName = mono;
-                finalArgs = $"\"{exePath}\" {args}";
-            }
+    public static int RunPm1Editor(string path, string game) {
+        if (!GameInfo.TryGetValue(game, out var info)) {
+            ParallelLogger.Log($"[ERROR] No compiler info for game {game}");
+            return -1;
         }
-        else {
-            fileName = exePath;
-            finalArgs = args;
-        }
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo {
-            FileName = fileName,
-            Arguments = finalArgs,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-
-        process.Start();
-        string stdout = process.StandardOutput.ReadToEnd();
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        //if (!string.IsNullOrWhiteSpace(stdout))
-        //ParallelLogger.Log($"[INFO] {Path.GetFileName(exePath)}: {stdout.Trim()}");
-        if (!string.IsNullOrWhiteSpace(stderr))
-            ParallelLogger.Log($"[ERROR] {Path.GetFileName(exePath)}: {stderr.Trim()}");
-        if (process.ExitCode != 0)
-            ParallelLogger.Log($"[ERROR] {Path.GetFileName(exePath)} exited with code {process.ExitCode}");
+        return ExternalTools.Run(ExternalTools.PM1MessageScriptEditor, new[] { path, info.Encoding });
     }
 
     /// <summary>
     /// Compile a .flow or .msg file to .bf or .bmd using AtlusScriptCompiler CLI.
     /// </summary>
-    public static bool Compile(string inFilePath, string outFile, string game, string language, string modName = "") {
+    public static bool Compile(string inFilePath, string outFile, string game, string? language, string modName = "") {
         if (!File.Exists(inFilePath))
             return false;
         if (!GameInfo.TryGetValue(game, out var info)) {
@@ -124,11 +56,18 @@ public static class ScriptCompiler {
             return false;
         }
 
-        ParallelLogger.Log($"[INFO] Compiling {inFilePath}");
+        var name = $"{modName}{(modName == "" ? "" : " - ")}{Path.GetFileName(inFilePath)}";
+        var exitCode = 0;
+        ParallelLogger.Log($"[INFO] Compiling {name}");
         string extension = Path.GetExtension(outFile).ToLowerInvariant();
 
         if (extension == ".pm1") {
-            RunExe(PM1Path, $"\"{inFilePath}\"");
+            var compiledFile = Path.ChangeExtension(inFilePath, "pm1");
+            if (compiledFile != outFile)
+                File.Copy(outFile, compiledFile, true);
+            exitCode = RunPm1Editor(inFilePath, game);
+            if (compiledFile != outFile)
+                File.Move(compiledFile, outFile, true);
         }
         else if (extension == ".bf") {
             var encoding = info.Encoding;
@@ -147,7 +86,7 @@ public static class ScriptCompiler {
                 encoding = "P5R_EFIGS";
 
             var args = $"\"{inFilePath}\" -Compile -OutFormat {outFormat} -Library {info.Library} -Encoding {encoding} -Out \"{outFile}\" -Hook";
-            RunExe(CompilerPath, args);
+            exitCode = RunCompiler(args);
         }
         else if (extension == ".bmd") {
             var encoding = info.Encoding;
@@ -156,7 +95,7 @@ public static class ScriptCompiler {
                 encoding = "P5R_EFIGS";
 
             var args = $"\"{inFilePath}\" -Compile -OutFormat {info.MsgFormat} -Library {info.Library} -Encoding {encoding} -Out \"{outFile}\"";
-            RunExe(CompilerPath, args);
+            exitCode = RunCompiler(args);
         }
         else {
             ParallelLogger.Log($"[ERROR] {extension} is not a supported file type");
@@ -164,19 +103,18 @@ public static class ScriptCompiler {
         }
 
         // Check if the file was written to (successfully compiled)
-        if (File.Exists(outFile) && File.GetLastWriteTime(outFile) > lastModified) {
-            ParallelLogger.Log($"[INFO] Finished compiling {inFilePath}");
+        if (exitCode == 0 && File.Exists(outFile) && File.GetLastWriteTime(outFile) > lastModified) {
+            ParallelLogger.Log($"[INFO] Finished compiling {name}");
             return true;
         }
         else {
-            var logFile = Path.Combine(AppDir, "AtlusScriptCompiler.log");
-            var newLog = Path.Combine(DataDir, "Logs", $"{modName}{(modName == "" ? "" : " - ")}{Path.GetFileName(inFilePath)}.log");
+            var logFile = Path.Combine(LogsDir, "AtlusScriptCompiler.log");
+            var newLog = Path.Combine(LogsDir, $"{name}.log");
             if (File.Exists(logFile)) {
-                Directory.CreateDirectory(Path.Combine(DataDir, "Logs"));
                 if (File.Exists(newLog)) File.Delete(newLog);
                 File.Move(logFile, newLog);
             }
-            ParallelLogger.Log($"[ERROR] Error compiling {inFilePath}. Check {newLog} for details.");
+            ParallelLogger.Log($"[ERROR] Error compiling {name}. Check {newLog} for details.");
             return false;
         }
     }
@@ -184,7 +122,7 @@ public static class ScriptCompiler {
     /// <summary>
     /// Decompile a .bf to .flow or .bmd to .msg using AtlusScriptCompiler CLI.
     /// </summary>
-    public static bool Decompile(string inFilePath, string game, string language) {
+    public static bool Decompile(string inFilePath, string game, string? language) {
         if (!File.Exists(inFilePath))
             return false;
         if (!GameInfo.TryGetValue(game, out var info)) {
@@ -208,12 +146,9 @@ public static class ScriptCompiler {
             return false;
         }
 
-        var args = $"\"{inFilePath}\" -Decompile -Library {info.Library} -Encoding {encoding}";
-        RunExe(CompilerPath, args);
-
-        var expectedOut = ext == ".bmd"
-            ? Path.ChangeExtension(inFilePath, ".msg")
-            : Path.ChangeExtension(inFilePath, ".flow");
+        var expectedOut = Path.ChangeExtension(inFilePath, ext == ".bmd" ? ".msg" : ".flow");
+        var args = $"\"{inFilePath}\" -Decompile -Library {info.Library} -Encoding {encoding} -Out \"{expectedOut}\"";
+        RunCompiler(args);
 
         return File.Exists(expectedOut);
     }
@@ -223,11 +158,10 @@ public static class ScriptCompiler {
     /// Cross-platform version using Path.DirectorySeparatorChar.
     /// </summary>
     public static string GetRelativePath(string file, string dir, string game, bool removeData = true) {
-        var folders = new List<string>(file.Split(Path.DirectorySeparatorChar));
-        int idx = folders.IndexOf(Path.GetFileName(dir)) + 1;
-        if (game == "Persona 4 Golden" && removeData) idx++;
-        folders = folders.Skip(idx).ToList();
-        return Path.Combine(folders.ToArray());
+        var relativePath = Path.GetRelativePath(dir, file);
+        if (game == "Persona 4 Golden" && removeData)
+            relativePath = Path.Combine(relativePath.Split(Path.DirectorySeparatorChar).Skip(1).ToArray());
+        return relativePath;
     }
 
     /// <summary>
@@ -254,8 +188,8 @@ public static class ScriptCompiler {
     /// Text-level merge of two MSG files against an original, then recompile.
     /// Used for BMD and PM1 merging.
     /// </summary>
-    public static void MergeFiles(string game, string[] files, Dictionary<string, string>[] messages,
-        Dictionary<string, string> ogMessages, string language) {
+    public static bool MergeFiles(string game, string[] files, Dictionary<string, string>[] messages,
+        Dictionary<string, string> ogMessages, string? language, string modName) {
         var changedMessages = new Dictionary<string, string>();
         foreach (var ogMessage in ogMessages) {
             foreach (var messageArr in messages) {
@@ -275,39 +209,41 @@ public static class ScriptCompiler {
         }
 
         if (changedMessages.Count <= 0)
-            return;
+            return false;
 
         string msgFile = Path.ChangeExtension(files[1], "msg");
         string fileContent;
         try { fileContent = File.ReadAllText(msgFile); }
         catch (Exception e) {
             ParallelLogger.Log($"[ERROR] Error reading {msgFile}: {e.Message}");
-            return;
+            return false;
         }
 
+        var newLine = fileContent.Contains("\r\n") ? "\r\n" : "\n";
         foreach (var message in changedMessages) {
             if (!ogMessages.TryGetValue(message.Key, out string? ogMessage))
-                fileContent += $"{message.Key}\r\n{message.Value}\r\n";
+                fileContent += $"{message.Key}{newLine}{message.Value}{newLine}";
             else
-                fileContent = fileContent.Replace($"{message.Key}\r\n{ogMessage}", $"{message.Key}\r\n{message.Value}");
-        }
-
-        try { File.Copy(files[1], files[1] + ".back", true); }
-        catch (Exception e) {
-            ParallelLogger.Log($"[ERROR] Error backing up {files[1]}: {e.Message}");
-            return;
+                fileContent = fileContent.Replace($"{message.Key}{newLine}{ogMessage}", $"{message.Key}{newLine}{message.Value}");
         }
 
         try { File.WriteAllText(msgFile, fileContent); }
         catch (Exception e) {
             ParallelLogger.Log($"[ERROR] Error writing changes to {msgFile}: {e.Message}");
-            return;
+            return false;
         }
-        Compile(msgFile, files[1], game, language);
+        return Compile(msgFile, files[1], game, language, modName);
+    }
+
+    public static void MergeWithPrevious(MergedScripts merged, string previousFile, string file, string ogPath, string game, string? language, string modName, Func<string, Dictionary<string, string>?> getMessages) {
+        var copies = new[] { previousFile, file, ogPath }.Select(source => MergedScripts.CopyFile(source, Path.Combine(merged.AddFolder(), Path.GetFileName(source)))).ToArray();
+        var messages = copies.Select(getMessages).OfType<Dictionary<string, string>>().ToArray();
+        if (messages.Length == copies.Length && MergeFiles(game, copies[..2], messages[..2], messages[2], language, modName))
+            merged.Add(file, copies[1]);
     }
 
     /// <summary>
-    /// Restore .*.back files to their original names after merging.
+    /// Restore .*.back files to their original names.
     /// </summary>
     public static void RestoreBackups(List<string> modList) {
         foreach (string modDir in modList) {
