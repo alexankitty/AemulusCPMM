@@ -41,7 +41,7 @@ require() {
 
 require dotnet cargo gcc g++ make git
 [[ " ${TARGETS[*]} " == *" windows "* ]] && require x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ zip
-[[ " ${TARGETS[*]} " == *" appimage "* ]] && require convert wget
+[[ " ${TARGETS[*]} " == *" appimage "* ]] && require wget file
 
 git -C "$REPOSITORY" submodule update --init --recursive
 mkdir -p "$OUT_DIR"
@@ -94,7 +94,7 @@ build_appimage() {
     cp -r "$SCRIPT_DIR/publish/linux-x64-appimage/"* "$APPDIR/usr/bin/"
 
     # Convert .ico to .png for AppImage icon (use largest frame)
-    convert "$SCRIPT_DIR/Assets/Aemulus.ico[7]" "$APPDIR/AemulusPackageManager.png"
+    "$(command -v magick || command -v convert)" "$SCRIPT_DIR/Assets/Aemulus.ico[7]" "$APPDIR/AemulusPackageManager.png"
     cp "$APPDIR/AemulusPackageManager.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/AemulusPackageManager.png"
 
     # Generate desktop file
@@ -128,7 +128,7 @@ EOF
         chmod +x "$TOOL"
     fi
 
-    ARCH=x86_64 "$TOOL" "$APPDIR" "$OUT_DIR/AemulusPackageManager-x86_64.AppImage"
+    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" "$APPDIR" "$OUT_DIR/AemulusPackageManager-x86_64.AppImage"
     echo "    -> $OUT_DIR/AemulusPackageManager-x86_64.AppImage"
 }
 
