@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AemulusModManager;
 
@@ -283,11 +284,12 @@ public class ModXmlMetadata {
     public string UpdateUrl { get; set; } = "";
 }
 
-public class DisplayedMetadata {
+public class DisplayedMetadata : ObservableObject {
+    private bool _enabled;
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
-    public bool enabled { get; set; }
+    public bool enabled { get => _enabled; set => SetProperty(ref _enabled, value); }
     public string version { get; set; } = "";
     public string description { get; set; } = "";
     public string link { get; set; } = "";
