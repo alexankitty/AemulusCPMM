@@ -17,13 +17,9 @@ using Newtonsoft.Json;
 namespace AemulusModManager.Avalonia;
 
 public class PackageDownloader {
-    private string? URL_TO_ARCHIVE;
-    private string? URL;
-    private string? DL_ID;
-    private string? fileName;
     private string dataLocation = Utilities.AppPaths.DataDir;
     private HttpClient client = new HttpClient();
-    private GameBananaAPIV4 response = new GameBananaAPIV4();
+    private readonly SemaphoreSlim _installing = new(1);
     private CancellationTokenSource cancellationToken = new CancellationTokenSource();
     private UpdateProgressBox? _progressBox;
     private readonly DialogService _dialogService;
@@ -64,31 +60,31 @@ public class PackageDownloader {
     }
 
     public async Task Download(string line, bool running) {
-        if (ParseProtocol(line)) {
-            if (await GetData()) {
-                var yes = await _dialogService.ShowDownloadConfirm(
-                    response.Title ?? "Unknown", response.Owner?.Name, response.Image);
-                if (yes) {
-                    if (MainWindow.GameNameOf(response.Game?.ID) is not { } gameName) {
-                        await _dialogService.ShowNotification($"{response.Title} is for {response.Game?.Name}, which Aemulus doesn't support.", true);
-                        return;
-                    }
-                    await Install(URL_TO_ARCHIVE!, fileName!, gameName);
-                }
-            }
+        var link = Regex.Match(Uri.UnescapeDataString(line), @"^aemulus:[^,]*?(\d+),([A-Za-z]+),(\d+)");
+        if (!link.Success) {
+            await _dialogService.ShowNotification($"{line} isn't a 1-Click Install link of a mod.", true);
+            return;
         }
+        if (await GetData(link.Groups[2].Value, link.Groups[3].Value) is not { } mod) return;
+        if (mod.Files?.FirstOrDefault(x => x.ID == link.Groups[1].Value) is not { DownloadUrl: { } url, FileName: { } fileName }) {
+            await _dialogService.ShowNotification($"GameBanana doesn't have this file of {mod.Title} anymore.", true);
+            return;
+        }
+        if (!await _dialogService.ShowDownloadConfirm(mod.Title ?? "Unknown", mod.Owner?.Name, mod.Image)) return;
+        if (MainWindow.GameNameOf(mod.Game?.ID) is not { } gameName) {
+            await _dialogService.ShowNotification($"{mod.Title} is for {mod.Game?.Name}, which Aemulus doesn't support.", true);
+            return;
+        }
+        await Install(url, fileName, gameName);
     }
 
-    private async Task<bool> GetData() {
+    private async Task<GameBananaAPIV4?> GetData(string modType, string modId) {
         try {
-            string responseString = await client.GetStringAsync(URL);
-            response = JsonConvert.DeserializeObject<GameBananaAPIV4>(responseString) ?? new GameBananaAPIV4();
-            fileName = (response.Files ?? new()).Where(x => x.ID == DL_ID).ToArray()[0].FileName;
-            return true;
+            return JsonConvert.DeserializeObject<GameBananaAPIV4>(await client.GetStringAsync($"https://gamebanana.com/apiv6/{modType}/{modId}?_csvProperties=_sName,_aGame,_sProfileUrl,_aPreviewMedia,_sDescription,_aSubmitter,_aCategory,_aSuperCategory,_aFiles,_tsDateUpdated,_aAlternateFileSources,_bHasUpdates,_aLatestUpdates"));
         }
         catch (Exception e) {
             await _dialogService.ShowNotification($"Error while fetching data: {e.Message}", true);
-            return false;
+            return null;
         }
     }
 
@@ -98,24 +94,6 @@ public class PackageDownloader {
             $"Downloading {progress.FileName}...",
             $"{Math.Round(progress.Percentage * 100, 2)}% " +
             $"({AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.DownloadedBytes)} of {AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(progress.TotalBytes)})");
-    }
-
-    private bool ParseProtocol(string line) {
-        try {
-            line = line.Replace("aemulus:", "");
-            string[] data = line.Split(',');
-            URL_TO_ARCHIVE = data[0];
-            var match = Regex.Match(URL_TO_ARCHIVE, @"\d*$");
-            DL_ID = match.Value;
-            string MOD_TYPE = data[1];
-            string MOD_ID = data[2];
-            URL = $"https://gamebanana.com/apiv6/{MOD_TYPE}/{MOD_ID}?_csvProperties=_sName,_aGame,_sProfileUrl,_aPreviewMedia,_sDescription,_aSubmitter,_aCategory,_aSuperCategory,_aFiles,_tsDateUpdated,_aAlternateFileSources,_bHasUpdates,_aLatestUpdates";
-            return true;
-        }
-        catch (Exception e) {
-            _ = _dialogService.ShowNotification($"Error while parsing {line}: {e.Message}", true);
-            return false;
-        }
     }
 
     private async Task<bool> DownloadFile(string uri, string filePath, Progress<DownloadProgress> progress, CancellationTokenSource cts) {
@@ -148,11 +126,17 @@ public class PackageDownloader {
     }
 
     private async Task Install(string uri, string downloadFileName, string gameName) {
-        var filePath = Path.Combine(dataLocation, "Downloads", downloadFileName);
-        if (!await DownloadFile(uri, filePath, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token))) return;
-        await Task.Run(() => PackageInstaller.Install(filePath, gameName));
-        var refreshPath = Path.Combine(dataLocation, "refresh.aem");
-        if (File.Exists(refreshPath)) File.Delete(refreshPath);
-        File.WriteAllText(refreshPath, gameName);
+        await _installing.WaitAsync();
+        try {
+            var filePath = Path.Combine(dataLocation, "Downloads", Path.GetFileName(downloadFileName));
+            if (!await DownloadFile(uri, filePath, new Progress<DownloadProgress>(ReportUpdateProgress), CancellationTokenSource.CreateLinkedTokenSource(cancellationToken.Token))) return;
+            await Task.Run(() => PackageInstaller.Install(filePath, gameName));
+            var refreshPath = Path.Combine(dataLocation, "refresh.aem");
+            if (File.Exists(refreshPath)) File.Delete(refreshPath);
+            File.WriteAllText(refreshPath, gameName);
+        }
+        finally {
+            _installing.Release();
+        }
     }
 }
