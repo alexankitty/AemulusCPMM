@@ -1,0 +1,37 @@
+diff --git a/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs b/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs
+index 1ea9d3d..dc853f2 100644
+--- a/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs
++++ b/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs
+@@ -192,17 +192,18 @@ public sealed class FlowScript
+             if (binary.JumpLabelSection != null)
+             {
+                 // Find jump labels within instruction range of procedure
+-                var procedureBinaryJumpLabels = binary.JumpLabelSection
+-                    .Where(x => x.InstructionIndex >= procedureLabel.InstructionIndex && x.InstructionIndex <= procedureBinaryEndIndex)
++                var procedureBinaryJumpLabelIndices = Enumerable.Range(0, binary.JumpLabelSection.Count)
++                    .Where(x => binary.JumpLabelSection[x].InstructionIndex >= procedureLabel.InstructionIndex && binary.JumpLabelSection[x].InstructionIndex <= procedureBinaryEndIndex)
+                     .ToList();
++                var procedureBinaryJumpLabels = procedureBinaryJumpLabelIndices.Select(x => binary.JumpLabelSection[x]).ToList();
+ 
+                 if (procedureBinaryJumpLabels.Count > 0)
+                 {
+-                    // Generate mapping between label name and the procedure-local index of the label
+-                    var procedureJumpLabelNameToLocalIndexMap = new Dictionary<string, int>(procedureBinaryJumpLabels.Count);
++                    // Map the index in the file, since names are cut to 24 characters and can repeat
++                    var procedureJumpLabelToLocalIndexMap = new Dictionary<int, int>(procedureBinaryJumpLabels.Count);
+ 
+                     for (int k = 0; k < procedureBinaryJumpLabels.Count; k++)
+-                        procedureJumpLabelNameToLocalIndexMap[procedureBinaryJumpLabels[k].Name] = k;
++                        procedureJumpLabelToLocalIndexMap[procedureBinaryJumpLabelIndices[k]] = k;
+ 
+                     // Convert the labels to the new representation
+                     var procedureJumpLabels = new List<Label>(procedureBinaryJumpLabels.Count);
+@@ -226,7 +227,7 @@ public sealed class FlowScript
+                             var globalIndex = instruction.Operand.UInt16Value;
+                             var binaryLabel = binary.JumpLabelSection[globalIndex];
+ 
+-                            var localIndex = (ushort)procedureJumpLabelNameToLocalIndexMap[binaryLabel.Name];
++                            var localIndex = (ushort)procedureJumpLabelToLocalIndexMap[globalIndex];
+                             instruction.Operand.UInt16Value = localIndex;
+ 
+                             Debug.Assert(procedure.Labels[localIndex].Name == binaryLabel.Name);

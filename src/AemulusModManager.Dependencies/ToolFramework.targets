@@ -7,4 +7,14 @@
     <WarningLevel>0</WarningLevel>
     <RunAnalyzers>false</RunAnalyzers>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'AtlusScriptLibrary'">
+    <Compile Remove="FlowScriptLanguage/FlowScript.cs" />
+    <Compile Include="$(IntermediateOutputPath)Patched/Source/AtlusScriptLibrary/FlowScriptLanguage/FlowScript.cs" />
+  </ItemGroup>
+
+  <Target Name="PatchScriptLibrary" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'AtlusScriptLibrary'">
+    <Copy SourceFiles="FlowScriptLanguage/FlowScript.cs" DestinationFolder="$(IntermediateOutputPath)Patched/Source/AtlusScriptLibrary/FlowScriptLanguage" />
+    <Exec Command="git apply --ignore-whitespace &quot;$(MSBuildThisFileDirectory)Patches/AtlusScriptLabels.patch&quot;" WorkingDirectory="$(IntermediateOutputPath)Patched" EnvironmentVariables="GIT_CEILING_DIRECTORIES=$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(IntermediateOutputPath)'))" />
+  </Target>
 </Project>
