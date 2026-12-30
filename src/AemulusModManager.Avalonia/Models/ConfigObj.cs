@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
 using AemulusModManager.Utilities;
@@ -274,6 +275,19 @@ public class Metadata {
     public string description { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
+    [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
+    [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
+
+    public bool ShouldSerializedepends() => depends?.Count > 0;
+    public bool ShouldSerializeoptdepends() => optdepends?.Count > 0;
+}
+
+public class Dependency {
+    [XmlAttribute] public string? id { get; set; }
+    [XmlAttribute] public string? name { get; set; }
+    [XmlAttribute] public string? link { get; set; }
+    [XmlAttribute] public string? version { get; set; }
+    [XmlText] public string? reason { get; set; }
 }
 
 [Serializable, XmlRoot("Mod")]
@@ -293,6 +307,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _enabled;
     private bool _hidden;
     private bool _needsLoader;
+    private string _dependencyWarning = "";
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -303,6 +318,9 @@ public class DisplayedMetadata : ObservableObject {
     public string path { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
     public string? replaces { get; set; }
+    public List<Dependency>? depends { get; set; }
+    public List<Dependency>? optdepends { get; set; }
+    public string dependencyWarning { get => _dependencyWarning; set => SetProperty(ref _dependencyWarning, value); }
     public PackageType? type { get; set; }
     public bool needsLoader { get => _needsLoader; set => SetProperty(ref _needsLoader, value); }
     public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }

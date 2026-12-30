@@ -435,6 +435,8 @@
                                                         <TextBlock Text="{Binding name}" />
                                                         <Button Content="No IRX Patch Present" Classes="IrxWarning" IsVisible="{Binding needsLoader}"
                                                                 ToolTip.Tip="Can't be used without the IRX patch. Click to install it" Click="IrxWarning_Click" />
+                                                        <Button Content="{Binding dependencyWarning}" Classes="IrxWarning" IsVisible="{Binding dependencyWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                ToolTip.Tip="A mod this one needs isn't there or isn't in use. Click to see what you can do" Click="DependencyWarning_Click" />
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>

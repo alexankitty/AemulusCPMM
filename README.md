@@ -110,6 +110,23 @@ With the loader installed, mods are built in the folder that holds the ISO, and 
 * An older build in a separate output folder stays where it is, but the game doesn't use it anymore.
 * Without the loader, Output Folder and ELF Path come back with the values they had.
 
+# Mods that need other mods
+A package for any game can name the mods it needs, and the ones it works better with, in its `Package.xml`:
+
+```xml
+<depends>
+  <package id="author.moviepack" name="Movie Pack" link="https://gamebanana.com/mods/1" version="1.2" />
+</depends>
+<optdepends>
+  <package id="author.biggerfont" name="Bigger Font">Letters that are easier to read</package>
+</optdepends>
+```
+
+* `id` is the other package's `<id>`. With several, separated by commas, any one of them is enough. For a mod without a fixed id, leave `id` out and use its `link`.
+* `name` and `link` tell people what to get when it's missing. `version` is the lowest one that works. The text says what an optional mod adds. All of these can be left out.
+* A package that `<replaces>` the needed one counts as well.
+* When a needed mod is missing, turned off, hidden or too old, the package shows it in orange under its name, and the build warns. Click the text to turn the mod on or open its page. Optional mods only show in the description.
+
 # PCSX2 (Persona 3 FES)
 Aemulus finds PCSX2's config folder by itself in the usual places, for a Flatpak and for a portable PCSX2. You can also pick it in config. Its cheats, patches and textures folders are used from there, also when you moved them in PCSX2. To use other folders, tick `Advanced` in config.
 

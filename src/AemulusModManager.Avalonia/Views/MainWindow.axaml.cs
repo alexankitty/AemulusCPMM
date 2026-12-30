@@ -398,6 +398,11 @@ public partial class MainWindow : Window {
 
     private async void IrxWarning_Click(object? sender, RoutedEventArgs e) => await ViewModel.SetUpIrxLoader();
 
+    private async void DependencyWarning_Click(object? sender, RoutedEventArgs e) {
+        if (sender is Button { DataContext: DisplayedMetadata package })
+            await ViewModel.ResolveDependencies(package);
+    }
+
     private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
         if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
             ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);

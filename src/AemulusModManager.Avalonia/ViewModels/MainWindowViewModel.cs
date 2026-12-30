@@ -599,7 +599,9 @@ public partial class MainWindowViewModel : ObservableObject {
             description = m.description,
             link = m.link,
             skippedVersion = m.skippedVersion,
-            replaces = m.replaces
+            replaces = m.replaces,
+            depends = m.depends,
+            optdepends = m.optdepends
         };
         if (Version.TryParse(m.version, out _))
             dm.version = m.version;
@@ -617,6 +619,7 @@ public partial class MainWindowViewModel : ObservableObject {
         catch (Exception ex) {
             AppendConsole($"[ERROR] Failed to save packages: {ex.Message}");
         }
+        UpdateDependencies();
         ShowStats();
     }
 
@@ -786,6 +789,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     }
                 }
             }
+            WarnAboutDependencies();
             if (!BottomUpPriority)
                 packages.Reverse();
 
@@ -1118,7 +1122,68 @@ public partial class MainWindowViewModel : ObservableObject {
             package.needsLoader = !_hasIrxLoader && package.type?.HasPlugins == true;
         if (IsUiEnabled)
             IsBuildEnabled = _hasIrxLoader || !string.IsNullOrEmpty(ModPath);
+        UpdateDependencies();
         ShowStats();
+    }
+
+    private List<DependencyCheck> FindUnmetDependencies(DisplayedMetadata package) => Dependencies.Check(package.depends, package, _allPackages).Where(check => !check.IsMet).ToList();
+
+    private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.needsLoader;
+
+    private void UpdateDependencies() {
+        foreach (var package in _allPackages) {
+            var unmet = IsInUse(package) ? FindUnmetDependencies(package) : new List<DependencyCheck>();
+            package.dependencyWarning = unmet.Count == 0 ? "" : $"Needs {unmet[0].Name}{(unmet.Count > 1 ? $" and {unmet.Count - 1} more" : "")}";
+        }
+        ShowDescription();
+    }
+
+    private void WarnAboutDependencies() {
+        foreach (var package in _allPackages.Where(IsInUse))
+            foreach (var check in FindUnmetDependencies(package))
+                ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name}, which is {check.Problem}. It may not work{(check.Package == null && IsWebLink(check.Dependency.link) ? $". You can get it at {check.Dependency.link}" : "")}");
+    }
+
+    private void ShowDescription() {
+        var package = SelectedPackage;
+        var lines = new List<string>();
+        void AddList(string title, List<Dependency>? dependencies) {
+            var checks = package == null ? new List<DependencyCheck>() : Dependencies.Check(dependencies, package, _allPackages);
+            if (checks.Count > 0) lines.Add($"\n{title}");
+            lines.AddRange(checks.Select(check => $"- {check.Name}{(string.IsNullOrWhiteSpace(check.Dependency.reason) ? "" : $": {check.Dependency.reason.Trim()}")}{(check.IsMet ? "" : $" ({check.Problem})")}"));
+        }
+        AddList("Needs:", package?.depends);
+        AddList("Works better with:", package?.optdepends);
+        Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
+    }
+
+    private static bool IsWebLink(string? link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    public async Task ResolveDependencies(DisplayedMetadata package) {
+        if (_dialogService == null) return;
+        var unmet = FindUnmetDependencies(package);
+        if (unmet.Count == 0) return;
+        var unused = unmet.Where(check => check.Package != null && !IsInUse(check.Package) && !check.Package.needsLoader).Select(check => check.Package!).Distinct().ToList();
+        var links = unmet.Where(check => (check.Package == null || !unused.Contains(check.Package)) && IsWebLink(check.Dependency.link)).Select(check => check.Dependency.link!).Distinct().ToList();
+        var question = (unused.Count, links.Count) switch { (0, 0) => "", (1, 0) => "Turn it on now?", (_, 0) => "Turn them on now?", (0, 1) => "Open its page now?", (0, _) => "Open their pages now?", _ => "Turn on what you have and open the page of the rest?" };
+        var message = $"{package.name} needs:\n{string.Join('\n', unmet.Select(check => $"- {check.Name}, which is {check.Problem}"))}\n\n{question}".Trim();
+        if (!await _dialogService.ShowNotification(message, question == "") || question == "") return;
+        foreach (var other in unused) {
+            other.hidden = false;
+            other.enabled = true;
+            foreach (var entry in _packageList.Where(entry => entry.path == other.path))
+                (entry.hidden, entry.enabled) = (false, true);
+        }
+        SavePackages();
+        ApplySearch();
+        foreach (var link in links) {
+            try {
+                Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            }
+            catch (Exception ex) {
+                AppendConsole($"[ERROR] Couldn't open {link}: {ex.Message}");
+            }
+        }
     }
 
     public async Task AskForIrxLoader() {
@@ -1195,7 +1260,7 @@ public partial class MainWindowViewModel : ObservableObject {
         foreach (var package in enabled.Where(package => package.type?.IsOutdated == true))
             ParallelLogger.Log($"[WARNING] {package.name} was made for the older p3irx loader, so its plugins are left out. It needs an updated version.");
         foreach (var package in enabled.Where(package => package.type?.HasPlugins == true && !string.IsNullOrEmpty(package.replaces))) {
-            var replaced = package.replaces!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.TrimEnd('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var replaced = Dependencies.NamesIn(package.replaces);
             foreach (var other in enabled.Where(other => other != package && (replaced.Contains(other.id) || replaced.Contains(other.link.TrimEnd('/')))))
                 ParallelLogger.Log($"[WARNING] {package.name} replaces {other.name}, but both are enabled. They change the same thing, so disable one of them.");
         }
@@ -1930,6 +1995,8 @@ public partial class MainWindowViewModel : ObservableObject {
 
         if (window.ResultMetadata != null) {
             window.ResultMetadata.replaces = SelectedPackage.replaces;
+            window.ResultMetadata.depends = SelectedPackage.depends;
+            window.ResultMetadata.optdepends = SelectedPackage.optdepends;
             try {
                 using var stream = File.Create(xmlPath);
                 _xsp.Serialize(stream, window.ResultMetadata);
@@ -2315,7 +2382,7 @@ public partial class MainWindowViewModel : ObservableObject {
     #region Selection Changes
 
     partial void OnSelectedPackageChanged(DisplayedMetadata? value) {
-        Description = value?.description ?? "";
+        ShowDescription();
         LoadPreviewImage(value);
         HasPackageSettings = value?.type?.HasPlugins == true && IrxRelease.GameIdOf(SelectedGame) is { } gameId && ModSettingsViewModel.HasSettings(PackageDirOf(value), gameId);
     }
