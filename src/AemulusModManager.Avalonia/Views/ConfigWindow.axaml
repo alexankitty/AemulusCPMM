@@ -110,15 +110,14 @@
         </StackPanel>
       </WrapPanel>
 
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" IsVisible="{Binding ShowIrxLoader}">
-        <Button Classes="Dark" Content="Install or Update IRX Loader" Click="InstallIrxLoaderClick" />
-        <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" />
-      </StackPanel>
+      <WrapPanel HorizontalAlignment="Center" ItemSpacing="10" LineSpacing="6" Margin="0,6">
+        <Button Classes="Dark" Content="Register 1-Click Install Links" Click="RegisterProtocolClick" />
+        <Button Classes="Dark" Content="Install or Update IRX Loader" Click="InstallIrxLoaderClick" IsVisible="{Binding ShowIrxLoader}" />
+        <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" IsVisible="{Binding ShowIrxLoader}" />
 
-      <Button Classes="Dark" Content="Register 1-Click Install Links" HorizontalAlignment="Center" Click="RegisterProtocolClick" />
-
-      <!-- Unpack Button -->
-      <Button Classes="accent" Content="Unpack Base Files" FontWeight="Bold" Padding="20,8" HorizontalAlignment="Center" Margin="0,6" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
+        <!-- Unpack Button -->
+        <Button Classes="accent" Content="Unpack Base Files" FontWeight="Bold" Padding="20,8" IsVisible="{Binding ShowUnpack}" Click="UnpackClick" />
+      </WrapPanel>
     </StackPanel>
   </ScrollViewer>
 </Window>
