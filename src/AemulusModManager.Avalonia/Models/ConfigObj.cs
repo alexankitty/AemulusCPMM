@@ -286,6 +286,7 @@ public class ModXmlMetadata {
 
 public class DisplayedMetadata : ObservableObject {
     private bool _enabled;
+    private bool _hidden;
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -295,5 +296,5 @@ public class DisplayedMetadata : ObservableObject {
     public string link { get; set; } = "";
     public string path { get; set; } = "";
     public string? skippedVersion { get; set; } = "";
-    public bool hidden { get; set; } = false;
+    public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
 }

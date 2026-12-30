@@ -65,6 +65,7 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private string _windowTitle = "Aemulus Package Manager";
     [ObservableProperty] private ObservableCollection<DisplayedMetadata> _displayedPackages = new();
     private List<DisplayedMetadata> _allPackages = new();
+    [ObservableProperty] private bool _noPackages;
     [ObservableProperty] private DisplayedMetadata? _selectedPackage;
     [ObservableProperty] private string _selectedGame = "Persona 4 Golden";
     [ObservableProperty]
@@ -489,6 +490,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         package.id = metadata.id;
                         var dm = InitDisplayedMetadata(metadata);
                         dm.enabled = package.enabled;
+                        dm.hidden = package.hidden;
                         dm.path = package.path;
                         tempDisplayed.Add(dm);
                     }
@@ -498,7 +500,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 }
             }
             else {
-                var dm = new DisplayedMetadata { name = package.path, path = package.path, enabled = package.enabled };
+                var dm = new DisplayedMetadata { name = package.path, path = package.path, enabled = package.enabled, hidden = package.hidden };
                 tempDisplayed.Add(dm);
             }
         }
@@ -565,6 +567,7 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         _allPackages = tempDisplayed;
+        NoPackages = _allPackages.Count == 0;
         ApplySearch();
         SavePackages();
         UpdateStats();
@@ -1887,8 +1890,9 @@ public partial class MainWindowViewModel : ObservableObject {
         SelectedPackage.hidden = true;
         foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
             p.hidden = true;
-        SavePackages();
         AppendConsole($"[INFO] Hid {SelectedPackage.name}");
+        SavePackages();
+        ApplySearch();
     }
 
     [RelayCommand]
@@ -1897,8 +1901,9 @@ public partial class MainWindowViewModel : ObservableObject {
         SelectedPackage.hidden = false;
         foreach (var p in _packageList.Where(p => p.path == SelectedPackage.path))
             p.hidden = false;
-        SavePackages();
         AppendConsole($"[INFO] Unhid {SelectedPackage.name}");
+        SavePackages();
+        ApplySearch();
     }
 
     [RelayCommand]
@@ -2214,11 +2219,13 @@ public partial class MainWindowViewModel : ObservableObject {
 
     partial void OnSearchTextChanged(string value) => ApplySearch();
 
+    partial void OnShowHiddenPackagesChanged(bool value) => ApplySearch();
+
     private void ApplySearch() {
         var search = (SearchText ?? "").ToLowerInvariant();
         // Filter the already built DisplayedMetadata list for consistent display names
         var filtered = new ObservableCollection<DisplayedMetadata>(
-            _allPackages.Where(dm => search.Length == 0 ||
+            _allPackages.Where(dm => ShowHiddenPackages || !dm.hidden).Where(dm => search.Length == 0 ||
                 (!string.IsNullOrEmpty(dm.name) && dm.name.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.author) && dm.author.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.path) && dm.path.ToLowerInvariant().Contains(search))

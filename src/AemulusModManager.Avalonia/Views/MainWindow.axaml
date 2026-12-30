@@ -130,6 +130,9 @@
             <Setter Property="Foreground" Value="{DynamicResource AppFg}" />
             <Setter Property="DragDrop.AllowDrop" Value="True" />
         </Style>
+        <Style Selector="DataGridRow.hidden:not(:selected)">
+            <Setter Property="Opacity" Value="0.5" />
+        </Style>
 
         <!-- Active tab indicator matches game accent color -->
         <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
@@ -378,10 +381,10 @@
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-download" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
                                             <Separator/>
-                                            <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}">
+                                            <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}" IsVisible="{Binding !SelectedPackage.hidden, FallbackValue=False}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye-slash" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
-                                            <MenuItem Header="Unhide Package" Command="{Binding UnhidePackageCommand}">
+                                            <MenuItem Header="Unhide Package" Command="{Binding UnhidePackageCommand}" IsVisible="{Binding SelectedPackage.hidden, FallbackValue=False}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
                                             <Separator/>
@@ -422,7 +425,7 @@
 
                                 <!-- Empty state hint (shown when no packages) -->
                                 <Border Grid.Column="0" Name="EmptyHint"
-                                        IsVisible="{Binding !DisplayedPackages.Count}"
+                                        IsVisible="{Binding NoPackages}"
                                         IsHitTestVisible="False" ZIndex="5"
                                         Background="Transparent">
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Opacity="0.5">

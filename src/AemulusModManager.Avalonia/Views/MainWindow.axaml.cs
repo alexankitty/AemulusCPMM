@@ -88,6 +88,7 @@ public partial class MainWindow : Window {
     }
 
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
+        e.Row.Classes.Set("hidden", e.Row.DataContext is DisplayedMetadata { hidden: true });
         e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
