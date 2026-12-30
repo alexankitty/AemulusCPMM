@@ -80,6 +80,8 @@ public partial class MainWindowViewModel : ObservableObject {
     private string _lastLoadout = "Default";
     private bool _loadoutChanging;
     private bool _starting = true;
+    private int _statsRequest;
+    private string _fileStats = "";
     [ObservableProperty] private bool _bottomUpPriority;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
@@ -565,6 +567,7 @@ public partial class MainWindowViewModel : ObservableObject {
         _allPackages = tempDisplayed;
         ApplySearch();
         SavePackages();
+        UpdateStats();
     }
 
     public DisplayedMetadata InitDisplayedMetadata(Metadata m) {
@@ -592,6 +595,7 @@ public partial class MainWindowViewModel : ObservableObject {
         catch (Exception ex) {
             AppendConsole($"[ERROR] Failed to save packages: {ex.Message}");
         }
+        ShowStats();
     }
 
     public void UpdatePackages() {
@@ -642,12 +646,12 @@ public partial class MainWindowViewModel : ObservableObject {
 
     [RelayCommand]
     private void ChangeGame() {
+        _fileStats = "";
         Config.game = SelectedGame;
         UpdateConfig();
         LoadGameConfig();
         LoadPackages();
         UpdateGameAccentColor();
-        UpdateStats();
         AppendConsole($"[INFO] Switched to {SelectedGame}");
     }
 
@@ -2259,35 +2263,28 @@ public partial class MainWindowViewModel : ObservableObject {
         GameAccentColor = SolidColorBrush.Parse(Converters.GameColorConverter.GetHex(SelectedGame));
     }
 
-    public async void UpdateStats() {
-        var version = _appVersion;
-        if (version.Length > 0 && version.Contains('.')) {
-            var lastDot = version.LastIndexOf('.');
-            if (lastDot > 0) version = version[..lastDot];
-        }
-        PackageStats = $"-- packages \u2022 -- enabled \u2022 -- files \u2022 -- Bytes \u2022 v{version}";
-
-        var game = SelectedGame;
-        var packagesDir = Path.Combine(_dataDir, "Packages", game);
-        if (!Directory.Exists(packagesDir)) {
-            PackageStats = $"0 packages \u2022 0 enabled \u2022 0 files \u2022 0 Bytes \u2022 v{version}";
-            return;
-        }
-
-        var packageCount = _packageList.Count;
-        var enabledCount = _packageList.Count(x => x.enabled);
-
-        await Task.Run(() => {
+    private async void UpdateStats() {
+        var request = ++_statsRequest;
+        var packagesDir = Path.Combine(_dataDir, "Packages", SelectedGame);
+        var fileStats = await Task.Run(() => {
             try {
                 var numFiles = Directory.GetFiles(packagesDir, "*", SearchOption.AllDirectories).Length;
                 var dirSize = AemulusModManager.Utilities.PackageUpdating.StringConverters.FormatSize(
                     new DirectoryInfo(packagesDir).GetDirectorySize());
-                PackageStats = $"{packageCount} packages \u2022 {enabledCount} enabled \u2022 {numFiles:N0} files \u2022 {dirSize} \u2022 v{version}";
+                return $"{numFiles:N0} files \u2022 {dirSize} \u2022 ";
             }
             catch {
-                PackageStats = $"{packageCount} packages \u2022 {enabledCount} enabled \u2022 v{version}";
+                return "";
             }
         });
+        if (request != _statsRequest) return;
+        _fileStats = fileStats;
+        ShowStats();
+    }
+
+    private void ShowStats() {
+        var version = _appVersion[.._appVersion.LastIndexOf('.')];
+        PackageStats = $"{_packageList.Count} packages \u2022 {_packageList.Count(x => x.enabled)} enabled \u2022 {_fileStats}v{version}";
     }
 }
 

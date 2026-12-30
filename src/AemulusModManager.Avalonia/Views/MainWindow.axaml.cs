@@ -272,7 +272,6 @@ public partial class MainWindow : Window {
         ViewModel.IsUiEnabled = false;
         try {
             await ViewModel.ExtractPackages(paths);
-            ViewModel.UpdateStats();
         }
         finally {
             ViewModel.IsUiEnabled = true;
@@ -320,7 +319,6 @@ public partial class MainWindow : Window {
         _dialogService = new DialogService(this);
         _packageDownloader = new PackageDownloader(_dialogService);
         ViewModel.SetDialogService(_dialogService);
-        ViewModel.UpdateStats();
         // Required to ensure colors get set once the dialog service is available.
         ViewModel.UpdateGameAccentColor();
         if (!ProtocolRegistration.CheckRegistration() && !ViewModel.Config.skipProtocolPrompt)
