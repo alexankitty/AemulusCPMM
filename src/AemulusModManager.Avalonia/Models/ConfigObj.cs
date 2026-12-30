@@ -26,6 +26,7 @@ public class AemulusConfig {
     public bool darkMode { get; set; } = true;
     public bool showHiddenPackages { get; set; } = false;
     public bool skipProtocolPrompt { get; set; }
+    public List<ConflictAnswer> conflictAnswers { get; set; } = new();
     public ConfigP3F? p3fConfig { get; set; }
     public ConfigP3P? p3pConfig { get; set; }
     public ConfigP4G? p4gConfig { get; set; }
@@ -46,6 +47,14 @@ public class AemulusConfig {
     public double? Height { get; set; }
     public double? Width { get; set; }
     public bool Maximized { get; set; }
+}
+
+public class ConflictAnswer {
+    [XmlAttribute] public string game { get; set; } = "";
+    [XmlAttribute] public string package { get; set; } = "";
+    [XmlAttribute] public string other { get; set; } = "";
+    [XmlAttribute] public string file { get; set; } = "";
+    [XmlAttribute] public bool leaveOut { get; set; }
 }
 
 public class ConfigP4G {
@@ -295,6 +304,7 @@ public class Dependency {
     [XmlAttribute] public string? name { get; set; }
     [XmlAttribute] public string? link { get; set; }
     [XmlAttribute] public string? version { get; set; }
+    [XmlAttribute] public string? file { get; set; }
     [XmlText] public string? reason { get; set; }
 }
 

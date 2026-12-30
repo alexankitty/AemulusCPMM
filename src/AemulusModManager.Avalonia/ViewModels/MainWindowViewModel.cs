@@ -100,6 +100,7 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _hasPackageSettings;
     [ObservableProperty] private bool _hasIrxSource;
     [ObservableProperty] private bool _hasRebuiltIrx;
+    [ObservableProperty] private bool _hasLeftOutFiles;
     [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
@@ -162,6 +163,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
         LoadAemulusConfig();
         LoadGameConfig();
+        LeftOutFiles.PutBack();
         LoadPackages();
         _starting = false;
         SetupFileSystemWatcher();
@@ -794,6 +796,8 @@ public partial class MainWindowViewModel : ObservableObject {
         try {
             UpdateLoaderState();
             if (BuildsForConsole && !await PrepareConsoleBuild()) return;
+            await AskAboutConflicts();
+            using var leftOut = LeaveOutFiles();
             if (BuildsForConsole) await AskForPnachPlugin();
             if (_hasIrxLoader && BuildDir == null) {
                 AppendConsole("[ERROR] ISO path not set or doesn't exist. With the IRX patch, mods are built beside the ISO.");
@@ -1021,6 +1025,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await PublishToIsoFolder();
             if (BuildsForConsole)
                 ConsoleFolder.Check(BuildDir!);
+            leftOut.Dispose();
 
             buildTimer.Stop();
             ParallelLogger.Log($"[INFO] Finished Building in {Math.Round((double)buildTimer.ElapsedMilliseconds / 1000, 2)}s!");
@@ -1035,6 +1040,7 @@ public partial class MainWindowViewModel : ObservableObject {
         finally {
             IsBuildEnabled = true;
             IsUiEnabled = true;
+            UpdateDependencies();
         }
     }
 
@@ -1340,7 +1346,59 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.needsLoader;
 
-    private List<Conflict> FindConflicts() => Dependencies.FindConflicts(_allPackages.Where(IsInUse).ToList());
+    private List<Conflict> FindAllConflicts() => Dependencies.FindConflicts(_allPackages.Where(IsInUse).ToList(), PackageDirOf);
+
+    private List<Conflict> FindConflicts() {
+        var conflicts = FindAllConflicts();
+        var leftOut = FindLeftOut(conflicts);
+        return conflicts.Where(conflict => !leftOut.Any(other => other.Covers(conflict))).ToList();
+    }
+
+    private List<Conflict> FindLeftOut(List<Conflict> conflicts) => conflicts.Where(conflict => FindAnswer(conflict)?.leaveOut == true).ToList();
+
+    private ConflictAnswer? FindAnswer(Conflict conflict) {
+        var wanted = MakeAnswer(conflict, true);
+        return Config.conflictAnswers.FirstOrDefault(answer => (answer.game, answer.package, answer.other, answer.file) == (wanted.game, wanted.package, wanted.other, wanted.file));
+    }
+
+    private ConflictAnswer MakeAnswer(Conflict conflict, bool leaveOut) => new() { game = SelectedGame, package = Dependencies.KeyOf(conflict.Package), other = Dependencies.KeyOf(conflict.Other), file = (conflict.File ?? "").Replace('\\', '/').ToLowerInvariant(), leaveOut = leaveOut };
+
+    private void SaveAnswers(List<Conflict> conflicts, bool leaveOut) {
+        foreach (var conflict in conflicts) {
+            if (FindAnswer(conflict) is { } old) Config.conflictAnswers.Remove(old);
+            Config.conflictAnswers.Add(MakeAnswer(conflict, leaveOut));
+        }
+        UpdateConfig();
+        UpdateDependencies();
+    }
+
+    private async Task AskAboutConflicts() {
+        if (_dialogService == null) return;
+        var conflicts = FindConflicts().Where(conflict => conflict.File != null && FindAnswer(conflict) == null).ToList();
+        if (conflicts.Count > 0) SaveAnswers(conflicts, await AskToLeaveOut(conflicts, "\n\nIf you say no, the build goes on with these files and Aemulus doesn't ask again. To change that later, click the orange text under the mod."));
+    }
+
+    private async Task<bool> AskToLeaveOut(List<Conflict> conflicts, string ending = "") {
+        var files = conflicts.GroupBy(conflict => (conflict.Other, conflict.File)).Select(group => $"{group.Key.File} in {group.Key.Other.name} conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).Distinct().ToList())}{string.Concat(group.Select(conflict => conflict.Reason.TrimEnd('.')).Where(reason => reason != "").Distinct().Select(reason => $".\n{reason}"))}.").ToList();
+        return await _dialogService!.ShowNotification($"{string.Join("\n\n", files)}\n\nLeave {(files.Count == 1 ? "this file" : "these files")} out of your builds while both mods are on? The rest of the mod stays on, and its package isn't changed. To undo it, right-click the mod and pick Use Left Out Files.{ending}", false);
+    }
+
+    private static string JoinNames(List<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+
+    private LeftOutFiles LeaveOutFiles() {
+        var leftOut = FindLeftOut(FindAllConflicts());
+        foreach (var group in leftOut.GroupBy(conflict => (conflict.Other, conflict.File)))
+            ParallelLogger.Log($"[INFO] Leaving out {group.Key.File} from {group.Key.Other.name}, because it conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).ToList())}");
+        return LeftOutFiles.Take(leftOut.Select(conflict => (PackageDirOf(conflict.Other), conflict.File!)).Distinct());
+    }
+
+    [RelayCommand]
+    private void UseLeftOutFiles() {
+        var leftOut = FindLeftOut(FindAllConflicts()).Where(conflict => conflict.Other == SelectedPackage).ToList();
+        if (leftOut.Count == 0) return;
+        SaveAnswers(leftOut, false);
+        AppendConsole($"[INFO] {SelectedPackage!.name} uses all its files again. Build to apply it.");
+    }
 
     private void UpdateDependencies() {
         var conflicts = FindConflicts();
@@ -1358,7 +1416,7 @@ public partial class MainWindowViewModel : ObservableObject {
             foreach (var check in FindUnmetDependencies(package))
                 ParallelLogger.Log($"[WARNING] {package.name} needs {check.Name}, which is {check.Problem}. It may not work{(check.Package == null && IsWebLink(check.Dependency.link) ? $". You can get it at {check.Dependency.link}" : "")}");
         foreach (var conflict in FindConflicts())
-            ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $" ({conflict.Reason})")}. Turn one of them off, or they may not work");
+            ParallelLogger.Log($"[WARNING] {conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $" ({conflict.Reason})")}. {(conflict.File == null ? "Turn one of them off, or they may not work" : $"They may not work, because of {conflict.File} in {conflict.Other.name}. Click the orange text under the mod to leave it out")}");
     }
 
     private void ShowDescription() {
@@ -1371,6 +1429,10 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         AddList("Needs:", package?.depends);
         AddList("Works better with:", package?.optdepends);
+        var leftOut = FindLeftOut(FindAllConflicts()).Where(conflict => conflict.Other == package).ToList();
+        HasLeftOutFiles = leftOut.Count > 0;
+        if (HasLeftOutFiles) lines.Add("\nLeft out of builds:");
+        lines.AddRange(leftOut.Select(conflict => $"- {conflict.File}, while {conflict.Package.name} is on"));
         if (package?.conflicts?.Count > 0) lines.Add("\nConflicts with:");
         lines.AddRange((package?.conflicts ?? []).Select(conflict => $"- {new DependencyCheck(conflict, null, "").Name}{(string.IsNullOrWhiteSpace(conflict.reason) ? "" : $": {conflict.reason.Trim()}")}"));
         Description = string.Join('\n', lines.Prepend(package?.description ?? "")).Trim();
@@ -1408,6 +1470,12 @@ public partial class MainWindowViewModel : ObservableObject {
     public async Task ResolveConflicts(DisplayedMetadata package) {
         var conflicts = FindConflicts().Where(conflict => conflict.Package == package || conflict.Other == package).ToList();
         if (_dialogService == null || conflicts.Count == 0) return;
+        var fixable = conflicts.Where(conflict => conflict.File != null).ToList();
+        if (fixable.Count > 0) {
+            if (await AskToLeaveOut(fixable)) SaveAnswers(fixable, true);
+            conflicts = conflicts.Except(fixable).ToList();
+            if (conflicts.Count == 0) return;
+        }
         var others = conflicts.Select(conflict => conflict.Other).Distinct().ToList();
         var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))} now?";
         if (!await _dialogService.ShowNotification(message, false)) return;
@@ -1443,7 +1511,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (_dialogService == null || Config.p3fConfig?.pnachPluginDeclined == true) return;
             var names = mods.Select(mod => _allPackages.FirstOrDefault(package => PackageDirOf(package) == mod)?.name ?? Path.GetFileName(mod)).ToList();
             if (names.Count > MaxNamesInQuestion) names = names.Take(MaxNamesInQuestion).Append($"{names.Count - MaxNamesInQuestion} more").ToList();
-            var question = $"{(names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}")} {(names.Count == 1 ? "has a pnach, which a PS2 only applies" : "have a pnach, which a PS2 only applies")} with {PnachPlugin.PackageName}. {(plugin == null ? "Install it now?" : "Turn it on now?")}\n\nIf you say no, the build goes on without those pnach files. To be asked again, untick Console Build in config and tick it again.";
+            var question = $"{JoinNames(names)} {(names.Count == 1 ? "has a pnach, which a PS2 only applies" : "have a pnach, which a PS2 only applies")} with {PnachPlugin.PackageName}. {(plugin == null ? "Install it now?" : "Turn it on now?")}\n\nIf you say no, the build goes on without those pnach files. To be asked again, untick Console Build in config and tick it again.";
             var isWanted = await _dialogService.ShowNotification(question, false);
             Config.p3fConfig ??= new ConfigP3F();
             Config.p3fConfig.pnachPluginDeclined = !isWanted;

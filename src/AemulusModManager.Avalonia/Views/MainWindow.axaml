@@ -408,6 +408,9 @@
                                             <MenuItem Header="Use Original IRX" Command="{Binding UseOriginalIrxCommand}" IsVisible="{Binding HasRebuiltIrx}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
                                             </MenuItem>
+                                            <MenuItem Header="Use Left Out Files" Command="{Binding UseLeftOutFilesCommand}" IsVisible="{Binding HasLeftOutFiles}">
+                                                <MenuItem.Icon><i:Icon Value="fa-solid fa-rotate-left" FontSize="14"/></MenuItem.Icon>
+                                            </MenuItem>
                                             <Separator/>
                                             <MenuItem Header="Hide Package" Command="{Binding HidePackageCommand}" IsVisible="{Binding !SelectedPackage.hidden, FallbackValue=False}">
                                                 <MenuItem.Icon><i:Icon Value="fa-solid fa-eye-slash" FontSize="14"/></MenuItem.Icon>
@@ -444,7 +447,7 @@
                                                         <Button Content="{Binding dependencyWarning}" Classes="IrxWarning" IsVisible="{Binding dependencyWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                                 ToolTip.Tip="A mod this one needs isn't there or isn't in use. Click to see what you can do" Click="DependencyWarning_Click" />
                                                         <Button Content="{Binding conflictWarning}" Classes="IrxWarning" IsVisible="{Binding conflictWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                                ToolTip.Tip="These mods don't work together. Click to turn one of them off" Click="ConflictWarning_Click" />
+                                                                ToolTip.Tip="These mods don't work together. Click to see what you can do" Click="ConflictWarning_Click" />
                                                         <Button Content="{Binding irxWarning}" Classes="IrxWarning" IsVisible="{Binding irxWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                                 ToolTip.Tip="This mod's IRX doesn't work with the installed loader. Click to fix it" Click="IrxProblem_Click" />
                                                     </StackPanel>
