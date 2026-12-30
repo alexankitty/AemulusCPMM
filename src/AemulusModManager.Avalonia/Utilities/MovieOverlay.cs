@@ -32,6 +32,7 @@ public class MovieOverlay {
     }
 
     public const string LayerName = "movie_layer.json";
+    private const string WindowsFolder = "windows";
 
     public static void Update(string? hostDir, string gameId, string? launcherPath, Pcsx2Folder? pcsx2, Pcsx2Game game) {
         try {
@@ -47,6 +48,8 @@ public class MovieOverlay {
     private static MovieOverlay? Find(string? hostDir, string gameId) {
         if (string.IsNullOrEmpty(hostDir)) return null;
         var folder = Path.GetFullPath(FileManagement.ResolveCase(hostDir, IrxRelease.FolderName, gameId, "movies"));
+        var windowsFolder = FileManagement.ResolveCase(folder, WindowsFolder);
+        if (OperatingSystem.IsWindows() && File.Exists(Path.Combine(windowsFolder, LayerName))) folder = windowsFolder;
         var layerPath = Path.Combine(folder, LayerName);
         if (!File.Exists(layerPath)) return null;
         try {
