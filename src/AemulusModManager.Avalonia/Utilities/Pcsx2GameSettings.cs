@@ -96,6 +96,10 @@ public static class Pcsx2GameSettings {
         ini.Save();
         foreach (var message in messages)
             ParallelLogger.Log($"[INFO] PCSX2: {message}");
+        AskForRestart();
+    }
+
+    public static void AskForRestart() {
         if (Process.GetProcesses().Any(process => process.ProcessName.Contains("pcsx2", StringComparison.OrdinalIgnoreCase)))
             ParallelLogger.Log("[INFO] Restart the game in PCSX2 to apply the settings");
     }

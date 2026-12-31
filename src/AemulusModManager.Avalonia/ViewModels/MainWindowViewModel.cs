@@ -643,6 +643,7 @@ public partial class MainWindowViewModel : ObservableObject {
             depends = m.depends,
             optdepends = m.optdepends,
             conflicts = m.conflicts,
+            incompatibleCheats = m.incompatibleCheats,
             irxSource = m.irxSource,
             platform = m.platform
         };
@@ -894,6 +895,7 @@ public partial class MainWindowViewModel : ObservableObject {
             await AskAboutConflicts();
             using var leftOut = LeaveOutFiles();
             if (BuildsForConsole) await AskForPnachPlugin();
+            else await AskAboutCheats();
             if (_hasIrxLoader && BuildDir == null) {
                 AppendConsole("[ERROR] ISO path not set or doesn't exist");
                 if (_dialogService != null)
@@ -1545,6 +1547,34 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<bool> AskToLeaveOut(List<Conflict> conflicts) {
         var files = conflicts.GroupBy(conflict => (conflict.Other, conflict.File)).Select(group => $"{group.Key.File} in {group.Key.Other.name} conflicts with {JoinNames(group.Select(conflict => conflict.Package.name).Distinct().ToList())}{string.Concat(group.Select(conflict => conflict.Reason.TrimEnd('.')).Where(reason => reason != "").Distinct().Select(reason => $"\n{reason}"))}").ToList();
         return await _dialogService!.ShowNotification($"{string.Join("\n\n", files)}\n\nLeave {(files.Count == 1 ? "it" : "them")} out while both are on?", false, "File Conflict");
+    }
+
+    private async Task AskAboutCheats() {
+        var used = _allPackages.Where(IsInUse).ToList();
+        if (_dialogService == null || IrxRelease.GameIdOf(SelectedGame) == null || used.All(package => (package.incompatibleCheats ?? []).Count == 0) || FindPcsx2() is not { } pcsx2) return;
+        ConflictAnswer MakeAnswer(IncompatibleCheat cheat, DisplayedMetadata package) => new() { game = SelectedGame, package = Dependencies.KeyOf(package), other = "PCSX2", file = cheat.Name.ToLowerInvariant() };
+        bool IsKept(IncompatibleCheat cheat) => cheat.Packages.Select(package => MakeAnswer(cheat, package)).All(wanted => Config.conflictAnswers.Any(answer => (answer.game, answer.package, answer.other, answer.file) == (wanted.game, wanted.package, wanted.other, wanted.file)));
+        string Describe(IncompatibleCheat cheat) => $"{cheat.Name} in PCSX2 is incompatible with {JoinNames(cheat.Packages.Select(package => package.name).ToList())}";
+        try {
+            var installed = new Pcsx2Cheats(pcsx2, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, FolderOr(CheatsPath, pcsx2.Cheats), FolderOr(PatchesPath, pcsx2.Patches), used.Select(PackageDirOf));
+            var found = installed.FindIncompatible(used);
+            foreach (var cheat in found.Where(IsKept)) ParallelLogger.Log($"[WARNING] {Describe(cheat)}");
+            var cheats = found.Where(cheat => !IsKept(cheat)).ToList();
+            if (cheats.Count == 0) return;
+            var (files, labels) = (cheats.Where(cheat => cheat.File != null).Select(cheat => cheat.Name).Distinct().ToList(), cheats.Where(cheat => cheat.File == null).Select(cheat => cheat.Name).ToList());
+            var question = labels.Count == 0 ? "Remove?" : files.Count == 0 ? "Turn off?" : $"Remove {JoinNames(files)} and turn off {JoinNames(labels)}?";
+            var problems = cheats.Select(Describe).Distinct().ToList();
+            var message = problems.Count == 1 ? $"{problems[0]}. {question}" : $"{string.Join('\n', problems)}\n\n{question}";
+            if (await _dialogService.ShowNotification(message, false, problems.Count == 1 ? "Incompatible Cheat" : "Incompatible Cheats")) {
+                installed.Remove(cheats);
+                return;
+            }
+            Config.conflictAnswers.AddRange(cheats.SelectMany(cheat => cheat.Packages.Select(package => MakeAnswer(cheat, package))));
+            UpdateConfig();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't change the cheats in PCSX2 ({ex.Message})");
+        }
     }
 
     private static string JoinNames(List<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
@@ -2736,6 +2766,7 @@ public partial class MainWindowViewModel : ObservableObject {
             window.ResultMetadata.depends = SelectedPackage.depends;
             window.ResultMetadata.optdepends = SelectedPackage.optdepends;
             window.ResultMetadata.conflicts = SelectedPackage.conflicts;
+            window.ResultMetadata.incompatibleCheats = SelectedPackage.incompatibleCheats;
             window.ResultMetadata.irxSource = SelectedPackage.irxSource;
             try {
                 using var stream = File.Create(xmlPath);

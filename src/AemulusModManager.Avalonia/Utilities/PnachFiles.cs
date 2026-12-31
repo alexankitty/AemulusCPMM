@@ -71,6 +71,12 @@ public class PnachFiles {
         return Labels.Any(entry => entry.Value == label) ? $"{label} {name}" : label;
     }
 
+    public static bool IsInstalled(string file) => file.EndsWith(Suffix, StringComparison.OrdinalIgnoreCase);
+
+    public static IEnumerable<string> LabelsIn(string file) => File.ReadLines(file).Select(LabelOf).OfType<string>();
+
+    public static bool HasUnlabelled(string file) => File.ReadLines(file).TakeWhile(line => LabelOf(line) == null).Any(IsPatch);
+
     private static string? LabelOf(string line) {
         var match = Regex.Match(line, @"^\s*\[(.+)\]\s*(//.*)?$");
         return match.Success ? match.Groups[1].Value : null;

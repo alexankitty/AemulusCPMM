@@ -303,10 +303,12 @@ public class Metadata {
     [XmlArrayItem("package")] public List<Dependency>? depends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? optdepends { get; set; }
     [XmlArrayItem("package")] public List<Dependency>? conflicts { get; set; }
+    [XmlArrayItem("cheat")] public List<string>? incompatibleCheats { get; set; }
 
     public bool ShouldSerializedepends() => depends?.Count > 0;
     public bool ShouldSerializeoptdepends() => optdepends?.Count > 0;
     public bool ShouldSerializeconflicts() => conflicts?.Count > 0;
+    public bool ShouldSerializeincompatibleCheats() => incompatibleCheats?.Count > 0;
 }
 
 public class Dependency {
@@ -353,6 +355,7 @@ public class DisplayedMetadata : ObservableObject {
     public List<Dependency>? depends { get; set; }
     public List<Dependency>? optdepends { get; set; }
     public List<Dependency>? conflicts { get; set; }
+    public List<string>? incompatibleCheats { get; set; }
     public string problems { get => _problems; set => SetProperty(ref _problems, value); }
     public string irxWarning { get; set; } = "";
     public IrxProblem irxProblem { get; set; }

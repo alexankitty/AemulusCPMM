@@ -152,6 +152,18 @@ In `Package.xml`, for any game:
 * `fix` is what Aemulus offers for that file: `remove` leaves it out of builds (default), `disable` turns the mod off, `none` ignores it.
 * `Use Left Out Files` in the right-click menu brings a left out file back.
 
+Cheats and patches in PCSX2 that the mod is incompatible with (Persona 3 FES):
+
+```xml
+<incompatibleCheats>
+  <cheat>94A82AAA_OldWidescreen.pnach</cheat>
+  <cheat>Widescreen 16:9</cheat>
+</incompatibleCheats>
+```
+
+* It's the name of a pnach file, or the name of a cheat or patch in PCSX2.
+* Aemulus offers to remove the file or turn the cheat off. Removed files go to a backup folder, shown in the log.
+
 # PCSX2 (Persona 3 FES)
 | Folder in a package | Goes to | Turned on in PCSX2 |
 |---|---|---|
