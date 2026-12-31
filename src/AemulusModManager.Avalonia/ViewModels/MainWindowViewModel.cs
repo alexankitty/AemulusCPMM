@@ -1243,7 +1243,7 @@ public partial class MainWindowViewModel : ObservableObject {
         _checkedLoader = true;
         try {
             if (await IrxDownload.FindNewest(Config.p3fConfig?.irxLoaderUrl) is not { Version: not "" } newest || newest.Version == Config.p3fConfig?.irxLoaderSkipped || loader.Version != "" && !PackageVersion.IsNewer(newest.Version, loader.Version)) return;
-            if (await _dialogService.ShowNotification($"PS2-IRX-ME {newest.Version} is out.\n\nUpdate?", false, "IRX Loader")) {
+            if (await _dialogService.ShowNotification($"A new version of ps2-irx-me is available.\n{(loader.Version == "" ? "Unknown" : loader.Version)} → {newest.Version}\nUpdate?", false, "IRX Loader")) {
                 await InstallIrxLoader(true);
                 return;
             }
