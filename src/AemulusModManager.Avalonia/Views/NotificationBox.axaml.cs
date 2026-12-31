@@ -19,7 +19,7 @@ public partial class NotificationBox : Window {
         foreach (var prop in dialogVm.AccentProps) {
             this.Resources[prop] = dialogVm.GetType().GetProperty(prop)?.GetValue(dialogVm);
         }
-        Notification.Text = message;
+        Notification.Source = message;
         Title = title ?? Title;
         if (ok) {
             OkButton.IsVisible = true;

@@ -281,7 +281,7 @@ public class PackageUpdater {
         HasAnswered = HasNoFile = true;
         ParallelLogger.Log($"[INFO] {name} has no installable file");
         if (await _dialogService.ShowNotification($"{name} has no installable file.\n\nOpen its page?", false, title))
-            Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            WebPage.Open(link);
         return false;
     }
 

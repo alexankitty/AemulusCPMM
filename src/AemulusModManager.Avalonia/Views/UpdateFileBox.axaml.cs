@@ -1,9 +1,9 @@
 using System.Collections.Generic;
-using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Octokit;
 using AemulusModManager.Avalonia.ViewModels;
+using AemulusModManager.Utilities;
 
 namespace AemulusModManager.Avalonia.Views;
 
@@ -69,7 +69,7 @@ public partial class UpdateFileBox : Window {
 
     private void PageButton_Click(object? sender, RoutedEventArgs e) {
         ChosenFileUrl = Page;
-        Process.Start(new ProcessStartInfo(Page!) { UseShellExecute = true });
+        WebPage.Open(Page);
         Close();
     }
 

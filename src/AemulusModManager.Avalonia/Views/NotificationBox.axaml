@@ -5,6 +5,7 @@
         CanResize="False" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Background="#121212" xmlns:vm="using:AemulusModManager.Avalonia.ViewModels" xmlns:conv="clr-namespace:AemulusModManager.Avalonia.Converters"
+        xmlns:controls="using:AemulusModManager.Avalonia.Controls"
         x:DataType="vm:DialogWindowViewModel"
         >
         <Window.Resources>
@@ -40,7 +41,7 @@
                 </Style>
         </Window.Styles>
     <Grid RowDefinitions="3*,Auto">
-        <TextBlock x:Name="Notification" Padding="20" Foreground="White"
+        <controls:LinkTextBlock x:Name="Notification" Padding="20" Foreground="White"
                    TextAlignment="Center" VerticalAlignment="Center"
                    TextWrapping="WrapWithOverflow" FontSize="15" Grid.Row="0"/>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right"

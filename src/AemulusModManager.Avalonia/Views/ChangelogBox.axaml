@@ -3,6 +3,7 @@
         xmlns:aem="using:AemulusModManager"
         xmlns:util="using:AemulusModManager.Utilities"
         xmlns:conv="using:AemulusModManager.Avalonia.Converters"
+        xmlns:controls="using:AemulusModManager.Avalonia.Controls"
         x:Class="AemulusModManager.Avalonia.Views.ChangelogBox"
         Title="Changelog" Width="600"
         CanResize="False" SizeToContent="Height"
@@ -34,12 +35,12 @@
                                         <DataTemplate x:DataType="aem:GameBananaItemUpdateChange">
                                             <Grid ColumnDefinitions="100,*">
                                                 <TextBlock Text="{Binding Category}" Foreground="{Binding Category, Converter={StaticResource CategoryColourConverter}}" TextWrapping="Wrap" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Text}" Foreground="White" TextWrapping="Wrap" />
+                                                <controls:LinkTextBlock Grid.Column="1" Source="{Binding Text}" Foreground="White" TextWrapping="Wrap" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Text="{Binding ShownText}" IsVisible="{Binding HasText}" Foreground="White" TextWrapping="Wrap" />
+                                <controls:LinkTextBlock Source="{Binding ShownText}" IsVisible="{Binding HasText}" Foreground="White" TextWrapping="Wrap" />
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

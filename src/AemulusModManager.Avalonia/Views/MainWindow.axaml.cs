@@ -412,16 +412,18 @@ public partial class MainWindow : Window {
         await new NotificationBox(dialogService.DialogWindow, registered ? "Protocol registered! You may now use 1-Click Install links." : "The protocol couldn't be registered. Check log for details").ShowDialog(owner);
     }
 
+    private void Link_Click(object? sender, RoutedEventArgs e) => WebPage.Open((sender as Control)?.DataContext is DisplayedMetadata package ? package.link : null);
+
     private void SetupGuide_Click(object? sender, PointerPressedEventArgs e) {
-        try { Process.Start(new ProcessStartInfo("https://gamebanana.com/tuts/13379") { UseShellExecute = true }); } catch { }
+        WebPage.Open("https://gamebanana.com/tuts/13379");
     }
 
     private void SupportTekka_Click(object? sender, PointerPressedEventArgs e) {
-        try { Process.Start(new ProcessStartInfo("https://ko-fi.com/tekka") { UseShellExecute = true }); } catch { }
+        WebPage.Open("https://ko-fi.com/tekka");
     }
 
     private void SupportMe_Click(object? sender, PointerPressedEventArgs e) {
-        try { Process.Start(new ProcessStartInfo("https://ko-fi.com/alexankitty") { UseShellExecute = true }); } catch { }
+        WebPage.Open("https://ko-fi.com/alexankitty");
     }
 
     private async void ConfigButton_Click(object? sender, RoutedEventArgs e) {
@@ -712,7 +714,7 @@ public partial class MainWindow : Window {
 
     private void Homepage_Click(object? sender, RoutedEventArgs e) {
         if (sender is Button btn && btn.Tag is GameBananaRecord record && record.Link != null) {
-            Process.Start(new ProcessStartInfo(record.Link.ToString()) { UseShellExecute = true });
+            WebPage.Open(record.Link.ToString());
         }
     }
 

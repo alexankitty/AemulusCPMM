@@ -1778,13 +1778,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task<bool> GetMod(Need need, bool turnOn) {
         if (need.Action == Need.OpenPage) {
-            var link = need.Check.Package == null ? need.Link : need.UpdateLink;
-            try {
-                Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
-            }
-            catch (Exception ex) {
-                AppendConsole($"[ERROR] Couldn't open {link}: {ex.Message}");
-            }
+            WebPage.Open(need.Check.Package == null ? need.Link : need.UpdateLink);
             return false;
         }
         var updater = new PackageUpdater(_dialogService!) { DeleteOldVersions = DeleteOldVersions, ShowNotes = false, IsConfirmed = true };

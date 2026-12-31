@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:AemulusModManager.Avalonia.ViewModels"
         xmlns:conv="using:AemulusModManager.Avalonia.Converters"
+        xmlns:controls="using:AemulusModManager.Avalonia.Controls"
         xmlns:asyncImageLoader="using:AsyncImageLoader"
         xmlns:i="https://github.com/projektanker/icons.avalonia"
         mc:Ignorable="d" d:DesignWidth="1080" d:DesignHeight="720"
@@ -145,6 +146,26 @@
         </Style>
         <Style Selector="DataGridRow:not(:selected) TextBlock.Problems">
             <Setter Property="Foreground" Value="{DynamicResource AppWarning}" />
+        </Style>
+
+        <Style Selector="Button.Link">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.Link /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.Link > TextBlock">
+            <Setter Property="Foreground" Value="#0bb4c8" />
+        </Style>
+        <Style Selector="DataGridRow:selected Button.Link > TextBlock">
+            <Setter Property="Foreground" Value="{Binding $parent[DataGridCell].Foreground}" />
+        </Style>
+        <Style Selector="Button.Link:pointerover > TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
         </Style>
 
         <Style Selector="Border.ModBox">
@@ -504,10 +525,18 @@
                                                             Binding="{Binding shownVersion}" Width="90"
                                                             CanUserResize="True"
                                                             IsReadOnly="True" />
-                                        <DataGridTextColumn Header="Link"
-                                                            Binding="{Binding link, Converter={StaticResource UrlConverter}}" Width="110"
-                                                            CanUserResize="True"
-                                                            IsReadOnly="True" Foreground="#0bb4c8"/>
+                                        <DataGridTemplateColumn Header="Link" Width="110"
+                                                                CanUserResize="True"
+                                                                IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Button Classes="Link" Click="Link_Click" ToolTip.Tip="{Binding link}"
+                                                            IsVisible="{Binding link, Converter={StaticResource StringNotEmptyToVisibleConverter}}">
+                                                        <TextBlock Text="{Binding link, Converter={StaticResource UrlConverter}}" />
+                                                    </Button>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                     </DataGrid.Columns>
                                 </DataGrid>
 
@@ -662,7 +691,7 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <TextBlock Text="{Binding Description}"
+                                        <controls:LinkTextBlock Source="{Binding Description}"
                                                    Foreground="{DynamicResource AppFg}"
                                                    TextWrapping="Wrap"
                                                    FontSize="14" />
