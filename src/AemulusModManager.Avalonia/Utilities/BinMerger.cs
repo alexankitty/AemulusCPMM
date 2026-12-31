@@ -695,7 +695,7 @@ public static class binMerge {
                 }
                 foreach (var file in Directory.GetFiles(modDir)) {
                     var ext = Path.GetExtension(file).ToLower();
-                    if (ext != ".elf" && ext != ".iso" && !(game == "Persona 3 FES" && IsDiscFile(file)))
+                    if (ext is not (".elf" or ".iso" or ".chd") && !(game == "Persona 3 FES" && IsDiscFile(file)))
                         File.Delete(file);
                 }
             }

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using AemulusModManager.Utilities.Chd;
 using DiscUtils.Iso9660;
 using DiscUtils.Streams;
 
@@ -9,13 +10,15 @@ namespace AemulusModManager.Utilities;
 public static class DiscFiles {
     private const int CvmHeaderSize = 0x1800;
 
+    public static Stream Open(string path) => ChdStream.IsChd(path) ? new ChdStream(path) : File.OpenRead(path);
+
     public static int Extract(string isoPath, string outputDir, Func<string, bool> isWanted) {
-        using var stream = File.OpenRead(isoPath);
+        using var stream = Open(isoPath);
         return Extract(stream, outputDir, isWanted);
     }
 
     public static int ExtractCvm(string isoPath, string cvmName, string outputDir, Func<string, bool> isWanted) {
-        using var stream = File.OpenRead(isoPath);
+        using var stream = Open(isoPath);
         using var disc = new CDReader(stream, true);
         var name = disc.GetFiles(@"\").FirstOrDefault(file => ToRelativePath(file).Equals(cvmName, StringComparison.OrdinalIgnoreCase));
         if (name == null) return 0;

@@ -30,6 +30,8 @@ Linux: `xdg-utils` for 1-Click Install links, `wine` for packages that only have
 
 Windows: A not broken OS, idk.
 
+Game discs can be `.iso` or `.chd` files.
+
 
 # Bug Testing
 Welcome partner, you're in for a wild ride of testing this software. I don't have the time and energy to test every single use-case so I am counting on you to report issues to me along with the steps to reproduce them so I can take a look and get it fixed. 
