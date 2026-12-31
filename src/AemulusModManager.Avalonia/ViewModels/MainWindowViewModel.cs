@@ -104,7 +104,8 @@ public partial class MainWindowViewModel : ObservableObject {
     private string? BootElf => _hasIrxLoader ? null : ElfPath;
     private string StagingDir => Path.Combine(_dataDir, "Build");
     private string _fileStats = "";
-    [ObservableProperty] private bool _bottomUpPriority;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PriorityLabel))] private bool _bottomUpPriority;
+    public string PriorityLabel => BottomUpPriority ? "higher priority ▼" : "higher priority ▲";
     [ObservableProperty] private bool _hasPackageSettings;
     [ObservableProperty] private bool _hasIrxSource;
     [ObservableProperty] private bool _hasRebuiltIrx;
@@ -112,7 +113,6 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private PackageMenu _menu = new([], "");
     public IReadOnlyList<DisplayedMetadata> SelectedPackages { get; set; } = [];
     public Action<IReadOnlyList<DisplayedMetadata>>? SelectPackages;
-    [ObservableProperty] private string _priorityLabel = "higher priority ▲";
     public ObservableCollection<LogEntry> ConsoleEntries { get; } = new();
     [ObservableProperty] private string _description = "";
     [ObservableProperty] private List<ModBox> _modBoxes = [];
@@ -271,7 +271,6 @@ public partial class MainWindowViewModel : ObservableObject {
         }
 
         BottomUpPriority = Config.bottomUpPriority;
-        PriorityLabel = BottomUpPriority ? "higher priority ▲" : "higher priority ▼";
         DarkMode = Config.darkMode;
         ShowHiddenPackages = Config.showHiddenPackages;
         if (!string.IsNullOrEmpty(Config.game))
@@ -729,7 +728,6 @@ public partial class MainWindowViewModel : ObservableObject {
     [RelayCommand]
     private void SwapPriority() {
         BottomUpPriority = !BottomUpPriority;
-        PriorityLabel = BottomUpPriority ? "higher priority ▲" : "higher priority ▼";
         UpdateConfig();
         AppendConsole($"[INFO] Priority set to {(BottomUpPriority ? "bottom-up" : "top-down")}");
     }
