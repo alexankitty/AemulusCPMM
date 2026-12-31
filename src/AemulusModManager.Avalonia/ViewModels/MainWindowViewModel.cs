@@ -1398,10 +1398,6 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task RebuildIrxOf(DisplayedMetadata package) {
         if (_dialogService == null || IrxRelease.GameIdOf(SelectedGame) is not { } gameId) return;
-        if (!OperatingSystem.IsLinux()) {
-            await _dialogService.ShowNotification("Only works on Linux.", true, "Rebuild IRX");
-            return;
-        }
         if (IrxBuilder.ParseSource(package.irxSource) is not { } source) {
             await _dialogService.ShowNotification($"Invalid IRX source: {package.irxSource}", true, "Rebuild IRX");
             return;
@@ -1410,10 +1406,9 @@ public partial class MainWindowViewModel : ObservableObject {
             await _dialogService.ShowNotification("Install the IRX loader first.", true, "Rebuild IRX");
             return;
         }
-        var needsToolchain = IrxBuilder.FindToolchain() == null;
         var isUnbuilt = IsUnbuilt(package);
         var title = isUnbuilt ? "Build IRX" : "Rebuild IRX";
-        var question = $"{(isUnbuilt ? "Build" : "Rebuild")} {package.name} from {source.Address}? Only if you trust its author.{(needsToolchain ? "\n\nDownloads the PS2 compiler (275 MB, 700 MB unpacked)." : "")}";
+        var question = $"{(isUnbuilt ? "Build" : "Rebuild")} {package.name} from {source.Address}? Only if you trust its author.";
         if (!await _dialogService.ShowNotification(question, false, title)) return;
 
         IsUiEnabled = false;
@@ -1426,25 +1421,18 @@ public partial class MainWindowViewModel : ObservableObject {
             var folders = await Task.Run(() => {
                 var folder = IrxBuilder.PrepareSource(source, PackageDirOf(package), download, workDir);
                 if (unbuilt.Count > 0) return unbuilt.Select(plugin => (Plugin: (string?)plugin, Folder: IrxBuilder.FindSource(plugin, unbuilt.Count == 1, folder, workDir))).ToList();
-                if (plugins.Count == 0) return IrxBuilder.FindPlugins(folder, workDir).Select(found => (Plugin: (string?)null, Folder: found)).ToList();
+                if (plugins.Count == 0) return IrxBuilder.FindPlugins(source, folder, workDir).Select(found => (Plugin: (string?)null, Folder: found)).ToList() is { Count: > 0 } all ? all : throw IrxBuilder.NoSource(package.name, folder);
                 var used = plugins.Where(plugin => plugins.Count == 1 || IrxBuilder.IsIn(plugin, folder) || IrxCompatibility.Find(plugin, loader, gameId) != IrxProblem.None).DefaultIfEmpty(plugins[0]);
                 return used.Select(plugin => (Plugin: (string?)plugin, Folder: IrxBuilder.FindSource(plugin, plugins.Count == 1, folder, workDir))).ToList();
             });
-            if (folders.Count == 0) throw new InvalidDataException("no plugin in its source");
-            await PrepareSdk(workDir, loader);
-            if (needsToolchain) {
-                var archive = await DownloadWithProgress(IrxBuilder.ToolchainUrl, Path.Combine(workDir, "ps2dev.tar.gz"), "PS2 compiler");
-                AppendConsole("[INFO] Unpacking the PS2 compiler...");
-                await Task.Run(() => IrxBuilder.InstallToolchain(archive));
-                File.Delete(archive);
-            }
             await Task.Run(() => {
                 var built = folders.Select(entry => (Original: entry.Plugin, Built: IrxBuilder.Build(entry.Plugin, entry.Folder, gameId, workDir))).ToList();
-                if (built.FirstOrDefault(entry => IrxCompatibility.Find(entry.Built, loader, gameId) != IrxProblem.None) is { Built: not null } unfit)
-                    throw new InvalidDataException($"{Path.GetFileName(unfit.Built)} needs another IRX loader version");
+                foreach (var (_, file) in built.Where(entry => IrxCompatibility.Find(entry.Built, loader, gameId) != IrxProblem.None))
+                    throw new InvalidDataException($"{Path.GetFileName(file)} needs a newer {(IrxCompatibility.Find(file, loader, gameId) == IrxProblem.NeedsRebuild ? "Aemulus" : "IRX loader")}");
                 foreach (var (original, file) in built.Where(entry => !isUnbuilt))
                     RebuiltIrx.Add(original!, file);
                 if (isUnbuilt) IrxBuilder.AddTo(PluginDirOf(package), built.Select((entry, index) => (entry.Built, folders[index].Folder)));
+                IrxBuilder.RemoveOldCompiler();
             });
             AppendConsole($"[INFO] {(isUnbuilt ? "Built" : "Rebuilt")} {package.name}'s IRX");
             if (isUnbuilt) RefreshPackageList();
@@ -1463,26 +1451,6 @@ public partial class MainWindowViewModel : ObservableObject {
             HasRebuiltIrx = SelectedPackage != null && IrxFilesOf(SelectedPackage).Any(plugin => RebuiltIrx.Find(plugin) != null);
             UpdateLoaderState();
         }
-    }
-
-    private async Task PrepareSdk(string workDir, IrxRelease loader) {
-        var folder = Config.p3fConfig?.irxSdkPath ?? "";
-        if (IrxBuilder.IsSdk(folder) && !PackageVersion.IsNewer(loader.Version, IrxBuilder.VersionOf(folder))) {
-            await Task.Run(() => IrxBuilder.InstallSdk(folder));
-            return;
-        }
-        if (IrxBuilder.HasSdk && loader.Version != "" && IrxBuilder.SdkVersion == loader.Version) return;
-        foreach (var url in IrxDownload.SourcesOf(Config.p3fConfig?.irxSdkUrl, loader.Version)) {
-            try {
-                var archive = await DownloadWithProgress(url, Path.Combine(workDir, "sdk.zip"), "PS2-IRX-ME");
-                await Task.Run(() => IrxBuilder.InstallSdk(IrxBuilder.PrepareSource(new IrxSource(url, url, ""), "", archive, Directory.CreateDirectory(Path.Combine(workDir, "sdk")).FullName)));
-                return;
-            }
-            catch (HttpRequestException ex) {
-                ParallelLogger.Log($"[WARNING] Couldn't download {url} ({ex.Message})");
-            }
-        }
-        if (!IrxBuilder.HasSdk) throw new InvalidDataException("PS2-IRX-ME couldn't be downloaded");
     }
 
     private async Task<string> DownloadWithProgress(string url, string path, string name) {

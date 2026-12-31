@@ -18,6 +18,7 @@ public static class ExternalTools {
     public static string AwbUnpacker => PathOf("AWBTools", "AWB_unpacker");
     public static string AwbRepacker => PathOf("AWBTools", "AWB_repacker");
     public static string DecEboot => PathOf("deceboot", "deceboot");
+    public static string IrxCompiler => PathOf(Path.Combine("ps2-irx-me", "compiler", OperatingSystem.IsWindows() ? "windows" : "linux"), "irxme");
 
     private static string ExecutableName(string name) => OperatingSystem.IsWindows() ? $"{name}.exe" : name;
 
@@ -40,16 +41,14 @@ public static class ExternalTools {
         return Run(info, onOutput, workingDir);
     }
 
-    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null, Dictionary<string, string>? environment = null) {
+    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null, Action<string>? onError = null) {
         var info = new ProcessStartInfo(tool);
-        foreach (var (name, value) in environment ?? new())
-            info.Environment[name] = value;
         foreach (var arg in args)
             info.ArgumentList.Add(arg);
-        return Run(info, onOutput, workingDir);
+        return Run(info, onOutput, workingDir, onError);
     }
 
-    private static int Run(ProcessStartInfo info, Action<string>? onOutput, string? workingDir) {
+    private static int Run(ProcessStartInfo info, Action<string>? onOutput, string? workingDir, Action<string>? onError = null) {
         if (!IsAvailable(info.FileName)) return -1;
         var name = Path.GetFileNameWithoutExtension(info.FileName);
         info.CreateNoWindow = true;
@@ -65,7 +64,9 @@ public static class ExternalTools {
             if (!string.IsNullOrWhiteSpace(e.Data)) onOutput?.Invoke(e.Data);
         };
         process.ErrorDataReceived += (_, e) => {
-            if (!string.IsNullOrWhiteSpace(e.Data)) ParallelLogger.Log($"[WARNING] {name}: {e.Data}");
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            if (onError != null) onError(e.Data);
+            else ParallelLogger.Log($"[WARNING] {name}: {e.Data}");
         };
         try {
             process.Start();

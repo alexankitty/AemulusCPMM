@@ -44,12 +44,6 @@ public record IrxDownload(string Version, IReadOnlyList<string> Urls) {
         return archives;
     }
 
-    public static IReadOnlyList<string> SourcesOf(string? url, string version) {
-        url = string.IsNullOrWhiteSpace(url) ? DefaultUrl : url.Trim();
-        var newest = IrxBuilder.ParseSource(url)?.DownloadUrl ?? url;
-        return version != "" && RepositoryOf(url) is { } repository ? [$"https://github.com/{repository}/archive/refs/tags/v{version}.zip", newest] : [newest];
-    }
-
     private static string? RepositoryOf(string url) => Regex.Match(url, @"^https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?/?$") is { Success: true } match ? match.Groups[1].Value : null;
 
     private static HttpClient CreateClient() {

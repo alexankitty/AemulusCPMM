@@ -78,6 +78,24 @@
     <Copy SourceFiles="./deceboot/src/deceboot$(ExecutableSuffix)" DestinationFolder="$(DependenciesFolder)/deceboot" />
   </Target>
 
+  <Target Name="CopyIrxCompiler">
+    <PropertyGroup>
+      <IrxSdk>$(ModulesFolder)/ps2-irx-me/</IrxSdk>
+      <IrxCompiler Condition="'$(TargetsWindows)' == 'true'">compiler/windows</IrxCompiler>
+      <IrxCompiler Condition="'$(IrxCompiler)' == ''">compiler/linux</IrxCompiler>
+    </PropertyGroup>
+    <ItemGroup>
+      <IrxSdkFile Include="$(IrxSdk)$(IrxCompiler)/**" SubFolder="$(IrxCompiler)/" />
+      <IrxSdkFile Include="$(IrxSdk)compiler/licenses/**" SubFolder="compiler/licenses/" />
+      <IrxSdkFile Include="$(IrxSdk)compiler/LICENSE;$(IrxSdk)compiler/README.md" SubFolder="compiler/" />
+      <IrxSdkFile Include="$(IrxSdk)include/**" SubFolder="include/" />
+      <IrxSdkFile Include="$(IrxSdk)games/**/*.hpp" Exclude="$(IrxSdk)games/*/plugins/**;$(IrxSdk)games/*/test/**" SubFolder="games/" />
+      <IrxSdkFile Include="$(IrxSdk)LICENSE;$(IrxSdk)VERSION" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(IrxSdk)$(IrxCompiler)')" Text="$(IrxSdk) is missing. Run git submodule update --init --recursive first." />
+    <Copy SourceFiles="@(IrxSdkFile)" DestinationFolder="$(DependenciesFolder)/ps2-irx-me/%(IrxSdkFile.SubFolder)%(IrxSdkFile.RecursiveDir)" />
+  </Target>
+
   <!-- Master orchestrator: clean first, then build everything in order -->
   <Target Name="BuildDependencies" BeforeTargets="BeforeBuild" Condition="'$(SkipDependencies)' != 'true'"
           DependsOnTargets="CleanModulePublishFolders;
@@ -85,5 +103,6 @@
                             AddScriptFunctions;
                             BuildRdbTool;
                             BuildAWBTools;
-                            BuildDeceboot" />
+                            BuildDeceboot;
+                            CopyIrxCompiler" />
 </Project>

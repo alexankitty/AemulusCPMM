@@ -138,8 +138,6 @@ public class ConfigP3F {
     public bool pnachPluginDeclined { get; set; }
     public string irxLoaderUrl { get; set; } = "";
     public string irxLoaderSkipped { get; set; } = "";
-    public string irxSdkPath { get; set; } = "";
-    public string irxSdkUrl { get; set; } = "";
     public bool buildWarning { get; set; } = true;
     public bool buildFinished { get; set; } = true;
     public bool updateConfirm { get; set; } = true;

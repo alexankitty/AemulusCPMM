@@ -116,7 +116,7 @@ PS2 Folder/
 * `<platform>pcsx2</platform>` or `<platform>ps2</platform>` in `Package.xml` limits a mod to one of them.
 
 ## Building a mod's IRX
-Aemulus can build a mod's plugin from source, on Linux only:
+Aemulus can build a mod's plugin from source, with the compiler of [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me):
 
 ```xml
 <irxSource>source/mymod</irxSource>
@@ -126,7 +126,8 @@ Aemulus can build a mod's plugin from source, on Linux only:
 * `mymod.irx` is built from the folder `mymod`. It has to be C++ for PS2-IRX-ME 0.10.0 or newer.
 * `IRX Not Built` and `Incompatible IRX` have a button for it. So does the right-click menu, and `Use Original IRX` undoes it.
 * A zip of a plugin's repository works without a `Package.xml`.
-* It needs `g++` 13 and downloads the PS2 compiler once (275 MB), or uses the one in `PS2DEV`.
+* Headers from outside that folder have to be in the package or repository too.
+* The licences of its compiler are in `Dependencies/ps2-irx-me/compiler`.
 
 # Mods that need other mods
 In `Package.xml`, for any game:

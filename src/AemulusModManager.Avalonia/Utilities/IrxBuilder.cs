@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Formats.Tar;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using AemulusModManager.Avalonia.Utilities;
 
@@ -12,55 +11,10 @@ namespace AemulusModManager.Utilities;
 public record IrxSource(string Address, string? DownloadUrl, string Folder);
 
 public static class IrxBuilder {
-    public const string ToolchainUrl = "https://github.com/ps2dev/ps2dev/releases/download/latest/ps2dev-ubuntu-latest.tar.gz";
-    private const string ToolName = "irxme";
-    private static readonly string[] SkippedSdkFolders = { "build", "dist", "release" };
     private static readonly string[] SourceExtensions = { ".cpp", ".s" };
+    private static readonly string[] HeaderExtensions = { ".h", ".hpp", ".inc" };
 
-    private static string ToolchainDir => Path.Combine(AppPaths.DataDir, "Ps2dev");
-
-    private static string SdkDir => Path.Combine(AppPaths.DataDir, "IrxSdk");
-
-    public static bool HasSdk => IsSdk(SdkDir);
-
-    public static string? FindToolchain() => new[] { Environment.GetEnvironmentVariable("PS2DEV"), ToolchainDir }.FirstOrDefault(folder => !string.IsNullOrEmpty(folder) && File.Exists(Path.Combine(folder, "iop", "bin", "mipsel-none-elf-g++")));
-
-    public static bool IsSdk(string folder) => File.Exists(Path.Combine(folder, "include", "irxme.hpp")) && File.Exists(Path.Combine(folder, "tools", "main.cpp"));
-
-    public static void InstallToolchain(string archive) {
-        var newFolder = $"{ToolchainDir}.new";
-        if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
-        Directory.CreateDirectory(newFolder);
-        try {
-            using (var file = File.OpenRead(archive))
-            using (var content = new GZipStream(file, CompressionMode.Decompress))
-                TarFile.ExtractToDirectory(content, newFolder, true);
-            var root = new[] { newFolder }.Concat(Directory.GetDirectories(newFolder)).FirstOrDefault(folder => Directory.Exists(Path.Combine(folder, "ps2sdk"))) ?? throw new InvalidDataException("no ps2sdk folder in the download");
-            if (Directory.Exists(ToolchainDir)) Directory.Delete(ToolchainDir, true);
-            Directory.Move(root, ToolchainDir);
-        }
-        finally {
-            if (Directory.Exists(newFolder)) Directory.Delete(newFolder, true);
-        }
-    }
-
-    public static string SdkVersion => VersionOf(SdkDir);
-
-    public static string VersionOf(string sdk) => File.Exists(Path.Combine(sdk, "VERSION")) ? File.ReadAllText(Path.Combine(sdk, "VERSION")).Trim() : "";
-
-    public static void InstallSdk(string folder) {
-        if (Path.GetFullPath(folder) == SdkDir) return;
-        var tool = Path.Combine(SdkDir, ToolName);
-        var keptTool = $"{SdkDir}.tool";
-        if (File.Exists(tool) && VersionOf(folder) == SdkVersion) File.Move(tool, keptTool, true);
-        if (Directory.Exists(SdkDir)) Directory.Delete(SdkDir, true);
-        foreach (var entry in Directory.GetDirectories(folder).Where(entry => !Path.GetFileName(entry).StartsWith('.') && !SkippedSdkFolders.Contains(Path.GetFileName(entry))))
-            CopyFolder(entry, Path.Combine(SdkDir, Path.GetFileName(entry)));
-        foreach (var file in Directory.GetFiles(folder))
-            File.Copy(file, Path.Combine(SdkDir, Path.GetFileName(file)), true);
-        if (File.Exists(keptTool) && !File.Exists(tool)) File.Move(keptTool, tool);
-        File.Delete(keptTool);
-    }
+    private static string SdkVersion => File.ReadAllText(Path.Combine(AppPaths.ExeDir, "Dependencies", "ps2-irx-me", "VERSION")).Trim();
 
     public static IrxSource? ParseSource(string? text) {
         text = text?.Trim() ?? "";
@@ -72,21 +26,21 @@ public static class IrxBuilder {
     }
 
     public static string PrepareSource(IrxSource source, string package, string? archive, string workDir) {
-        var folder = package;
-        if (archive != null) {
-            folder = Path.Combine(workDir, "download");
-            if (!Archives.Extract(archive, folder)) throw new InvalidDataException("source couldn't be extracted");
-            if (Directory.GetFiles(folder).Length == 0 && Directory.GetDirectories(folder) is [var root]) folder = root;
+        var root = Path.Combine(workDir, "source");
+        if (archive == null) {
+            var used = FileManagement.ResolveCase(package, source.Folder);
+            CopyFolder(package, root, file => file.StartsWith(used + Path.DirectorySeparatorChar) || SourceExtensions.Concat(HeaderExtensions).Contains(Path.GetExtension(file).ToLowerInvariant()));
         }
-        folder = FileManagement.ResolveCase(folder, source.Folder);
-        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException($"{source.Address} isn't there");
-        var copy = Path.Combine(workDir, "source", Path.GetFileName(source.Folder.TrimEnd('/', '\\')) is { Length: > 0 } name ? name : "source");
-        CopyFolder(folder, copy);
-        return copy;
+        else {
+            if (!Archives.Extract(archive, root)) throw new InvalidDataException("source couldn't be extracted");
+            if (Directory.GetFiles(root).Length == 0 && Directory.GetDirectories(root) is [var only]) root = only;
+        }
+        var folder = FileManagement.ResolveCase(root, source.Folder);
+        return Directory.Exists(folder) ? folder : throw new DirectoryNotFoundException($"{source.Address} isn't there");
     }
 
-    public static List<string> FindPlugins(string sourceDir, string workDir) => FoldersIn(sourceDir).Select(folder => (Folder: folder, Name: PluginNameIn(folder))).Where(entry => entry.Name != "").Select(entry => {
-        if (Regex.IsMatch(Path.GetFileName(entry.Folder), @"^[\w-]+$") && (entry.Folder != sourceDir || Path.GetFileName(sourceDir) == entry.Name)) return entry.Folder;
+    public static List<string> FindPlugins(IrxSource source, string sourceDir, string workDir) => FoldersIn(sourceDir).Select(folder => (Folder: folder, Name: PluginNameIn(folder))).Where(entry => entry.Name != "").Select(entry => {
+        if (Regex.IsMatch(Path.GetFileName(entry.Folder), @"^[\w-]+$") && (entry.Folder != sourceDir || source.Folder != "" || Path.GetFileName(sourceDir) == entry.Name)) return entry.Folder;
         var folder = Path.Combine(workDir, "plugins", entry.Name);
         CopyFolder(entry.Folder, folder);
         return folder;
@@ -112,23 +66,36 @@ public static class IrxBuilder {
             CopyFolder(sourceDir, folder);
         }
         if (folder != null) return folder;
-        throw new InvalidDataException(Directory.EnumerateFiles(sourceDir, "*.c", SearchOption.AllDirectories).Any() ? $"{name} is written in C, PS2-IRX-ME needs C++" : $"no C++ source for {name}");
+        throw NoSource(name, sourceDir);
     }
+
+    public static InvalidDataException NoSource(string name, string sourceDir) => new(Directory.EnumerateFiles(sourceDir, "*.c", SearchOption.AllDirectories).Any() ? $"{name} is written in C, PS2-IRX-ME needs C++" : $"no C++ source for {name}");
 
     public static string Build(string? plugin, string folder, string gameId, string workDir) {
         var name = Path.GetFileName(folder);
-        var toolchain = FindToolchain()!;
-        var environment = new Dictionary<string, string> {
-            ["PS2DEV"] = toolchain,
-            ["PS2SDK"] = Path.Combine(toolchain, "ps2sdk"),
-            ["PATH"] = string.Join(Path.PathSeparator, Path.Combine(toolchain, "ee", "bin"), Path.Combine(toolchain, "iop", "bin"), Path.Combine(toolchain, "ps2sdk", "bin"), Environment.GetEnvironmentVariable("PATH")),
-        };
-        var tool = Path.Combine(SdkDir, ToolName);
-        if (!File.Exists(tool)) BuildTool(tool, environment);
         var output = Path.Combine(workDir, "output");
-        ParallelLogger.Log($"[INFO] Building {name} ...");
-        if (ExternalTools.Run(tool, new[] { "plugin", folder, "--game", gameId, "--out", output }, line => ParallelLogger.Log($"[INFO] {line}"), SdkDir, environment) != 0) throw new InvalidDataException($"source couldn't be compiled with PS2-IRX-ME {SdkVersion}. Check log for details");
+        foreach (var path in new[] { AppPaths.ExeDir, workDir }.Where(path => !FitsWindows(path))) throw new InvalidDataException($"{path} has letters that Windows programs can't read");
+        var missing = "";
+        void LogError(string line) {
+            if (line.StartsWith("irxme: mips")) return;
+            if (Regex.Match(line, @"fatal error: (.+): No such file") is { Success: true } match) missing = Path.GetFileName(match.Groups[1].Value);
+            ParallelLogger.Log($"[WARNING] {line}");
+        }
+        void LogWarning(string line) {
+            if (line.StartsWith("warning:")) ParallelLogger.Log($"[WARNING] {line}");
+        }
+        ParallelLogger.Log($"[INFO] Building {name} with PS2-IRX-ME {SdkVersion}...");
+        if (ExternalTools.Run(ExternalTools.IrxCompiler, new[] { "plugin", folder, "--game", gameId, "--out", output }, LogWarning, onError: LogError) != 0) throw new InvalidDataException(missing != "" ? $"{missing} isn't in its source" : "source couldn't be compiled. Check log for details");
         return IrxPlugins.Extensions.Where(extension => plugin == null || Path.GetExtension(plugin).Equals(extension, StringComparison.OrdinalIgnoreCase)).Select(extension => Path.Combine(output, name + extension)).FirstOrDefault(File.Exists) ?? throw new InvalidDataException($"source doesn't build {Path.GetFileName(plugin) ?? name}");
+    }
+
+    private static bool FitsWindows(string path) => !OperatingSystem.IsWindows() || CodePagesEncodingProvider.Instance.GetEncoding(0) is not { } letters || letters.GetString(letters.GetBytes(path)) == path;
+
+    public static void RemoveOldCompiler() {
+        foreach (var folder in new[] { "Ps2dev", "IrxSdk" }.Select(folder => Path.Combine(AppPaths.DataDir, folder)).Where(Directory.Exists)) {
+            Directory.Delete(folder, true);
+            ParallelLogger.Log($"[INFO] Removed the old compiler {folder}");
+        }
     }
 
     public static bool IsIn(string plugin, string sourceDir) => FoldersIn(sourceDir).Any(folder => Path.GetFileName(folder).Equals(Path.GetFileNameWithoutExtension(plugin), StringComparison.OrdinalIgnoreCase) && HasSource(folder));
@@ -142,20 +109,13 @@ public static class IrxBuilder {
         }
     }
 
-    private static void BuildTool(string tool, Dictionary<string, string> environment) {
-        if (ExternalTools.FindInPath("g++") is not { } compiler) throw new FileNotFoundException("g++ 13 or newer isn't installed");
-        ParallelLogger.Log("[INFO] Compiling PS2-IRX-ME's build tool...");
-        var sources = Directory.GetFiles(Path.Combine(SdkDir, "tools"), "*.cpp").Append(Path.Combine(SdkDir, "games", "games.cpp"));
-        if (ExternalTools.Run(compiler, new[] { "-std=c++23", "-O2", "-Iinclude", "-Igames", "-o", tool }.Concat(sources), null, SdkDir, environment) != 0 || !File.Exists(tool)) throw new InvalidDataException("PS2-IRX-ME's build tool couldn't be compiled with this g++");
-    }
-
     private static bool HasSource(string folder) => SourcesIn(folder).Any();
 
     private static IEnumerable<string> SourcesIn(string folder) => new[] { folder, Path.Combine(folder, "ee") }.Where(Directory.Exists).SelectMany(Directory.GetFiles).Where(file => SourceExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()));
 
-    private static void CopyFolder(string source, string target) {
+    private static void CopyFolder(string source, string target, Func<string, bool>? isUsed = null) {
         Directory.CreateDirectory(target);
-        foreach (var file in Directory.GetFiles(source, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })) {
+        foreach (var file in Directory.GetFiles(source, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Where(isUsed ?? (_ => true))) {
             var copy = Path.Combine(target, Path.GetRelativePath(source, file));
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             File.Copy(file, copy, true);

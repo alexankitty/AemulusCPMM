@@ -19,3 +19,7 @@
 [submodule "modules/rdb_tool"]
 	path = modules/rdb_tool
 	url = https://github.com/Raytwo/rdb_tool
+[submodule "modules/ps2-irx-me"]
+	path = modules/ps2-irx-me
+	url = https://github.com/Primogenitor33/ps2-irx-me
+	shallow = true
