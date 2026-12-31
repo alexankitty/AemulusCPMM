@@ -176,7 +176,7 @@ public static class PackageInstaller {
 
     private static bool IsPackage(string folder) => File.Exists(FileManagement.ResolveCase(folder, "Package.xml")) || File.Exists(FileManagement.ResolveCase(folder, "Mod.xml"));
 
-    private static string IdOf(string folder) => ReadMetadata(folder)?.id?.Trim() ?? "";
+    public static string IdOf(string folder) => ReadMetadata(folder)?.id?.Trim() ?? "";
 
     private static string VersionOf(string folder) => ReadMetadata(folder)?.version?.Trim() ?? "";
 

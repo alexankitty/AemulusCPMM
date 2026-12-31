@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using AemulusModManager.Avalonia.Utilities;
 
 namespace AemulusModManager.Utilities;
@@ -20,7 +21,17 @@ public static class BaseFiles {
         File.WriteAllText(MarkerOf(game), content);
     }
 
-    private static bool HasFiles(string game) => Directory.Exists(Path.Combine(AppPaths.OriginalDir, game)) && FileManagement.FindFiles(Path.Combine(AppPaths.OriginalDir, game), game == "Persona 1 (PSP)" ? "*.bin" : "*.bf").Length > 0;
+    private static bool HasFiles(string game) => HasFilesIn(Path.Combine(AppPaths.OriginalDir, game), game);
+
+    public static bool HasFilesIn(string folder, string game) => Directory.Exists(folder) && FileManagement.FindFiles(folder, game switch { "Persona 1 (PSP)" => "*.bin", "Persona 5 Strikers" => "*.rdb", _ => "*.bf" }).Length > 0;
+
+    public static bool IsEmpty(string game) => !Directory.Exists(Path.Combine(AppPaths.OriginalDir, game)) || Directory.EnumerateFileSystemEntries(Path.Combine(AppPaths.OriginalDir, game)).All(entry => Path.GetFileName(entry) == MarkerName);
+
+    public static string VariantOf(string game, string? language, string? version) => game switch {
+        "Persona 4 Golden" => string.IsNullOrEmpty(language) ? "data_e.cpk" : language,
+        "Persona 5 Royal (PS4)" => $"{language ?? "English"} {version ?? ">= 1.02"}",
+        _ => "this game",
+    };
 
     public static string FindProblem(string game, string variant) {
         if (!HasFiles(game)) return "Base files not found";

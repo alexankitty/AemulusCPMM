@@ -445,6 +445,7 @@ public partial class MainWindow : Window {
         };
         await configWindow.ShowDialog(this);
         ViewModel.ApplyConfigChanges(configVm);
+        if (configWindow.WantsImport) await ViewModel.ImportAemulus();
     }
 
     private async void ModEntry_Click(object? sender, RoutedEventArgs e) => await ViewModel.RunEntry(((sender as Button)?.DataContext as ModEntry)?.Run);

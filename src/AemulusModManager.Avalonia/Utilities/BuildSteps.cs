@@ -22,4 +22,5 @@ public static class BuildSteps {
     public const string Restoring = "Restoring the game's files";
     public const string FileLists = "Patching the file lists";
     public const string Unpacking = "Unpacking base files";
+    public const string Importing = "Importing";
 }

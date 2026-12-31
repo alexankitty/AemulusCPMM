@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:AemulusModManager.Avalonia.ViewModels" xmlns:conv="clr-namespace:AemulusModManager.Avalonia.Converters" x:Class="AemulusModManager.Avalonia.Views.ConfigWindow" x:DataType="vm:ConfigWindowViewModel" Title="{Binding GameTitle, StringFormat='{}{0} Config'}" Width="820" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner" Background="#121212">
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:AemulusModManager.Avalonia.ViewModels" xmlns:conv="clr-namespace:AemulusModManager.Avalonia.Converters" x:Class="AemulusModManager.Avalonia.Views.ConfigWindow" x:DataType="vm:ConfigWindowViewModel" Title="{Binding GameTitle, StringFormat='{}{0} Config'}" Width="1020" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner" Background="#121212">
   <Window.Resources>
     <conv:GameColorConverter x:Key="GameColorConverter" />
     <conv:AccentForegroundConverter x:Key="AccentForegroundConverter" />
@@ -126,6 +126,7 @@
 
       <WrapPanel Classes="Buttons" HorizontalAlignment="Center" ItemSpacing="10" LineSpacing="6" Margin="0,6">
         <Button Classes="Dark" Content="Register 1-Click Links" Click="RegisterProtocolClick" />
+        <Button Classes="Dark" Content="Import Tekka's Aemulus" Click="ImportClick" />
         <Button Classes="Dark" Content="Install/Update IRX Loader" Click="InstallIrxLoaderClick" IsVisible="{Binding ShowIrxLoader}" />
         <Button Classes="Dark" Content="Remove IRX Loader" Click="RemoveIrxLoaderClick" IsEnabled="{Binding HasIrxLoader}" IsVisible="{Binding ShowPcsx2Loader}" />
 

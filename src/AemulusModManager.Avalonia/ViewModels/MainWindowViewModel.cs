@@ -2019,11 +2019,7 @@ public partial class MainWindowViewModel : ObservableObject {
         return false;
     }
 
-    private string BaseFilesVariant => SelectedGame switch {
-        "Persona 4 Golden" => string.IsNullOrEmpty(CpkLang) ? "data_e.cpk" : CpkLang,
-        "Persona 5 Royal (PS4)" => $"{CpkLang ?? "English"} {GameVersion ?? ">= 1.02"}",
-        _ => "this game",
-    };
+    private string BaseFilesVariant => BaseFiles.VariantOf(SelectedGame, CpkLang, GameVersion);
 
     private string FindBaseFilesProblem() {
         if (SelectedGame == "Persona 5 Strikers")
@@ -2592,6 +2588,46 @@ public partial class MainWindowViewModel : ObservableObject {
         finally {
             IsBuildEnabled = true;
         }
+    }
+
+    public async Task ImportAemulus() {
+        if (_dialogService == null || await _dialogService.ShowOpenFolderDialog("Select Tekka's Aemulus Folder") is not { } folder) return;
+        const string title = "Import";
+        IsUiEnabled = IsBuildEnabled = false;
+        try {
+            var import = await Task.Run(() => AemulusImport.Open(folder, Config));
+            var problem = import == null ? $"{folder} isn't the folder of Tekka's Aemulus." : !import.HasNews ? $"Nothing new in {import.Folder}." : import.FindSpaceProblem();
+            if (problem != "") {
+                await _dialogService.ShowNotification(problem, true, title);
+                return;
+            }
+            if (!await _dialogService.ShowNotification(import!.Question, false, title)) return;
+            _progressTimer.Start();
+            await Task.Run(import.Run);
+            BuildProgress.Stop();
+            ShowImported();
+            AppendConsole("[INFO] Import finished!");
+            await _dialogService.ShowNotification(import.Report, true, title);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            AppendConsole($"[ERROR] Import failed: {ex.Message}");
+            await _dialogService.ShowNotification($"Import failed: {ex.Message}", true, title);
+        }
+        finally {
+            _progressTimer.Stop();
+            BuildProgress.Stop();
+            ShowProgress();
+            IsUiEnabled = true;
+            IsBuildEnabled = !string.IsNullOrEmpty(ModPath);
+        }
+    }
+
+    private void ShowImported() {
+        var game = Config.game;
+        BottomUpPriority = Config.bottomUpPriority;
+        if (DarkMode != Config.darkMode) ToggleDarkMode();
+        if (SelectedGame != game && GameList.Contains(game)) SelectedGame = game;
+        else ChangeGame();
     }
 
     #endregion

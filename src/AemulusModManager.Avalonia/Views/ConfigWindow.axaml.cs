@@ -18,6 +18,8 @@ public partial class ConfigWindow : Window {
     public event Func<bool, System.Threading.Tasks.Task<bool>>? IrxLoaderRequested;
     public event Func<System.Threading.Tasks.Task>? RegisterProtocolRequested;
 
+    public bool WantsImport { get; private set; }
+
     private bool _isChecked;
     private bool _isAsking;
     private readonly HashSet<string> _declinedFolders = new();
@@ -193,6 +195,12 @@ public partial class ConfigWindow : Window {
     private async void RegisterProtocolClick(object? sender, RoutedEventArgs e) {
         if (RegisterProtocolRequested != null)
             await RegisterProtocolRequested.Invoke();
+    }
+
+    private async void ImportClick(object? sender, RoutedEventArgs e) {
+        if (!await HasUsablePaths()) return;
+        WantsImport = true;
+        Close();
     }
 
     private async void InstallIrxLoaderClick(object? sender, RoutedEventArgs e) => await SetIrxLoader(true);

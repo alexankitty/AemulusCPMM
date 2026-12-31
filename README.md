@@ -42,6 +42,15 @@ Refresh checks every mod with a GameBanana or GitHub link. Right-click and `Chec
 * The old version stays as a turned off copy, unless `Delete Old Versions` is ticked.
 * Adding a mod with the same `<id>` as an installed one asks to replace it.
 
+# Moving from Tekka's Aemulus
+`Import Tekka's Aemulus` in the config window copies the packages, loadouts, settings and base files of all games. Pick the folder with its `AemulusPackageManager.exe`.
+
+* The old folder isn't changed.
+* Installed packages are skipped. A loadout with a used name gets a number.
+* A game you've already set up keeps its settings.
+* On Linux, game and output folders are found in Wine prefixes and on mounted Windows drives. Set the launchers, cheats and textures again.
+* Hidden packages stay hidden, and aren't built.
+
 # Updating from before 0.5.0 on Linux
 Reinstall a package when the console says its script is the same as the game's or another package's.
 
