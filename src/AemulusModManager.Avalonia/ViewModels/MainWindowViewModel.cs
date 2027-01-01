@@ -1965,9 +1965,10 @@ public partial class MainWindowViewModel : ObservableObject {
         var hostDir = HostDir;
         if (!BuildsForConsole && release != null && FindPcsx2() is { } pcsx2 && IrxLoader.IsOutdated(release, pcsx2)) IrxLoader.Install(release, pcsx2);
         if (string.IsNullOrEmpty(hostDir)) return release;
+        var used = _allPackages.Where(package => packages.Contains(PackageDirOf(package))).ToList();
         await Task.Run(() => {
             if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
-            IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole);
+            IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole, used);
         });
         if (BuildsForConsole) {
             BuildProgress.Begin(BuildSteps.Neutrino, NeutrinoWork);
@@ -2733,7 +2734,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var settings = ModSettings.Load(gameId);
         if (!string.IsNullOrEmpty(HostDir))
             IrxPlugins.AdoptChanges(package, gameId, HostDir, settings);
-        var window = new Views.ModSettingsWindow(new ModSettingsViewModel(package, SelectedPackage.name, SelectedGame, gameId, settings));
+        var window = new Views.ModSettingsWindow(new ModSettingsViewModel(package, SelectedPackage.name, SelectedGame, gameId, settings, _allPackages.Where(IsInUse).ToList()));
         var name = SelectedPackage.name;
         await window.ShowDialog(_dialogService.OwnerWindow);
         if (window.IsSaved)

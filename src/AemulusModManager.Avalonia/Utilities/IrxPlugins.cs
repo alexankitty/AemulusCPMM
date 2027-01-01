@@ -25,6 +25,7 @@ public static class IrxPlugins {
         public Dictionary<string, string> Lines { get; set; } = new();
         public Dictionary<string, string> Stamps { get; set; } = new();
         public Dictionary<string, SettingsFile> Settings { get; set; } = new();
+        public Dictionary<string, List<OptionChange>> Changes { get; set; } = new();
     }
 
     private record SettingsFile(string Source, string Text, bool HasOwnComments);
@@ -33,7 +34,7 @@ public static class IrxPlugins {
 
     public static bool HasPlugins(IEnumerable<string> packages, string gameId) => packages.Any(package => PackageType.Find(package, gameId).HasPlugins);
 
-    public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release, bool hasCore = true) {
+    public static void Install(List<string> packages, string gameId, string hostDir, IrxRelease? release, bool hasCore = true, IReadOnlyCollection<DisplayedMetadata>? used = null) {
         var targetDir = PrepareFolder(PrepareFolder(hostDir, IrxRelease.FolderName), gameId);
         var manifest = ReadManifest(Path.Combine(targetDir, ManifestName));
         var hasPlugins = HasPlugins(packages, gameId);
@@ -44,8 +45,17 @@ public static class IrxPlugins {
         if (release != null)
             CollectFiles(release.PluginDir, files, lines, new HashSet<string>());
         var loaderFiles = files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var package in packages.Where(package => PackageType.Find(package, gameId).HasPlugins))
-            CollectFiles(FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId), files, lines, loaderFiles);
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var descriptions = new Dictionary<string, List<DescribedFile>>();
+        foreach (var package in packages.Where(package => PackageType.Find(package, gameId).HasPlugins)) {
+            var ownLines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var folder = FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId);
+            CollectFiles(folder, files, ownLines, loaderFiles);
+            descriptions[folder] = SettingsDescription.Read(package);
+            foreach (var (plugin, line) in ownLines)
+                (lines[plugin], owners[plugin]) = (line, folder);
+        }
+        List<ActiveRule> RulesOf(string? owner, string name, bool isPlugin) => owner == null ? [] : SettingRules.Find(descriptions[owner], name, isPlugin, used ?? []);
 
         Directory.CreateDirectory(targetDir);
         var manifestPath = Path.Combine(targetDir, ManifestName);
@@ -55,13 +65,18 @@ public static class IrxPlugins {
 
         var settings = ModSettings.Load(gameId);
         AdoptChanges(files, targetDir, manifest, settings);
-        foreach (var (plugin, options) in settings.Options.Where(option => lines.ContainsKey(option.Key)))
-            lines[plugin] = $"{plugin} {options}".TrimEnd();
+        manifest.Changes.Clear();
+        foreach (var (plugin, line) in lines.ToList()) {
+            var changes = new List<OptionChange>();
+            var options = settings.FindOptions(plugin, OptionsOf(line), RulesOf(owners.GetValueOrDefault(plugin), plugin, true), changes, rule => SettingRules.Log(plugin, rule.Rule.Value == "" ? $"no {rule.Rule.Key}" : rule.Rule.Value, rule.Package));
+            if (settings.Options.ContainsKey(plugin) || changes.Count > 0) lines[plugin] = $"{plugin} {options}".TrimEnd();
+            if (changes.Count > 0) manifest.Changes[plugin] = changes;
+        }
         settings.Save();
 
         var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir);
         if (!hasCore) files.Remove(IrxRelease.CoreName);
-        CopyFiles(files, targetDir, manifest, loaderFiles, settings);
+        CopyFiles(files, targetDir, manifest, loaderFiles, settings, name => RulesOf(descriptions.Keys.FirstOrDefault(folder => files[name].StartsWith(folder + Path.DirectorySeparatorChar)), name, false));
         WriteList(listPath, before, order, after, block, lines, manifest);
 
         if (files.Count == 0 && manifest.Files.Count == 0)
@@ -182,7 +197,7 @@ public static class IrxPlugins {
 
     public static long WorkOf(List<string> packages, string gameId, IrxRelease? release) => CopySteps * packages.Select(package => FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId)).Append(release?.PluginDir ?? "").Sum(folder => BuildProgress.WorkOf(folder));
 
-    private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles, ModSettings settings) {
+    private static void CopyFiles(Dictionary<string, string> files, string targetDir, Manifest manifest, HashSet<string> loaderFiles, ModSettings settings, Func<string, List<ActiveRule>> rulesOf) {
         var installed = new Dictionary<string, string>(manifest.Files, StringComparer.OrdinalIgnoreCase);
         var stamps = new Dictionary<string, string>(manifest.Stamps, StringComparer.OrdinalIgnoreCase);
         var progress = new ProgressLog("Checking and copying IRX files") { Total = files.Values.Sum(source => new FileInfo(source).Length) };
@@ -197,7 +212,7 @@ public static class IrxPlugins {
             BuildProgress.Reach(finished);
             finished += new FileInfo(source).Length * CopySteps + BuildProgress.FileWork;
             var target = FileManagement.ResolveCase(targetDir, name);
-            if (IsSettings(name) && InstallSettings(name, source, target, manifest, settings)) {
+            if (IsSettings(name) && InstallSettings(name, source, target, manifest, settings, rulesOf(name))) {
                 WriteManifest(Path.Combine(targetDir, ManifestName), manifest);
                 installed.Remove(name);
                 continue;
@@ -274,7 +289,7 @@ public static class IrxPlugins {
             var source = files.GetValueOrDefault(name);
             var before = last != null ? new TomlFile(last.Text) : source == null ? null : ReadSettings(source);
             var now = before == null ? null : ReadSettings(target);
-            var adopted = now == null ? new List<string>() : settings.Adopt(name, before!, now);
+            var adopted = now == null ? new List<string>() : settings.Adopt(name, before!, now, source == null ? null : ReadSettings(source));
             if (adopted.Count == 0) continue;
             manifest.Settings[name] = new SettingsFile(last?.Source ?? HashOf(source!), now!.Text, last?.HasOwnComments == true || !CommentsOf(now.Text).SequenceEqual(CommentsOf(before!.Text)));
             manifest.Files[name] = HashOf(target);
@@ -284,7 +299,8 @@ public static class IrxPlugins {
 
         foreach (var line in ReadList(Path.Combine(targetDir, ListName)).Block.Select(line => line.Trim()).Where(line => !line.StartsWith('#'))) {
             if (PluginOf(line) is not { } plugin || manifest.Lines.Keys.FirstOrDefault(name => name.Equals(plugin, StringComparison.OrdinalIgnoreCase)) is not { } known || manifest.Lines[known] == line) continue;
-            settings.Options[plugin] = OptionsOf(line);
+            settings.SetOptions(plugin, OptionsOf(line), manifest.Changes.GetValueOrDefault(known) ?? []);
+            manifest.Changes.Remove(known);
             manifest.Lines[known] = line;
             isChanged = true;
             ParallelLogger.Log($"[INFO] Saved your changes to {ListName}: {line}");
@@ -292,14 +308,17 @@ public static class IrxPlugins {
         return isChanged;
     }
 
-    private static bool InstallSettings(string name, string source, string target, Manifest manifest, ModSettings settings) {
+    private static bool InstallSettings(string name, string source, string target, Manifest manifest, ModSettings settings, List<ActiveRule> rules) {
         var package = ReadSettings(source, message => $"[WARNING] Couldn't read the settings in {name} ({message})");
         if (package == null) {
             manifest.Settings.Remove(name);
             return false;
         }
         var sourceHash = HashOf(source);
-        var finished = settings.ApplyTo(name, package);
+        var defaults = SettingRules.Apply(name, package, rules);
+        var finished = settings.ApplyTo(name, defaults);
+        foreach (var (rule, usedPackage) in rules.Where(rule => finished.Find(rule.Rule.Key) is { } entry && defaults.Find(entry.Key) is { } wanted && wanted.Value.Equals(entry.Value) && !wanted.Value.Equals(package.Find(entry.Key)?.Value) && !settings.HasPicked(name, entry.Key)))
+            SettingRules.Log(name, $"{rule.Key} = {finished.Find(rule.Key)!.Value.Raw}", usedPackage);
         var wasInstalled = manifest.Files.TryGetValue(name, out var installedHash);
         TomlFile? current = null;
         if (File.Exists(target)) {
@@ -326,7 +345,7 @@ public static class IrxPlugins {
         File.Move(target + UnfinishedExtension, target, true);
         manifest.Files[name] = HashOf(target);
         manifest.Settings[name] = new SettingsFile(sourceHash, finished.Text, hasOwnComments && isUpToDate);
-        ParallelLogger.Log($"[INFO] Copied {name}{(finished.Text == package.Text ? "" : " with your settings")} to {Path.GetDirectoryName(target)}");
+        ParallelLogger.Log($"[INFO] Copied {name}{(finished.Text == defaults.Text ? "" : " with your settings")} to {Path.GetDirectoryName(target)}");
         return true;
     }
 

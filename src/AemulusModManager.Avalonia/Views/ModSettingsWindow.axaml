@@ -49,23 +49,25 @@
       <TextBlock Text="{Binding Text}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,2" />
     </DataTemplate>
     <DataTemplate DataType="vm:SwitchItem">
-      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,2">
         <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
         <CheckBox Grid.Column="1" IsChecked="{Binding IsOn}" AutomationProperties.Name="{Binding Name}" />
         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Source}" IsVisible="{Binding HasSource}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
     </DataTemplate>
     <DataTemplate DataType="vm:NumberItem">
-      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,2">
         <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
         <NumericUpDown Grid.Column="1" Value="{Binding Number}" Minimum="{Binding Min}" Maximum="{Binding Max}" Increment="{Binding Step}" FormatString="{Binding Format}" Width="160" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Name}" />
         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Source}" IsVisible="{Binding HasSource}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
     </DataTemplate>
     <DataTemplate DataType="vm:ChoiceItem">
-      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,2">
         <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
         <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
           <ComboBox.ItemTemplate>
@@ -75,15 +77,17 @@
           </ComboBox.ItemTemplate>
         </ComboBox>
         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Source}" IsVisible="{Binding HasSource}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
     </DataTemplate>
     <DataTemplate DataType="vm:TextItem">
-      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto" Margin="0,2">
+      <Grid ColumnDefinitions="240,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,2">
         <TextBlock Text="{Binding Name}" Foreground="#f2f2f2" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
         <TextBox Grid.Column="1" Text="{Binding Text}" AutomationProperties.Name="{Binding Name}" />
         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Help}" IsVisible="{Binding HasHelp}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Source}" IsVisible="{Binding HasSource}" Foreground="#a0a0a0" FontSize="12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="Error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
     </DataTemplate>
   </Window.DataTemplates>

@@ -89,6 +89,7 @@ A `Settings.xml` beside `Package.xml` gives them better names:
     <Setting key="sound.language" name="Language">
       <Choice value="english" name="English" />
       <Choice value="japanese" name="Japanese" />
+      <When package="author.undub, https://gamebanana.com/mods/1" value="japanese" />
     </Setting>
     <Group name="Advanced">
       <Setting key="sound.volume" name="Volume" help="In percent" min="0" max="100" step="5" />
@@ -102,6 +103,8 @@ A `Settings.xml` beside `Package.xml` gives them better names:
 
 * `key` is the table and name in the `.toml`, `option` an argument in `plugins.txt`.
 * A `Setting` in a `Plugin` without `option` uses its choices' values as arguments.
+* `When` sets another default while one of its packages is on. The first match counts, and the player's own choice wins.
+* Outside a `Setting`, `When` needs a `key` or `option` itself and adds nothing to `Configure`. An `option` is set to `on` or `off`.
 
 ## Building for a PS2
 Experimental. Tick `Console Build` in config and pick an empty `PS2 Folder` or the drive itself. Every build has the newest [Neutrino](https://github.com/ps2max32/neutrino).

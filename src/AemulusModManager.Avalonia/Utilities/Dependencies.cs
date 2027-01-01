@@ -55,6 +55,8 @@ public static class Dependencies {
 
     private static string Simplify(string? name) => Regex.Replace((name ?? "").Trim().TrimEnd('/'), @"^https?://(www\.)?", "", RegexOptions.IgnoreCase);
 
+    public static DisplayedMetadata? FindNamed(string list, IEnumerable<DisplayedMetadata> packages) => NamesIn(list) is var names ? packages.FirstOrDefault(package => names.Contains(Simplify(package.id)) || names.Contains(Simplify(package.link)) || NamesIn(package.replaces).Overlaps(names)) : null;
+
     public static string KeyOf(DisplayedMetadata package) => ((Simplify(package.id), Simplify(package.link)) switch { ("", "") => package.path, ("", var link) => $"{link}|{package.name}", var (id, _) => id }).ToLowerInvariant();
 
     public static string KeyOf(Dependency dependency) => string.Join(',', (NamesIn(dependency.id) is { Count: > 0 } ids ? ids : NamesIn(dependency.link)).Order(StringComparer.OrdinalIgnoreCase)).ToLowerInvariant();

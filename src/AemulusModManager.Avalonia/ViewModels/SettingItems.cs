@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using AemulusModManager.Utilities;
@@ -17,14 +18,28 @@ public record ChoiceOption(TomlValue Value, string Name);
 
 public abstract partial class SettingItem : ObservableObject {
     [ObservableProperty] private string _error = "";
+    [ObservableProperty] private bool _isPicked;
+    private TomlValue? _sourceValue;
 
     public string Name { get; init; } = "";
     public string Help { get; init; } = "";
     public string Key { get; init; } = "";
     public bool HasHelp => Help != "";
+    public string Source { get; private set; } = "";
+    public bool HasSource => Source != "" && !IsPicked && Value?.Equals(_sourceValue) == true;
     public abstract TomlValue? Value { get; }
 
     public abstract void Show(TomlValue value);
+
+    public void SetBy(string package, TomlValue value) {
+        (Source, _sourceValue) = ($"Set by {package}", value);
+        OnPropertyChanged(nameof(Source));
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e) {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName != nameof(HasSource)) OnPropertyChanged(nameof(HasSource));
+    }
 
     public static SettingItem Create(TomlEntry entry, DescribedSetting? description) {
         var name = description?.Name ?? NameOf(entry.Key, entry.Table);
