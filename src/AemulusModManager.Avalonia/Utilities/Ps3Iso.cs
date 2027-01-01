@@ -10,6 +10,9 @@ namespace AemulusModManager.Utilities;
 
 public static class Ps3Iso {
     private const int SectorSize = 2048;
+    private const uint DescriptorSector = 16;
+    private const uint PathTableSector = 257;
+    private const uint RootSector = 261;
     private const int RecordSize = 33;
     private const int SystemUseSize = 14;
     private const int MaxNameLength = 200;
@@ -33,6 +36,8 @@ public static class Ps3Iso {
         public uint Sector { get; set; }
     }
 
+    private record Plans(List<Folder> Folders, List<Entry> Files, uint TableSector, long End);
+
     public static string FindProblem(string target, string? isoPath) {
         if (!Path.IsPathFullyQualified(target)) return $"{target} isn't a full path";
         if (Directory.Exists(target)) return $"{target} isn't a file";
@@ -50,7 +55,7 @@ public static class Ps3Iso {
     private static bool IsBuild(string path) {
         try {
             using var disc = File.OpenRead(path);
-            return HasMods(ReadRoot(disc, path).Root);
+            return HasMods(ReadRoot(disc, path).Root) || ReadSecondLayer(disc) is { } root && HasMods(root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException or OverflowException) {
             return false;
@@ -60,12 +65,25 @@ public static class Ps3Iso {
     private static bool HasMods(Folder root) => root.Folders.Any(child => child.Name.Equals(ModsFolder, StringComparison.OrdinalIgnoreCase));
 
     private static (byte[] Descriptor, Folder Root) ReadRoot(Stream disc, string isoPath) {
-        var descriptor = Read(disc, 16, 1);
-        if (Encoding.ASCII.GetString(descriptor, 1, 5) != "CD001") throw new IOException($"{isoPath} isn't a game ISO");
-        var root = new Folder("", null) { Sector = ReadNumber(descriptor, 158), Size = ReadNumber(descriptor, 166) };
-        ReadFolders(disc, root);
-        return (descriptor, root);
+        var descriptor = Read(disc, DescriptorSector, 1);
+        if (!IsDescriptor(descriptor)) throw new IOException($"{isoPath} isn't a game ISO");
+        return (descriptor, ReadRoot(disc, descriptor, 0));
     }
+
+    private static Folder ReadRoot(Stream disc, byte[] descriptor, long start) {
+        var root = new Folder("", null) { Sector = ReadNumber(descriptor, 158), Size = ReadNumber(descriptor, 166) };
+        ReadFolders(disc, root, start);
+        return root;
+    }
+
+    private static Folder? ReadSecondLayer(Stream disc) {
+        var layerBreak = (long)ReadNumber(Read(disc, DescriptorSector, 1), 80);
+        if ((layerBreak + 1) * SectorSize > disc.Length) return null;
+        var descriptor = Read(disc, layerBreak, 1);
+        return IsDescriptor(descriptor) ? ReadRoot(disc, descriptor, layerBreak - DescriptorSector) : null;
+    }
+
+    private static bool IsDescriptor(byte[] sector) => sector[0] == 1 && Encoding.ASCII.GetString(sector, 1, 5) == "CD001";
 
     public static long WorkOf(string isoPath) {
         using var disc = DiscFiles.Open(isoPath);
@@ -76,31 +94,20 @@ public static class Ps3Iso {
         if (FindProblem(target, isoPath) is not "" and var problem) throw new IOException(problem);
         using var disc = DiscFiles.Open(isoPath);
         var (descriptor, root) = ReadRoot(disc, isoPath);
-        if (HasMods(root)) throw new IOException($"{isoPath} already has mods");
+        var secondLayer = ReadSecondLayer(disc);
+        if (HasMods(root) || secondLayer != null && HasMods(secondLayer)) throw new IOException($"{isoPath} already has mods");
+        if (secondLayer != null) throw new IOException($"{isoPath} already has two layers");
 
-        var mods = new Folder(ModsFolder, root) { IsNew = true };
-        var game = new Folder(gameId, mods) { IsNew = true };
-        root.Folders.Add(mods);
-        mods.Folders.Add(game);
-        AddFiles(game, hostDir);
-        var folders = Number(root);
-        var next = SectorsOf(disc.Length);
-        foreach (var entry in folders.Where(entry => entry.IsNew)) {
-            entry.Size = (uint)Layout(entry).Length;
-            entry.Sector = (uint)next;
-            next += SectorsOf(entry.Size);
+        var start = 0L;
+        var layout = Plan(root, hostDir, gameId, SectorsOf(disc.Length));
+        var layerBreak = RoundUp(SectorsOf(disc.Length));
+        var isDvd9 = layout.End > Dvd5Sectors;
+        if (isDvd9) {
+            start = layerBreak - DescriptorSector;
+            layout = Plan(new Folder("", null) { IsNew = true }, hostDir, gameId, RootSector);
         }
-        var table = PathTable(folders, false, int.MaxValue);
-        var tableSectors = SectorsOf(table.Length);
-        var tableSector = (uint)next;
-        next += tableSectors * 2;
-        var files = folders.Where(entry => entry.IsNew).SelectMany(entry => entry.Files).ToList();
-        foreach (var file in files) {
-            file.Sector = (uint)next;
-            next += SectorsOf(file.Size);
-        }
-        var total = (next + 15) / 16 * 16;
-        if (total > Dvd9Sectors) throw new IOException($"{StringConverters.FormatSize(total * SectorSize)} is too large for a DVD9");
+        var total = start + layout.End;
+        if (total > Dvd9Sectors || isDvd9 && layout.End > layerBreak) throw new IOException($"{StringConverters.FormatSize(total * SectorSize)} is too large for a DVD9");
 
         File.Delete(target);
         CheckDrive(target, total * SectorSize);
@@ -110,36 +117,30 @@ public static class Ps3Iso {
                 disc.Position = 0;
                 BuildProgress.CopyTo(disc, output);
                 output.SetLength(total * SectorSize);
-
-                var (added, size) = AddToRoot(Read(disc, root.Sector, SectorsOf(root.Size)), root, mods);
-                Write(output, root.Sector, added);
-                foreach (var child in root.Folders.Where(child => !child.IsNew)) {
-                    var records = Read(disc, child.Sector, 1);
-                    WriteNumber(records, records[0] + 10, size);
-                    Write(output, child.Sector, records);
+                if (isDvd9) {
+                    if (ReadNumber(descriptor, 80) != layerBreak) {
+                        WriteNumber(descriptor, 80, (uint)layerBreak);
+                        Write(output, DescriptorSector, descriptor);
+                    }
+                    Write(output, start + DescriptorSector + 1, Read(disc, DescriptorSector + 1, 1));
+                    foreach (var (field, sector) in new[] { (140, PathTableSector), (144, PathTableSector + 1) })
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(field), sector);
+                    foreach (var (field, sector) in new[] { (148, PathTableSector + 2), (152, PathTableSector + 3) })
+                        BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(field), sector);
+                    WriteNumber(descriptor, 158, RootSector);
                 }
-                root.Size = size;
-                foreach (var entry in folders.Where(entry => entry.IsNew))
-                    Write(output, entry.Sector, Layout(entry));
+                else AddToRoot(disc, output, root);
 
-                foreach (var (field, isBigEndian) in new[] { (140, false), (144, false), (148, true), (152, true) })
-                    if (ReadNumber(descriptor, field, isBigEndian) is > 0 and var sector) Write(output, sector, PathTable(folders, isBigEndian, SectorSize));
-                if (table.Length > SectorSize) {
-                    Write(output, tableSector, table);
-                    Write(output, tableSector + tableSectors, PathTable(folders, true, int.MaxValue));
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(140), tableSector);
-                    BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(148), (uint)(tableSector + tableSectors));
-                    descriptor.AsSpan(144, 4).Clear();
-                    descriptor.AsSpan(152, 4).Clear();
-                }
-                WriteNumber(descriptor, 80, (uint)total);
-                WriteNumber(descriptor, 132, (uint)table.Length);
-                WriteNumber(descriptor, 166, size);
-                Write(output, 16, descriptor);
+                foreach (var folder in layout.Folders.Where(folder => folder.IsNew))
+                    Write(output, start + folder.Sector, RecordsOf(folder));
+                WritePathTables(output, descriptor, layout, start);
+                WriteNumber(descriptor, 80, (uint)layout.End);
+                WriteNumber(descriptor, 166, layout.Folders[0].Size);
+                Write(output, start + DescriptorSector, descriptor);
 
-                foreach (var file in files) {
+                foreach (var file in layout.Files) {
                     using var input = File.OpenRead(file.Path);
-                    output.Position = (long)file.Sector * SectorSize;
+                    output.Position = (start + file.Sector) * SectorSize;
                     BuildProgress.CopyTo(input, output);
                     BuildProgress.Add(BuildProgress.FileWork);
                 }
@@ -149,7 +150,44 @@ public static class Ps3Iso {
         finally {
             File.Delete(unfinished);
         }
-        ParallelLogger.Log($"[INFO] Built {target} ({(total > Dvd5Sectors ? "DVD9" : "DVD5")}, {StringConverters.FormatSize(total * SectorSize)})");
+        ParallelLogger.Log($"[INFO] Built {target} ({(isDvd9 ? "DVD9" : "DVD5")}, {StringConverters.FormatSize(total * SectorSize)})");
+    }
+
+    private static Plans Plan(Folder root, string hostDir, string gameId, long next) {
+        var mods = new Folder(ModsFolder, root) { IsNew = true };
+        var game = new Folder(gameId, mods) { IsNew = true };
+        root.Folders.Add(mods);
+        mods.Folders.Add(game);
+        AddFiles(game, hostDir);
+        var folders = Number(root);
+        foreach (var folder in folders.Where(folder => folder.IsNew)) {
+            folder.Size = (uint)RecordsOf(folder).Length;
+            folder.Sector = (uint)next;
+            next += SectorsOf(folder.Size);
+        }
+        var tableSector = (uint)next;
+        next += SectorsOf(PathTable(folders, false, int.MaxValue).Length) * 2;
+        var files = folders.Where(folder => folder.IsNew).SelectMany(folder => folder.Files).ToList();
+        foreach (var file in files) {
+            file.Sector = (uint)next;
+            next += SectorsOf(file.Size);
+        }
+        return new Plans(folders, files, tableSector, RoundUp(next));
+    }
+
+    private static void WritePathTables(Stream output, byte[] descriptor, Plans layout, long start) {
+        foreach (var (field, isBigEndian) in new[] { (140, false), (144, false), (148, true), (152, true) })
+            if (ReadNumber(descriptor, field, isBigEndian) is > 0 and var sector) Write(output, start + sector, PathTable(layout.Folders, isBigEndian, SectorSize));
+        var table = PathTable(layout.Folders, false, int.MaxValue);
+        WriteNumber(descriptor, 132, (uint)table.Length);
+        if (table.Length <= SectorSize) return;
+        var second = layout.TableSector + (uint)SectorsOf(table.Length);
+        Write(output, start + layout.TableSector, table);
+        Write(output, start + second, PathTable(layout.Folders, true, int.MaxValue));
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(140), layout.TableSector);
+        BinaryPrimitives.WriteUInt32BigEndian(descriptor.AsSpan(148), second);
+        descriptor.AsSpan(144, 4).Clear();
+        descriptor.AsSpan(152, 4).Clear();
     }
 
     private static void CheckDrive(string target, long size) {
@@ -159,8 +197,8 @@ public static class Ps3Iso {
         if (drive.AvailableFreeSpace < size) throw new IOException($"needs {StringConverters.FormatSize(size)}, {StringConverters.FormatSize(drive.AvailableFreeSpace)} is free");
     }
 
-    private static void ReadFolders(Stream disc, Folder folder) {
-        var records = Read(disc, folder.Sector, SectorsOf(folder.Size));
+    private static void ReadFolders(Stream disc, Folder folder, long start) {
+        var records = Read(disc, start + folder.Sector, SectorsOf(folder.Size));
         for (var (offset, index) = (0, 0); offset < folder.Size; index++) {
             if (records[offset] == 0) {
                 offset = (offset / SectorSize + 1) * SectorSize;
@@ -169,7 +207,7 @@ public static class Ps3Iso {
             if (index > 1 && (records[offset + 25] & 2) != 0) {
                 var child = new Folder(Encoding.Latin1.GetString(records, offset + RecordSize, records[offset + 32]), folder) { Sector = ReadNumber(records, offset + 2), Size = ReadNumber(records, offset + 10) };
                 folder.Folders.Add(child);
-                ReadFolders(disc, child);
+                ReadFolders(disc, child, start);
             }
             offset += records[offset];
         }
@@ -200,8 +238,9 @@ public static class Ps3Iso {
         return folders;
     }
 
-    private static byte[] Layout(Folder folder) {
-        var records = new List<byte[]> { Record([0], folder.Sector, folder.Size, true), Record([1], folder.Parent!.Sector, folder.Parent.Size, true) };
+    private static byte[] RecordsOf(Folder folder) {
+        var parent = folder.Parent ?? folder;
+        var records = new List<byte[]> { Record([0], folder.Sector, folder.Size, true), Record([1], parent.Sector, parent.Size, true) };
         records.AddRange(folder.Folders.Select(child => (child.Name, Data: Record(Encoding.UTF8.GetBytes(child.Name), child.Sector, child.Size, true)))
             .Concat(folder.Files.Select(file => (file.Name, Data: Record(Encoding.UTF8.GetBytes(file.Name), file.Sector, file.Size, false)))).OrderBy(record => record.Name, StringComparer.Ordinal).Select(record => record.Data));
         var layout = new List<byte>();
@@ -214,16 +253,23 @@ public static class Ps3Iso {
         return layout.ToArray();
     }
 
-    private static (byte[] Records, uint Size) AddToRoot(byte[] records, Folder root, Folder mods) {
+    private static void AddToRoot(Stream disc, Stream output, Folder root) {
+        var mods = root.Folders.First(child => child.IsNew);
+        var records = Read(disc, root.Sector, SectorsOf(root.Size));
         var record = Record(Encoding.UTF8.GetBytes(mods.Name), mods.Sector, mods.Size, true);
         var end = 0;
         for (var offset = 0; offset < root.Size; offset = records[offset] == 0 ? (offset / SectorSize + 1) * SectorSize : end = offset + records[offset]) ;
         if (SectorSize - end % SectorSize < record.Length || end % SectorSize == 0) throw new IOException("no room for the mods folder");
         record.CopyTo(records, end);
-        var size = Math.Max(root.Size, (uint)(end + record.Length));
-        WriteNumber(records, 10, size);
-        WriteNumber(records, records[0] + 10, size);
-        return (records, size);
+        root.Size = Math.Max(root.Size, (uint)(end + record.Length));
+        WriteNumber(records, 10, root.Size);
+        WriteNumber(records, records[0] + 10, root.Size);
+        Write(output, root.Sector, records);
+        foreach (var child in root.Folders.Where(child => !child.IsNew)) {
+            var childRecords = Read(disc, child.Sector, 1);
+            WriteNumber(childRecords, childRecords[0] + 10, root.Size);
+            Write(output, child.Sector, childRecords);
+        }
     }
 
     private static byte[] Record(byte[] name, uint sector, uint size, bool isFolder) {
@@ -259,6 +305,8 @@ public static class Ps3Iso {
         }
         return table.ToArray();
     }
+
+    private static long RoundUp(long sectors) => (sectors + 15) / 16 * 16;
 
     private static long SectorsOf(long size) => (size + SectorSize - 1) / SectorSize;
 

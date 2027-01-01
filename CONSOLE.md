@@ -34,6 +34,7 @@ Needs custom firmware and [webMAN MOD](https://github.com/aldostools/webMAN-MOD)
 5. Mount the ISO in webMAN MOD and start `PlayStation 2 Format Disc`.
 
 * The ISO fits about 3.9 GB of mods.
+* Over 4.7 GB, the ISO is a DVD9 and the mods are on its second layer.
 * The original ISO isn't changed.
 
 # Mods
