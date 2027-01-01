@@ -110,10 +110,9 @@ public partial class MainWindow : Window {
     private void ShowTypeColumn() => PackageGrid.Columns.Single(column => column.Header is "Type").IsVisible = IrxRelease.GameIdOf(ViewModel.SelectedGame) != null;
 
     private void OnPackageGridRowLoading(object? sender, DataGridRowEventArgs e) {
-        var hidden = e.Row.DataContext is DisplayedMetadata { hidden: true };
-        e.Row.Classes.Set("hidden", hidden);
+        e.Row.Classes.Set("hidden", e.Row.DataContext is DisplayedMetadata { hidden: true });
         e.Row.BindClass("unusable", new Binding(nameof(DisplayedMetadata.isUnusable)), null!);
-        ToolTip.SetTip(e.Row, hidden ? "Hidden packages aren't built" : null);
+        e.Row.Bind(ToolTip.TipProperty, new Binding(nameof(DisplayedMetadata.tip)));
         e.Row.AddHandler(PointerPressedEvent, OnRowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerMovedEvent, OnRowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         e.Row.AddHandler(PointerReleasedEvent, OnRowPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -453,13 +452,8 @@ public partial class MainWindow : Window {
     private async void ModBox_Click(object? sender, RoutedEventArgs e) => await ViewModel.RunEntry(((sender as Button)?.DataContext as ModBox)?.RunAll);
 
     private void PackageCheckBox_Click(object? sender, RoutedEventArgs e) {
-        if (sender is CheckBox { DataContext: DisplayedMetadata package } checkBox && ViewModel.SelectedPackages.Contains(package))
-            ViewModel.TogglePackages(ViewModel.SelectedPackages, checkBox.IsChecked == true);
-    }
-
-    private void OnPackageCheckedChanged(object? sender, RoutedEventArgs e) {
-        if (sender is CheckBox checkBox && checkBox.DataContext is DisplayedMetadata package)
-            ViewModel.TogglePackageEnabled(package, checkBox.IsChecked == true);
+        if (sender is CheckBox { DataContext: DisplayedMetadata package } checkBox)
+            ViewModel.TogglePackages(ViewModel.SelectedPackages.Contains(package) ? ViewModel.SelectedPackages : [package], checkBox.IsChecked == true);
     }
 
     #region Download Tab

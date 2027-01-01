@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using AemulusModManager.Avalonia.Converters;
+using AemulusModManager.Avalonia.Utilities;
 
 namespace AemulusModManager.Utilities;
 
@@ -108,17 +109,37 @@ public static class Dependencies {
         return found;
     }
 
+    public static Dictionary<DisplayedMetadata, HashSet<DisplayedMetadata>> FindNeeded(IReadOnlyCollection<DisplayedMetadata> packages, HashSet<DisplayedMetadata> chosen) {
+        var needed = new Dictionary<DisplayedMetadata, HashSet<DisplayedMetadata>>();
+        var waiting = new Queue<DisplayedMetadata>(chosen.Where(package => !package.hidden && !package.isUnusable));
+        while (waiting.TryDequeue(out var package))
+            if (needed.TryAdd(package, (package.depends ?? []).Select(dependency => FindUsable(dependency, packages.Where(other => other != package), chosen)).OfType<DisplayedMetadata>().ToHashSet()))
+                foreach (var other in needed[package])
+                    waiting.Enqueue(other);
+        foreach (var all in needed.Values)
+            while (all.SelectMany(package => needed[package]).Except(all).ToList() is { Count: > 0 } more)
+                all.UnionWith(more);
+        return needed;
+    }
+
+    private static DisplayedMetadata? FindUsable(Dependency dependency, IEnumerable<DisplayedMetadata> packages, HashSet<DisplayedMetadata> chosen) {
+        var usable = packages.Where(package => (IsNamed(dependency, package) || Replaces(package, dependency)) && !PackageInstaller.IsOldCopy(package.path) && FindProblem(package, IsNamed(dependency, package) ? dependency.version : null, true) == "").ToList();
+        return usable.Where(package => chosen.Contains(package) || !usable.Any(chosen.Contains)).OrderByDescending(package => IsNamed(dependency, package)).Aggregate((DisplayedMetadata?)null, (newest, package) => newest == null || IsNamed(dependency, package) == IsNamed(dependency, newest) && PackageVersion.IsNewer(package.version, newest.version) ? package : newest);
+    }
+
     private static HashSet<string> NamesOf(Dependency dependency) => NamesIn(dependency.id) is { Count: > 0 } ids ? ids : NamesIn(dependency.link);
 
     private static bool IsNamed(Dependency dependency, DisplayedMetadata package) => NamesOf(dependency).Contains(Simplify(NamesIn(dependency.id).Count > 0 ? package.id : package.link));
 
     private static bool Replaces(DisplayedMetadata package, Dependency dependency) => NamesIn(package.replaces).Overlaps(NamesOf(dependency));
 
-    private static string FindProblem(DisplayedMetadata package, string? version) {
+    private static string FindProblem(DisplayedMetadata package, string? version) => FindProblem(package, version, package.enabled);
+
+    private static string FindProblem(DisplayedMetadata package, string? version, bool isOn) {
         if (PackageVersion.IsNewer(version, package.version)) return $"version {package.version}, needs {version}";
         if (package.hidden) return "hidden";
         if (package.platformProblem != "") return package.platformProblem;
         if (package.needsLoader) return "no IRX patch";
-        return package.enabled ? "" : "turned off";
+        return isOn ? "" : "turned off";
     }
 }

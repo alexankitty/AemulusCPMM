@@ -42,7 +42,6 @@ public class PluginOrder {
 
     public PluginOrder(Dictionary<string, IrxModule> modules, IEnumerable<string> plugins, HashSet<string> userLibraries, Dictionary<string, DisplayedMetadata> owners, IReadOnlyCollection<(DisplayedMetadata Package, string Plugin)> listed, IReadOnlyCollection<DisplayedMetadata> used) {
         (_modules, _userLibraries) = (modules, userLibraries);
-        _plugins = plugins.OrderBy(name => !name.Equals(PnachPlugin.FileName, StringComparison.OrdinalIgnoreCase)).ToList();
         var libraries = FindLibraryLinks();
         var (required, optional) = FindPackageLinks(owners, listed, used);
 
@@ -55,6 +54,8 @@ public class PluginOrder {
         foreach (var (plugin, needed) in optional.FindCircular(new Links(libraries, required, optional)))
             optional.Remove(plugin, needed);
         _needed = new Links(libraries, required, optional);
+        var first = required.Values.SelectMany(needed => needed).Where(plugin => !IsRam(plugin)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _plugins = plugins.OrderBy(name => !name.Equals(PnachPlugin.FileName, StringComparison.OrdinalIgnoreCase)).ThenBy(name => owners.ContainsKey(name)).ThenBy(name => !first.Contains(name)).ToList();
     }
 
     public List<string> Arrange() {

@@ -142,7 +142,8 @@ In `Package.xml`, for any game:
 
 * `id` or `link` finds the mod. Separate several with commas.
 * `version` is the lowest one that works.
-* Aemulus offers to install or turn on needed mods from GameBanana or GitHub.
+* Needed mods turn on by themselves. Aemulus offers to install missing ones from GameBanana or GitHub.
+* Needed IRX mods stay at the low priority end of the list and load first.
 * `file` limits a conflict to one file or folder of the other mod. Without `id` and `link`, it counts for every mod that has it.
 * `fix` is what Aemulus offers for that file: `remove` leaves it out of builds (default), `disable` turns the mod off, `none` ignores it.
 * `Use Left Out Files` in the right-click menu brings a left out file back.

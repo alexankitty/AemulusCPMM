@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Collections.ObjectModel;
 using System.Xml.Serialization;
 using AemulusModManager.Avalonia.Utilities;
@@ -340,6 +341,7 @@ public class DisplayedMetadata : ObservableObject {
     private bool _needsLoader;
     private string _problems = "";
     private string _platformProblem = "";
+    private List<DisplayedMetadata> _neededBy = new();
     public string name { get; set; } = "";
     public string id { get; set; } = "";
     public string author { get; set; } = "";
@@ -360,9 +362,19 @@ public class DisplayedMetadata : ObservableObject {
     public string irxWarning { get; set; } = "";
     public IrxProblem irxProblem { get; set; }
     public PackageType? type { get; set; }
-    public bool needsLoader { get => _needsLoader; set { if (SetProperty(ref _needsLoader, value)) OnPropertyChanged(nameof(isUnusable)); } }
-    public string platformProblem { get => _platformProblem; set { if (SetProperty(ref _platformProblem, value)) OnPropertyChanged(nameof(isUnusable)); } }
+    public bool needsLoader { get => _needsLoader; set { if (SetProperty(ref _needsLoader, value)) NotifyUsable(); } }
+    public string platformProblem { get => _platformProblem; set { if (SetProperty(ref _platformProblem, value)) NotifyUsable(); } }
     public string shownVersion => PackageInstaller.IsOldCopy(path) ? $"{version} (old)".Trim() : version;
     public bool isUnusable => needsLoader || platformProblem != "";
-    public bool hidden { get => _hidden; set => SetProperty(ref _hidden, value); }
+    public bool hidden { get => _hidden; set { if (SetProperty(ref _hidden, value)) OnPropertyChanged(nameof(tip)); } }
+    public List<DisplayedMetadata> neededBy { get => _neededBy; set { if (!_neededBy.SequenceEqual(value)) { _neededBy = value; NotifyUsable(); } } }
+    public bool isNeeded => neededBy.Count > 0;
+    public bool canToggle => !isUnusable && !isNeeded;
+    public string? tip => hidden ? "Hidden packages aren't built" : isNeeded ? $"Needed by {string.Join(", ", neededBy.Select(package => package.name))}" : null;
+
+    private void NotifyUsable() {
+        OnPropertyChanged(nameof(isUnusable));
+        OnPropertyChanged(nameof(canToggle));
+        OnPropertyChanged(nameof(tip));
+    }
 }

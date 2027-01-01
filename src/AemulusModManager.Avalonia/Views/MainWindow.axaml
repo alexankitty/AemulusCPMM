@@ -487,9 +487,9 @@
                                                                 CanUserResize="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding !isUnusable}"
+                                                    <CheckBox IsChecked="{Binding enabled, Mode=TwoWay}" IsEnabled="{Binding canToggle}"
                                                               HorizontalAlignment="Center"
-                                                              Click="PackageCheckBox_Click" IsCheckedChanged="OnPackageCheckedChanged"/>
+                                                              Click="PackageCheckBox_Click"/>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>

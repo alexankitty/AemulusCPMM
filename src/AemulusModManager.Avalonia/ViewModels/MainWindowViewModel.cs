@@ -67,6 +67,8 @@ public partial class MainWindowViewModel : ObservableObject {
     [ObservableProperty] private string _windowTitle = "Aemulus Package Manager";
     [ObservableProperty] private ObservableCollection<DisplayedMetadata> _displayedPackages = new();
     private List<DisplayedMetadata> _allPackages = new();
+    private Dictionary<DisplayedMetadata, HashSet<DisplayedMetadata>> _needed = new();
+    private List<DisplayedMetadata> _pinned = new();
     [ObservableProperty] private bool _noPackages;
     [ObservableProperty] private DisplayedMetadata? _selectedPackage;
     [ObservableProperty] private string _selectedGame = "Persona 4 Golden";
@@ -676,7 +678,8 @@ public partial class MainWindowViewModel : ObservableObject {
     public void TogglePackageEnabled(DisplayedMetadata package, bool enabled) => TogglePackages([package], enabled);
 
     public void TogglePackages(IReadOnlyList<DisplayedMetadata> packages, bool enabled) {
-        packages = packages.Where(package => !enabled || !package.isUnusable).ToList();
+        if (!enabled) packages = packages.Union(_allPackages.Where(other => packages.Any(package => NeedEachOther(package, other)))).ToList();
+        packages = packages.Where(package => enabled ? package.canToggle : package.neededBy.All(packages.Contains)).ToList();
         foreach (var package in packages)
             package.enabled = enabled;
         var paths = packages.Select(package => package.path).ToHashSet();
@@ -689,7 +692,12 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     public void MovePackages(IReadOnlyList<DisplayedMetadata> packages, DisplayedMetadata target, bool after) {
-        var moved = DisplayedPackages.Where(packages.Contains).ToList();
+        var moved = DisplayedPackages.Where(packages.Contains).Except(_pinned).ToList();
+        if (_pinned.Contains(target)) {
+            var others = DisplayedPackages.Except(_pinned).Except(moved).ToList();
+            if (others.Count == 0) return;
+            (target, after) = (BottomUpPriority ? others[0] : others[^1], !BottomUpPriority);
+        }
         if (moved.Count == 0 || moved.Contains(target)) return;
 
         // Avalonia DataGrid does not handle ObservableCollection.Move correctly -
@@ -710,7 +718,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private void MoveSelection(bool toEnd) {
-        var others = DisplayedPackages.Except(SelectedPackages).ToList();
+        var others = DisplayedPackages.Except(SelectedPackages).Except(_pinned).ToList();
         if (others.Count > 0) MovePackages(SelectedPackages, toEnd ? others[^1] : others[0], toEnd);
     }
 
@@ -924,14 +932,15 @@ public partial class MainWindowViewModel : ObservableObject {
             var game = SelectedGame;
             var assemblyLocation = _dataDir;
             foreach (var m in _packageList.ToList()) {
-                if (m.enabled && m.hidden)
+                if (!IsOn(m)) continue;
+                if (m.hidden)
                     ParallelLogger.Log($"[INFO] Skipping {m.path} (hidden)");
-                else if (m.enabled && PlatformProblemOf(m) is { Length: > 0 } problem) {
+                else if (PlatformProblemOf(m) is { Length: > 0 } problem) {
                     if (!BuildsForConsole) ParallelLogger.Log($"[WARNING] Skipping {m.path}: {problem}");
                 }
-                else if (m.enabled && NeedsLoader(m))
+                else if (NeedsLoader(m))
                     ParallelLogger.Log($"[WARNING] Skipping {m.path}: No IRX Patch Present");
-                else if (m.enabled) {
+                else {
                     packages.Add(Path.Combine(assemblyLocation, "Packages", game, m.path ?? ""));
                     ParallelLogger.Log($"[INFO] Using {m.path} in loadout");
                     if (_allPackages.Any(other => other.path == m.path && other.irxProblem == IrxProblem.NotBuilt)) ParallelLogger.Log($"[WARNING] {m.path}: IRX Not Built");
@@ -1503,6 +1512,8 @@ public partial class MainWindowViewModel : ObservableObject {
         }
     }
 
+    private bool IsOn(Package package) => package.enabled || _allPackages.Any(other => other.path == package.path && other.enabled);
+
     private static bool IsInUse(DisplayedMetadata package) => package.enabled && !package.hidden && !package.isUnusable;
 
     private List<Conflict> FindAllConflicts() => Dependencies.FindConflicts(_allPackages.Where(IsInUse).ToList(), PackageDirOf);
@@ -1590,7 +1601,50 @@ public partial class MainWindowViewModel : ObservableObject {
         AppendConsole($"[INFO] {SelectedPackage!.name} uses all its files");
     }
 
+    private bool NeedEachOther(DisplayedMetadata package, DisplayedMetadata other) => package != other && _needed.TryGetValue(package, out var needed) && needed.Contains(other) && _needed[other].Contains(package);
+
+    private void UpdateNeeded() {
+        var chosen = _packageList.Where(package => package.enabled).Select(package => package.path).ToHashSet();
+        _needed = Dependencies.FindNeeded(_allPackages, _allPackages.Where(package => chosen.Contains(package.path)).ToHashSet());
+        foreach (var package in _allPackages) {
+            package.neededBy = _needed.Where(entry => entry.Value.Contains(package) && !_needed[package].Contains(entry.Key)).Select(entry => entry.Key).ToList();
+            package.enabled = chosen.Contains(package.path) || _needed.ContainsKey(package);
+        }
+        ArrangeList();
+    }
+
+    private List<DisplayedMetadata> ArrangePackages() {
+        var pinned = new List<DisplayedMetadata>();
+        var used = _allPackages.Where(IsInUse).ToList();
+        void Pin(DisplayedMetadata package) {
+            if (package.type != PackageType.Irx || !package.isNeeded || pinned.Contains(package)) return;
+            foreach (var needed in Dependencies.FindAllNeeded(package, used, true).Where(other => !Dependencies.FindAllNeeded(other, used, true).Contains(package)))
+                Pin(needed);
+            pinned.Add(package);
+        }
+        foreach (var package in BottomUpPriority ? _allPackages : Enumerable.Reverse(_allPackages))
+            Pin(package);
+        _pinned = pinned;
+        var others = _allPackages.Except(pinned);
+        return (BottomUpPriority ? pinned.Concat(others) : others.Concat(Enumerable.Reverse(pinned))).ToList();
+    }
+
+    private void ArrangeList() {
+        var moved = _pinned;
+        var packages = ArrangePackages().Where(DisplayedPackages.Contains).ToList();
+        if (packages.Count < DisplayedPackages.Count || packages.SequenceEqual(DisplayedPackages)) return;
+        var selected = SelectedPackages;
+        foreach (var package in moved.Union(_pinned))
+            DisplayedPackages.Remove(package);
+        for (var i = 0; i < packages.Count; i++)
+            if (i == DisplayedPackages.Count || DisplayedPackages[i] != packages[i]) DisplayedPackages.Insert(i, packages[i]);
+        SelectPackages?.Invoke(selected);
+    }
+
+    partial void OnBottomUpPriorityChanged(bool value) => ArrangeList();
+
     private void UpdateDependencies() {
+        UpdateNeeded();
         var conflicts = FindConflicts();
         foreach (var package in _allPackages) {
             var problems = new List<string>();
@@ -1648,11 +1702,13 @@ public partial class MainWindowViewModel : ObservableObject {
         }.Where(box => box.Entries.Count > 0).ToList();
     }
 
-    private ModEntry MakeConflictEntry(Conflict conflict, DisplayedMetadata other) => new(other.name, $"{conflict.File}{(conflict.File == null || conflict.Other == other ? "" : $" in {conflict.Other.name}")}\n{conflict.Reason}".Trim(), conflict.CanLeaveOut ? "Leave out file" : conflict.Other == other ? "Turn off" : "Turn this off", () => {
+    private ModEntry MakeConflictEntry(Conflict conflict, DisplayedMetadata other) => new(other.name, $"{conflict.File}{(conflict.File == null || conflict.Other == other ? "" : $" in {conflict.Other.name}")}\n{conflict.Reason}".Trim(), conflict.CanLeaveOut ? "Leave out file" : FindToTurnOff(conflict)[0] == other ? "Turn off" : "Turn this off", () => {
         if (conflict.CanLeaveOut) SaveAnswers([conflict], true);
-        else TogglePackages([conflict.Other], false);
+        else TogglePackages(FindToTurnOff(conflict), false);
         return Task.CompletedTask;
     });
+
+    private static List<DisplayedMetadata> FindToTurnOff(Conflict conflict) => conflict.Other.isNeeded && !conflict.Package.isNeeded ? [conflict.Package] : [conflict.Other, .. conflict.Other.neededBy];
 
     public Task RunEntry(Func<Task>? run) => IsUiEnabled && run != null ? run() : Task.CompletedTask;
 
@@ -1832,9 +1888,8 @@ public partial class MainWindowViewModel : ObservableObject {
         }
         if (turnOn && check.Package is { isUnusable: false } found) {
             found.hidden = false;
-            found.enabled = true;
             foreach (var entry in _packageList.Where(entry => entry.path == found.path))
-                (entry.hidden, entry.enabled) = (false, true);
+                (entry.hidden, entry.enabled) = (false, entry.enabled || need.Owner.depends?.Contains(need.Check.Dependency) != true);
             SavePackages();
             ApplySearch();
         }
@@ -1862,8 +1917,8 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private async Task<bool> AskToTurnOff(List<Conflict> conflicts) {
-        var others = conflicts.Select(conflict => conflict.Other).Distinct().ToList();
-        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.File == null ? "" : $" in {conflict.File}")}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {string.Join(" and ", others.Select(other => other.name))}?";
+        var others = conflicts.SelectMany(FindToTurnOff).Distinct().ToList();
+        var message = $"{string.Join('\n', conflicts.Select(conflict => $"{conflict.Package.name} conflicts with {conflict.Other.name}{(conflict.File == null ? "" : $" in {conflict.File}")}{(conflict.Reason == "" ? "" : $": {conflict.Reason}")}"))}\n\nTurn off {JoinNames(others.Select(other => other.name).ToList())}?";
         if (!await _dialogService!.ShowNotification(message, false, "Mod Conflict")) return false;
         TogglePackages(others, false);
         return true;
@@ -1892,7 +1947,7 @@ public partial class MainWindowViewModel : ObservableObject {
 
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
-        var used = _packageList.Where(package => package.enabled && !package.hidden && !NeedsLoader(package) && PlatformProblemOf(package) == "").Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
+        var used = _packageList.Where(package => IsOn(package) && !package.hidden && !NeedsLoader(package) && PlatformProblemOf(package) == "").Select(package => Path.Combine(AppPaths.PackagesDir, SelectedGame, package.path ?? "")).ToList();
         var mods = PnachPlugin.FindMods(used, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, gameId, FindLoader());
         if (mods.Count == 0) return;
         var plugin = _allPackages.Where(package => package.id == PnachPlugin.PackageId && !PackageInstaller.IsOldCopy(package.path ?? "")).OrderByDescending(package => package.enabled).FirstOrDefault();
@@ -3293,7 +3348,7 @@ public partial class MainWindowViewModel : ObservableObject {
         var search = (SearchText ?? "").ToLowerInvariant();
         // Filter the already built DisplayedMetadata list for consistent display names
         var filtered = new ObservableCollection<DisplayedMetadata>(
-            _allPackages.Where(dm => ShowHiddenPackages || !dm.hidden).Where(dm => search.Length == 0 ||
+            ArrangePackages().Where(dm => ShowHiddenPackages || !dm.hidden).Where(dm => search.Length == 0 ||
                 (!string.IsNullOrEmpty(dm.name) && dm.name.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.author) && dm.author.ToLowerInvariant().Contains(search)) ||
                 (!string.IsNullOrEmpty(dm.path) && dm.path.ToLowerInvariant().Contains(search))
@@ -3360,7 +3415,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private void ShowStats() {
         var version = _appVersion[.._appVersion.LastIndexOf('.')];
         var hidden = _packageList.Count(x => x.hidden);
-        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => x.enabled && !x.hidden && !NeedsLoader(x))} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
+        PackageStats = $"{_packageList.Count - hidden} packages \u2022 {_packageList.Count(x => IsOn(x) && !x.hidden && !NeedsLoader(x))} enabled \u2022 {(hidden > 0 ? $"{hidden} hidden \u2022 " : "")}{_fileStats}v{version}";
     }
 }
 
