@@ -98,12 +98,15 @@ public partial class MainWindowViewModel : ObservableObject {
     private string? IsoDir => File.Exists(GamePath) ? Path.GetDirectoryName(Path.GetFullPath(GamePath)) : null;
     private string? LinkedIso => !BuildsForConsole && _hasIrxLoader && File.Exists(GamePath) && File.ResolveLinkTarget(GamePath, true)?.FullName is { } target && Path.GetDirectoryName(target) != IsoDir ? target : null;
     private string LinkReport => LinkedIso is { } iso ? $"P3F ISO Path is a link. Set it to {iso} for newer PCSX2" : "";
-    private string? BuildDir => !BuildsForConsole ? IsoDir : string.IsNullOrEmpty(ConsolePath) ? null : ConsoleFolder.HostDir(ConsolePath, IrxRelease.GameIdOf(SelectedGame)!);
+    private string? BuildDir => !BuildsForConsole ? IsoDir : BuildsPs3Iso ? ConsoleFolder.HostDir(Ps3Dir, IrxRelease.GameIdOf(SelectedGame)!) : string.IsNullOrEmpty(ConsolePath) ? null : ConsoleFolder.HostDir(ConsolePath, IrxRelease.GameIdOf(SelectedGame)!);
+    private bool BuildsForPs2 => BuildsForConsole && !BuildsPs3Iso;
     private bool BuildsPs3Iso => BuildsForConsole && Config.p3fConfig?.ps3Build == true;
-    private string? OutputDir => BuildsForConsole ? ConsolePath : _hasIrxLoader ? IsoDir : ModPath;
+    private string? OutputDir => BuildsPs3Iso ? Path.GetDirectoryName(Ps3Path) : BuildsForConsole ? ConsolePath : _hasIrxLoader ? IsoDir : ModPath;
     private string? HostDir => BuildsForConsole || _hasIrxLoader ? BuildDir : IrxLoader.FindHostDir(ElfPath, GamePath, ModPath);
     private string? BootElf => _hasIrxLoader ? null : ElfPath;
     private string StagingDir => Path.Combine(_dataDir, "Build");
+    private string Ps3Dir => Path.Combine(_dataDir, "Ps3Build");
+    private string Ps3Path => Config.p3fConfig?.ps3Path ?? "";
     private string _fileStats = "";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PriorityLabel))] private bool _bottomUpPriority;
     public string PriorityLabel => BottomUpPriority ? "higher priority ▼" : "higher priority ▲";
@@ -869,7 +872,7 @@ public partial class MainWindowViewModel : ObservableObject {
             (BuildSteps.Archives, archives),
             (BuildSteps.Tables, HasFolder(packages, "tblpatches") ? tblPatch.WorkOf(packages) : 0),
             (BuildSteps.Irx, gameId == null ? 0 : IrxPlugins.WorkOf(packages, gameId, FindLoader())),
-            (BuildSteps.Neutrino, BuildsForConsole ? NeutrinoWork : 0),
+            (BuildSteps.Neutrino, BuildsForPs2 ? NeutrinoWork : 0),
             (BuildSteps.Textures, textures),
             (BuildSteps.Movies, game == "Persona 3 Portable" ? binMerge.FmvWorkOf(packages) : 0),
             (BuildSteps.GameCpk, game == "Persona 4 Golden" && HasFolder(packages, "preappfile") ? PreappfileAppend.WorkOf(Path.GetDirectoryName(path)!, CpkLang ?? "") : 0),
@@ -952,6 +955,7 @@ public partial class MainWindowViewModel : ObservableObject {
             LeaveIsoFolder();
             if (_hasIrxLoader && Directory.Exists(StagingDir))
                 Directory.Delete(StagingDir, true);
+            ClearPs3Dir();
             if (!BottomUpPriority)
                 packages.Reverse();
 
@@ -975,7 +979,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 DeleteOldBuildOutputs(game);
 
                 // Empty output folder
-                BuildProgress.Plan((BuildSteps.Removing, BuildProgress.FileWork), (BuildSteps.Irx, BuildProgress.FileWork), (BuildSteps.Neutrino, BuildsForConsole ? NeutrinoWork : 0));
+                BuildProgress.Plan((BuildSteps.Removing, BuildProgress.FileWork), (BuildSteps.Irx, BuildProgress.FileWork), (BuildSteps.Neutrino, BuildsForPs2 ? NeutrinoWork : 0));
                 await Task.Run(() => {
                     if (game == "Persona 5 Strikers")
                         global::AemulusModManager.Utilities.KT.Merger.Restart(emptyPath);
@@ -991,7 +995,7 @@ public partial class MainWindowViewModel : ObservableObject {
                     if (_hasIrxLoader)
                         IsoFolder.Clear(BuildDir!);
                     if (BuildsPs3Iso)
-                        File.Delete(Ps3Iso.PathOf(ConsolePath!, GamePath!));
+                        Ps3Iso.Delete(Ps3Path);
                 });
                 BuildProgress.Stop();
                 AppendConsole("[INFO] Finished emptying output folder!");
@@ -1138,7 +1142,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await Task.Run(() => global::AemulusModManager.Utilities.KT.Merger.UpperAll(GetOutputPath(game)));
             if (_hasIrxLoader)
                 await PublishToIsoFolder();
-            if (BuildsForConsole)
+            if (BuildsForPs2)
                 ConsoleFolder.Check(BuildDir!);
             var ps3Report = BuildsPs3Iso ? await BuildPs3Iso() : "";
             leftOut.Dispose();
@@ -1158,6 +1162,7 @@ public partial class MainWindowViewModel : ObservableObject {
             _progressTimer.Stop();
             BuildProgress.Stop();
             ShowProgress();
+            ClearPs3Dir();
             IsBuildEnabled = true;
             IsUiEnabled = true;
             UpdateDependencies();
@@ -1881,9 +1886,9 @@ public partial class MainWindowViewModel : ObservableObject {
             await InstallIrxLoader(false);
     }
 
-    private string NeutrinoReport => !BuildsForConsole ? "" : _neutrinoVersion == "" ? "\n\nNeutrino couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
+    private string NeutrinoReport => !BuildsForPs2 ? "" : _neutrinoVersion == "" ? "\n\nNeutrino couldn't be downloaded." : $"\n\nNeutrino version: {_neutrinoVersion} installed.";
 
-    private string ConsoleReport => !BuildsForConsole ? "" : $"{(Ps2Launcher.IsDrive(ConsolePath!) ? "" : $"\n\nCopy {ConsolePath} to the PS2 drive.")}{(_isLauncherInstalled ? $"\n\nRun {Ps2Launcher.ProgramName} on the PS2. Press Square to pick the game's drive." : "")}";
+    private string ConsoleReport => !BuildsForPs2 ? "" : $"{(Ps2Launcher.IsDrive(ConsolePath!) ? "" : $"\n\nCopy {ConsolePath} to the PS2 drive.")}{(_isLauncherInstalled ? $"\n\nRun {Ps2Launcher.ProgramName} on the PS2. Press Square to pick the game's drive." : "")}";
 
     private async Task AskForPnachPlugin() {
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
@@ -1912,7 +1917,7 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private async Task<bool> PrepareConsoleBuild() {
-        if (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath)) {
+        if (BuildsForPs2 && (string.IsNullOrEmpty(ConsolePath) || !Directory.Exists(ConsolePath))) {
             AppendConsole("[ERROR] PS2 Folder not set or doesn't exist");
             if (_dialogService != null)
                 await _dialogService.ShowNotification("Set PS2 Folder in config.", true, "PS2 Folder Missing");
@@ -1924,19 +1929,33 @@ public partial class MainWindowViewModel : ObservableObject {
                 await _dialogService.ShowNotification("Set P3F ISO Path in config.", true, "ISO Missing");
             return false;
         }
-        if (_hasIrxLoader && Directory.Exists(FindLoader()?.NeutrinoDir) || _dialogService != null && await _dialogService.ShowNotification($"PS2 builds need PS2-IRX-ME{(_hasIrxLoader ? "'s console.zip" : "")}.\n\nInstall it?", false, "IRX Loader Missing") && await InstallIrxLoader(_hasIrxLoader)) return true;
+        if (BuildsPs3Iso && (Ps3Path == "" ? "Output ISO Path not set" : Ps3Iso.FindProblem(Ps3Path, GamePath)) is not "" and var problem) {
+            AppendConsole($"[ERROR] {problem}");
+            if (_dialogService != null)
+                await _dialogService.ShowNotification(Ps3Path == "" ? "Set Output ISO Path in config." : $"Output ISO Path: {problem}", true, "Output ISO Path");
+            return false;
+        }
+        if (_hasIrxLoader && (BuildsPs3Iso || Directory.Exists(FindLoader()?.NeutrinoDir)) || _dialogService != null && await _dialogService.ShowNotification($"Console builds need PS2-IRX-ME{(_hasIrxLoader ? "'s console.zip" : "")}.\n\nInstall it?", false, "IRX Loader Missing") && await InstallIrxLoader(_hasIrxLoader)) return true;
         AppendConsole("[ERROR] The IRX loader isn't installed");
         return false;
+    }
+
+    private void ClearPs3Dir() {
+        if (Directory.Exists(Ps3Dir)) Directory.Delete(Ps3Dir, true);
     }
 
     private async Task<string> BuildPs3Iso() {
         BuildProgress.Begin(BuildSteps.Iso, Ps3Iso.WorkOf(GamePath!) + BuildProgress.WorkOf(BuildDir!));
         try {
-            return $"\n\nPS3 ISO: {await Task.Run(() => Ps3Iso.Build(GamePath!, BuildDir!, IrxRelease.GameIdOf(SelectedGame)!, ConsolePath!))}";
+            await Task.Run(() => Ps3Iso.Build(GamePath!, BuildDir!, IrxRelease.GameIdOf(SelectedGame)!, Ps3Path));
+            return $"\n\nCopy {Ps3Path} to the PS3.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             ParallelLogger.Log($"[ERROR] Couldn't build the PS3 ISO ({ex.Message})");
             return "\n\nThe PS3 ISO couldn't be built. Check log for details.";
+        }
+        finally {
+            ClearPs3Dir();
         }
     }
 
@@ -2010,7 +2029,7 @@ public partial class MainWindowViewModel : ObservableObject {
             if (hasPlugins && release != null) IrxLoader.CheckGame(release, Pcsx2Game.Read(BootElf, GamePath));
             IrxPlugins.Install(packages, gameId, hostDir, release, !BuildsForConsole, used);
         });
-        if (BuildsForConsole) {
+        if (BuildsForPs2) {
             BuildProgress.Begin(BuildSteps.Neutrino, NeutrinoWork);
             _neutrinoVersion = await Task.Run(() => Neutrino.Install(release!, ConsolePath!));
             _isLauncherInstalled = await Task.Run(() => Ps2Launcher.Install(release!, ConsolePath!));
@@ -2273,6 +2292,7 @@ public partial class MainWindowViewModel : ObservableObject {
             BuildsBesideIso = HasPcsx2Loader(),
             BuildsForConsole = BuildsForConsole,
             BuildsForPs3 = Config.p3fConfig?.ps3Build == true,
+            Ps3Path = Ps3Path,
             ConsoleFolder = ConsolePath ?? "",
         };
 
@@ -2473,6 +2493,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 if (BuildsForConsole && !Config.p3fConfig.consoleBuild) Config.p3fConfig.pnachPluginDeclined = false;
                 Config.p3fConfig.consoleBuild = BuildsForConsole;
                 Config.p3fConfig.ps3Build = configVm.BuildsForPs3;
+                Config.p3fConfig.ps3Path = configVm.Ps3Path;
                 Config.p3fConfig.buildFinished = BuildFinished;
                 Config.p3fConfig.buildWarning = BuildWarning;
                 Config.p3fConfig.updateChangelog = UpdateChangelog;

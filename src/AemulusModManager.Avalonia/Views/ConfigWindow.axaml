@@ -44,9 +44,13 @@
         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding OutputFolder}" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowOutputFolder}" />
         <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseOutputClick" IsVisible="{Binding ShowOutputFolder}" />
 
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="PS2 Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding BuildsForConsole}" />
-        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="Empty folder or PS2 drive" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding BuildsForConsole}" />
-        <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseConsoleClick" IsVisible="{Binding BuildsForConsole}" />
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="PS2 Folder" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding ShowPs2Folder}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ConsoleFolder}" PlaceholderText="Empty folder or PS2 drive" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPs2Folder}" />
+        <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowseConsoleClick" IsVisible="{Binding ShowPs2Folder}" />
+
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="Output ISO Path" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" IsVisible="{Binding ShowPs3Path}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Ps3Path}" PlaceholderText="New ISO for the PS3" Height="25" VerticalAlignment="Center" Margin="5,2" IsVisible="{Binding ShowPs3Path}" />
+        <Button Classes="Dark" Grid.Row="0" Grid.Column="2" Content="Browse"  HorizontalAlignment="Center" Click="BrowsePs3Click" IsVisible="{Binding ShowPs3Path}" />
 
         <!-- Exe Path -->
         <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding ExeLabel}" Foreground="LightGray" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding ShowExePath}" />
@@ -94,8 +98,8 @@
         <CheckBox Content="Empty SND Folder" Foreground="White" IsChecked="{Binding EmptySND}" IsVisible="{Binding ShowEmptySND}" Margin="10,2" />
         <CheckBox Content="Use CPK Structure" Foreground="White" IsChecked="{Binding UseCpk}" IsVisible="{Binding ShowUseCpk}" Margin="10,2" />
         <CheckBox Content="Create ISO" Foreground="White" IsChecked="{Binding CreateIso}" IsVisible="{Binding ShowCreateIso}" Margin="10,2" />
-        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Build for a real PS2" />
-        <CheckBox Content="PS3" Foreground="White" IsChecked="{Binding BuildsForPs3}" IsVisible="{Binding ShowPs3Build}" Margin="10,2" ToolTip.Tip="Also build an ISO for a PS3" />
+        <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Build for a real PS2 or PS3" />
+        <CheckBox Content="PS3" Foreground="White" IsChecked="{Binding BuildsForPs3}" IsVisible="{Binding ShowPs3Build}" Margin="10,2" ToolTip.Tip="Build an ISO for a PS3" />
         <CheckBox Content="Build Finished Notification" Foreground="White" IsChecked="{Binding BuildFinished}" Margin="10,2" />
         <CheckBox Content="Build Warning" Foreground="White" IsChecked="{Binding BuildWarning}" Margin="10,2" />
         <CheckBox Content="Update Changelog" Foreground="White" IsChecked="{Binding UpdateChangelog}" Margin="10,2" />

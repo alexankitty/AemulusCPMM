@@ -128,6 +128,7 @@ public class ConfigP3F {
     public bool consoleBuild { get; set; }
     public string consolePath { get; set; } = "";
     public bool ps3Build { get; set; }
+    public string ps3Path { get; set; } = "";
     public string elfPath { get; set; } = "";
     public string launcherPath { get; set; } = "";
     public string pcsx2Path { get; set; } = "";

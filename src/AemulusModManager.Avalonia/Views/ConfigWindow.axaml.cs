@@ -140,6 +140,17 @@ public partial class ConfigWindow : Window {
             vm.ConsoleFolder = result;
     }
 
+    private async void BrowsePs3Click(object? sender, RoutedEventArgs e) {
+        if (GetTopLevel(this) is not { StorageProvider: { } storage } || DataContext is not ConfigWindowViewModel vm) return;
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions {
+            Title = "Select Output ISO",
+            SuggestedStartLocation = System.IO.Path.GetDirectoryName(vm.Ps3Path) is { Length: > 0 } folder ? await storage.TryGetFolderFromPathAsync(folder) : null,
+            SuggestedFileName = System.IO.Path.GetFileName(vm.Ps3Path) is { Length: > 0 } name ? name : "Persona 3 FES PS3.iso",
+            DefaultExtension = "iso"
+        });
+        if (file != null) vm.Ps3Path = file.Path.LocalPath;
+    }
+
     private async void BrowseExeClick(object? sender, RoutedEventArgs e) {
         var result = await BrowseFile("Select File");
         if (result != null && DataContext is ConfigWindowViewModel vm)

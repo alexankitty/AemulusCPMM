@@ -15,7 +15,6 @@ public static class Ps3Iso {
     private const int MaxNameLength = 200;
     private const long Dvd5Sectors = 2_295_104;
     private const long Dvd9Sectors = 4_173_824;
-    private const string FolderName = "PS2ISO";
     private const string ModsFolder = "mods";
 
     private class Folder(string name, Folder? parent) {
@@ -34,22 +33,50 @@ public static class Ps3Iso {
         public uint Sector { get; set; }
     }
 
-    public static string PathOf(string folder, string isoPath) => Path.Combine(folder, FolderName, $"{Path.GetFileNameWithoutExtension(isoPath)}.iso");
+    public static string FindProblem(string target, string? isoPath) {
+        if (!Path.IsPathFullyQualified(target)) return $"{target} isn't a full path";
+        if (Directory.Exists(target)) return $"{target} isn't a file";
+        if (!Directory.Exists(Path.GetDirectoryName(target))) return $"{Path.GetDirectoryName(target)} not found";
+        if (File.Exists(isoPath) && Resolve(target).Equals(Resolve(isoPath), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return $"{target} is the original ISO";
+        return new FileInfo(target) is { Exists: true, Length: > 0 } && !IsBuild(target) ? $"{target} is another file" : "";
+    }
+
+    public static void Delete(string target) {
+        if (File.Exists(target) && IsBuild(target)) File.Delete(target);
+    }
+
+    private static string Resolve(string path) => Path.GetFullPath(File.Exists(path) ? File.ResolveLinkTarget(path, true)?.FullName ?? path : path);
+
+    private static bool IsBuild(string path) {
+        try {
+            using var disc = File.OpenRead(path);
+            return HasMods(ReadRoot(disc, path).Root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException or OverflowException) {
+            return false;
+        }
+    }
+
+    private static bool HasMods(Folder root) => root.Folders.Any(child => child.Name.Equals(ModsFolder, StringComparison.OrdinalIgnoreCase));
+
+    private static (byte[] Descriptor, Folder Root) ReadRoot(Stream disc, string isoPath) {
+        var descriptor = Read(disc, 16, 1);
+        if (Encoding.ASCII.GetString(descriptor, 1, 5) != "CD001") throw new IOException($"{isoPath} isn't a game ISO");
+        var root = new Folder("", null) { Sector = ReadNumber(descriptor, 158), Size = ReadNumber(descriptor, 166) };
+        ReadFolders(disc, root);
+        return (descriptor, root);
+    }
 
     public static long WorkOf(string isoPath) {
         using var disc = DiscFiles.Open(isoPath);
         return disc.Length;
     }
 
-    public static string Build(string isoPath, string hostDir, string gameId, string folder) {
-        var target = PathOf(folder, isoPath);
-        if (Path.GetFullPath(target) == Path.GetFullPath(isoPath)) throw new IOException($"{target} is the original ISO");
+    public static void Build(string isoPath, string hostDir, string gameId, string target) {
+        if (FindProblem(target, isoPath) is not "" and var problem) throw new IOException(problem);
         using var disc = DiscFiles.Open(isoPath);
-        var descriptor = Read(disc, 16, 1);
-        if (Encoding.ASCII.GetString(descriptor, 1, 5) != "CD001") throw new IOException($"{isoPath} isn't a game ISO");
-        var root = new Folder("", null) { Sector = ReadNumber(descriptor, 158), Size = ReadNumber(descriptor, 166) };
-        ReadFolders(disc, root);
-        if (root.Folders.Any(child => child.Name.Equals(ModsFolder, StringComparison.OrdinalIgnoreCase))) throw new IOException($"{isoPath} already has mods");
+        var (descriptor, root) = ReadRoot(disc, isoPath);
+        if (HasMods(root)) throw new IOException($"{isoPath} already has mods");
 
         var mods = new Folder(ModsFolder, root) { IsNew = true };
         var game = new Folder(gameId, mods) { IsNew = true };
@@ -75,7 +102,6 @@ public static class Ps3Iso {
         var total = (next + 15) / 16 * 16;
         if (total > Dvd9Sectors) throw new IOException($"{StringConverters.FormatSize(total * SectorSize)} is too large for a DVD9");
 
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Delete(target);
         CheckDrive(target, total * SectorSize);
         var unfinished = $"{target}.part";
@@ -124,7 +150,6 @@ public static class Ps3Iso {
             File.Delete(unfinished);
         }
         ParallelLogger.Log($"[INFO] Built {target} ({(total > Dvd5Sectors ? "DVD9" : "DVD5")}, {StringConverters.FormatSize(total * SectorSize)})");
-        return target;
     }
 
     private static void CheckDrive(string target, long size) {

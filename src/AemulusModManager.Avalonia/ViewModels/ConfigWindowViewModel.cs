@@ -28,8 +28,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _createIso;
     [ObservableProperty] private bool _hasIrxLoader;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder))] private bool _buildsBesideIso;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint), nameof(ShowPs3Build))] private bool _buildsForConsole;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExeHint))] private bool _buildsForPs3;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint), nameof(ShowPs3Build), nameof(ShowPs2Folder), nameof(ShowPs3Path))] private bool _buildsForConsole;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExeHint), nameof(ShowPs2Folder), nameof(ShowPs3Path))] private bool _buildsForPs3;
+    [ObservableProperty] private string _ps3Path = "";
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;
@@ -61,6 +62,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
     public bool ShowOutputFolder => !BuildsBesideIso && !BuildsForConsole;
     public bool ShowPcsx2Settings => ShowPcsx2 && !BuildsForConsole;
     public bool ShowPs3Build => ShowPcsx2 && BuildsForConsole;
+    public bool ShowPs2Folder => BuildsForConsole && !BuildsForPs3;
+    public bool ShowPs3Path => BuildsForConsole && BuildsForPs3;
     public bool ShowPcsx2Loader => ShowIrxLoader && !BuildsForConsole;
     public string ExeHint => ShowPcsx2Settings ? "Mods are built in the ISO's folder" : ShowPcsx2 ? BuildsForPs3 ? "For the PS3 ISO" : "For Unpack Base Files" : "";
     public string ExeLabel { get; set; } = "Executable Path";
@@ -91,7 +94,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     private List<PathField> PathFields => [
         new("Output Folder", OutputFolder, value => OutputFolder = value, true, ShowOutputFolder, true, GameTitle != "Persona 5 Strikers"),
-        new("PS2 Folder", ConsoleFolder, value => ConsoleFolder = value, true, BuildsForConsole, true, true),
+        new("PS2 Folder", ConsoleFolder, value => ConsoleFolder = value, true, ShowPs2Folder, true, true),
+        new("Output ISO Path", Ps3Path, value => Ps3Path = value, false, ShowPs3Path, true),
         new(ExeLabel, ExePath, value => ExePath = value, false, ShowExePath),
         new(ElfLabel, ElfPath, value => ElfPath = value, false, ShowElfPath),
         new(LauncherLabel, LauncherPath, value => LauncherPath = value, false, ShowLauncherPath),
@@ -116,8 +120,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
         foreach (var field in PathFields.Where(field => field.Path != _knownPaths[field.Label])) {
             var path = PastedPath.Clean(field.Path);
             if (field.Label == "PCSX2 Config Folder") path = (Pcsx2Folder.Open(path) ?? Pcsx2Folder.Open(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path))))?.Root ?? path;
+            if (field.Label == "Output ISO Path" && path != "" && !Directory.Exists(path) && !path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)) path += ".iso";
             field.Set(path);
-            var problem = PastedPath.FindProblem(path, field.IsFolder, field.IsWritten);
+            var problem = field.Label != "Output ISO Path" ? PastedPath.FindProblem(path, field.IsFolder, field.IsWritten) : path == "" ? "" : Ps3Iso.FindProblem(path, PastedPath.Clean(ExePath));
             if (problem == "" && path != "" && field.Label == "PCSX2 Config Folder" && Pcsx2Folder.Open(path) == null) problem = $"no inis/PCSX2.ini in {path}";
             if (problem == "" && path != "" && field.Label == "Output Folder" && PastedPath.HoldsHome(path)) problem = $"{path} holds more than mods";
             if (problem != "" && field.IsShown) problems[field.Label] = $"{field.Label}: {problem}";
