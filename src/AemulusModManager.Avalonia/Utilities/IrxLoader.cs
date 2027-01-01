@@ -61,6 +61,22 @@ public static class IrxLoader {
         }
     }
 
+    public static void KeepOn(IrxRelease release, Pcsx2Folder pcsx2) {
+        try {
+            var state = ReadState(release);
+            var settings = new IniFile(GameSettingsPath(release, pcsx2));
+            var changed = new[] { (Key: "HostFs", Name: "HostFS", IsDefault: false), (Key: "EnablePatches", Name: "Enable Patches", IsDefault: true) }.Where(option => EnableOption(settings, state, pcsx2, option.Key, option.IsDefault)).ToList();
+            if (changed.Count == 0) return;
+            settings.Save();
+            File.WriteAllText(StatePath(release), JsonSerializer.Serialize(state));
+            ParallelLogger.Log($"[INFO] PCSX2: Turned on {string.Join(" and ", changed.Select(option => option.Name))}");
+            Pcsx2GameSettings.AskForRestart();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't turn on HostFS in {pcsx2.Root} ({ex.Message})");
+        }
+    }
+
     public static void Uninstall(IrxRelease release, Pcsx2Folder pcsx2) {
         try {
             var state = ReadState(release);
@@ -108,12 +124,13 @@ public static class IrxLoader {
         if (!state.RemovedSettings.Contains(entry)) state.RemovedSettings.Add(entry);
     }
 
-    private static void EnableOption(IniFile settings, State state, Pcsx2Folder pcsx2, string key, bool isDefault) {
+    private static bool EnableOption(IniFile settings, State state, Pcsx2Folder pcsx2, string key, bool isDefault) {
         var gameValue = settings.GetAll("EmuCore", key).LastOrDefault();
         var value = gameValue ?? pcsx2.Settings.GetAll("EmuCore", key).LastOrDefault();
-        if (value == null ? isDefault : value.Equals("true", StringComparison.OrdinalIgnoreCase)) return;
+        if (value == null ? isDefault : value.Equals("true", StringComparison.OrdinalIgnoreCase)) return false;
         if (gameValue != null) RemoveSetting(settings, state, new IniEntry("EmuCore", key, gameValue));
         AddSetting(settings, state, new IniEntry("EmuCore", key, "true"));
+        return true;
     }
 
     private static void DisableConflicts(IrxRelease release, Pcsx2Folder pcsx2, IniFile settings, State state) {

@@ -1195,13 +1195,31 @@ public partial class MainWindowViewModel : ObservableObject {
         var settings = new List<Pcsx2Setting>();
         if (pnaches.HasCheats) settings.Add(Pcsx2GameSettings.Cheats);
         if (pnaches.HasPatches) settings.Add(Pcsx2GameSettings.AutoAspectRatio);
+        if (irxLoader == null && (_hasIrxLoader || packages.Count > 0)) settings.Add(Pcsx2GameSettings.HostFs);
         if (pcsx2 != null)
             Pcsx2GameSettings.Apply(pcsx2, pcsx2Game, gameId, settings, pnaches);
+        if (pcsx2 != null && irxLoader != null)
+            IrxLoader.KeepOn(irxLoader, pcsx2);
         MovieOverlay.Update(HostDir, gameId, LauncherPath, pcsx2, pcsx2Game);
         var texturesDir = FolderOr(TexturesPath, pcsx2?.TexturesOf(pcsx2Game));
         binMerge.LoadTextures(texturesDir == "" ? new List<string>() : packages, texturesDir, SelectedGame);
         if (pnaches.IsIncomplete || HasFolder(packages, "texture_override") && texturesDir == "")
             ParallelLogger.Log("[ERROR] PCSX2 Config Folder not found. Skipped cheats, patches and textures");
+    }
+
+    private void KeepHostFsOn() {
+        if (FindPcsx2() is not { } pcsx2) return;
+        if (FindInstalledLoader() is { } loader) {
+            IrxLoader.KeepOn(loader, pcsx2);
+            return;
+        }
+        if (!_hasIrxLoader && !(Directory.Exists(ModPath) && IsoFolder.HasGameFolders(ModPath))) return;
+        try {
+            Pcsx2GameSettings.Keep(pcsx2, Pcsx2Game.Read(BootElf, GamePath) ?? Pcsx2Game.Persona3Fes, IrxRelease.GameIdOf(SelectedGame)!, Pcsx2GameSettings.HostFs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            ParallelLogger.Log($"[ERROR] Couldn't turn on HostFS in {pcsx2.Root} ({ex.Message})");
+        }
     }
 
     private void InstallPpssppFiles(List<string> packages) {
@@ -2128,6 +2146,7 @@ public partial class MainWindowViewModel : ObservableObject {
                         psi.Arguments = $"--launch \"{GamePath}\"";
                     break;
                 case "Persona 3 FES":
+                    KeepHostFsOn();
                     if (!string.IsNullOrEmpty(GamePath)) {
                         var elf = !string.IsNullOrEmpty(BootElf) ? BootElf : null;
                         // PCSX2 version detection was removed, upgrade already or else.

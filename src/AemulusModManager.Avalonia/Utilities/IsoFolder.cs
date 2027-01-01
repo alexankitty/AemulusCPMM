@@ -9,6 +9,7 @@ namespace AemulusModManager.Utilities;
 
 public static class IsoFolder {
     private const string FolderName = "aemulus";
+    private static readonly string[] GameFolders = { "DATA", "BTL", "BGM", "SND" };
 
     private record Entry(string Hash, string? Backup);
 
@@ -19,9 +20,11 @@ public static class IsoFolder {
 
     private static string ManifestPath(string isoDir) => Path.Combine(isoDir, FolderName, "build.json");
 
+    public static bool HasGameFolders(string dir) => GameFolders.Any(name => Directory.Exists(Path.Combine(dir, name)));
+
     public static List<string> FindOtherFolders(string isoDir) {
         var files = ReadManifest(isoDir).Files;
-        return new[] { "DATA", "BTL", "BGM", "SND" }.Where(name => Directory.Exists(Path.Combine(isoDir, name))
+        return GameFolders.Where(name => Directory.Exists(Path.Combine(isoDir, name))
             && Directory.EnumerateFiles(Path.Combine(isoDir, name), "*", SearchOption.AllDirectories).Any(file => !files.ContainsKey(NameOf(isoDir, file)))).ToList();
     }
 
