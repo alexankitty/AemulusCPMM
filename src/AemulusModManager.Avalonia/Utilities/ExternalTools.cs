@@ -19,6 +19,7 @@ public static class ExternalTools {
     public static string AwbRepacker => PathOf("AWBTools", "AWB_repacker");
     public static string DecEboot => PathOf("deceboot", "deceboot");
     public static string IrxCompiler => PathOf(Path.Combine("ps2-irx-me", "compiler", OperatingSystem.IsWindows() ? "windows" : "linux"), "irxme");
+    public static string Ps3Tool => PathOf("ps2-irx-me-ps3", "irxme");
 
     private static string ExecutableName(string name) => OperatingSystem.IsWindows() ? $"{name}.exe" : name;
 
@@ -41,8 +42,10 @@ public static class ExternalTools {
         return Run(info, onOutput, workingDir);
     }
 
-    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null, Action<string>? onError = null) {
+    public static int Run(string tool, IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null, Action<string>? onError = null, Dictionary<string, string>? settings = null) {
         var info = new ProcessStartInfo(tool);
+        foreach (var (name, value) in settings ?? [])
+            info.Environment[name] = value;
         foreach (var arg in args)
             info.ArgumentList.Add(arg);
         return Run(info, onOutput, workingDir, onError);

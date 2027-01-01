@@ -109,6 +109,7 @@ public partial class MainWindowViewModel : ObservableObject {
     private string StagingDir => Path.Combine(_dataDir, "Build");
     private string Ps3Dir => Path.Combine(_dataDir, "Ps3Build");
     private string Ps3Path => Config.p3fConfig?.ps3Path ?? "";
+    private bool BuildsPs3Disk => Config.p3fConfig?.ps3Disk == true;
     private string _fileStats = "";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PriorityLabel))] private bool _bottomUpPriority;
     public string PriorityLabel => BottomUpPriority ? "higher priority ▼" : "higher priority ▲";
@@ -886,7 +887,7 @@ public partial class MainWindowViewModel : ObservableObject {
             (BuildSteps.GameCpk, game == "Persona 4 Golden" && HasFolder(packages, "preappfile") ? PreappfileAppend.WorkOf(Path.GetDirectoryName(path)!, CpkLang ?? "") : 0),
             (BuildSteps.Cpk, MakesCpk ? copied : 0),
             (BuildSteps.Moving, _hasIrxLoader ? IsoFolder.OldWork(BuildDir!) + copied : 0),
-            (BuildSteps.Iso, BuildsPs3Iso ? Ps3Iso.WorkOf(GamePath!) + copied : 0));
+            (BuildSteps.Iso, BuildsPs3Iso ? Ps3Iso.WorkOf(GamePath!) + (BuildsPs3Disk ? 2 : 1) * copied : 0));
     }
 
     private void ShowProgress() {
@@ -1984,7 +1985,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 await _dialogService.ShowNotification("Set P3F ISO Path in config.", true, "ISO Missing");
             return false;
         }
-        if (BuildsPs3Iso && (Ps3Path == "" ? "Output ISO Path not set" : Ps3Iso.FindProblem(Ps3Path, GamePath)) is not "" and var problem) {
+        if (BuildsPs3Iso && (Ps3Path == "" ? "Output ISO Path not set" : Ps3Iso.FindProblem(Ps3Path, GamePath) is not "" and var isoProblem ? isoProblem : BuildsPs3Disk ? Ps3Disk.FindProblem(Ps3Path) : "") is not "" and var problem) {
             AppendConsole($"[ERROR] {problem}");
             if (_dialogService != null)
                 await _dialogService.ShowNotification(Ps3Path == "" ? "Set Output ISO Path in config." : $"Output ISO Path: {problem}", true, "Output ISO Path");
@@ -2000,14 +2001,21 @@ public partial class MainWindowViewModel : ObservableObject {
     }
 
     private async Task<string> BuildPs3Iso() {
-        BuildProgress.Begin(BuildSteps.Iso, Ps3Iso.WorkOf(GamePath!) + BuildProgress.WorkOf(BuildDir!));
-        try {
-            await Task.Run(() => Ps3Iso.Build(GamePath!, BuildDir!, IrxRelease.GameIdOf(SelectedGame)!, Ps3Path));
-            return $"\n\nCopy {Ps3Path} to the PS3.";
+        BuildProgress.Begin(BuildSteps.Iso, Ps3Iso.WorkOf(GamePath!) + (BuildsPs3Disk ? 2 : 1) * BuildProgress.WorkOf(BuildDir!));
+        var gameId = IrxRelease.GameIdOf(SelectedGame)!;
+        async Task<string> Make(string path, Action build) {
+            try {
+                await Task.Run(build);
+                return $"\n\nCopy {path} to the PS3.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                ParallelLogger.Log($"[ERROR] Couldn't build {path} ({ex.Message})");
+                return $"\n\n{path} couldn't be built. Check log for details.";
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            ParallelLogger.Log($"[ERROR] Couldn't build the PS3 ISO ({ex.Message})");
-            return "\n\nThe PS3 ISO couldn't be built. Check log for details.";
+        try {
+            var report = await Make(Ps3Path, () => Ps3Iso.Build(GamePath!, BuildDir!, gameId, Ps3Path, BuildsPs3Disk));
+            return BuildsPs3Disk ? report + await Make(Ps3Disk.PathFor(Ps3Path), () => Ps3Iso.BuildDisk(BuildDir!, gameId, Ps3Path)) : report;
         }
         finally {
             ClearPs3Dir();
@@ -2348,6 +2356,7 @@ public partial class MainWindowViewModel : ObservableObject {
             BuildsForConsole = BuildsForConsole,
             BuildsForPs3 = Config.p3fConfig?.ps3Build == true,
             Ps3Path = Ps3Path,
+            BuildsPs3Disk = BuildsPs3Disk,
             ConsoleFolder = ConsolePath ?? "",
         };
 
@@ -2549,6 +2558,7 @@ public partial class MainWindowViewModel : ObservableObject {
                 Config.p3fConfig.consoleBuild = BuildsForConsole;
                 Config.p3fConfig.ps3Build = configVm.BuildsForPs3;
                 Config.p3fConfig.ps3Path = configVm.Ps3Path;
+                Config.p3fConfig.ps3Disk = configVm.BuildsPs3Disk;
                 Config.p3fConfig.buildFinished = BuildFinished;
                 Config.p3fConfig.buildWarning = BuildWarning;
                 Config.p3fConfig.updateChangelog = UpdateChangelog;

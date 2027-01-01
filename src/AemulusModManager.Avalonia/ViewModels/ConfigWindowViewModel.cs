@@ -31,6 +31,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint), nameof(ShowPs3Build), nameof(ShowPs2Folder), nameof(ShowPs3Path))] private bool _buildsForConsole;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExeHint), nameof(ShowPs2Folder), nameof(ShowPs3Path))] private bool _buildsForPs3;
     [ObservableProperty] private string _ps3Path = "";
+    [ObservableProperty] private bool _buildsPs3Disk;
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;

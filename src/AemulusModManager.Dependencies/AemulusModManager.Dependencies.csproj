@@ -96,6 +96,40 @@
     <Copy SourceFiles="@(IrxSdkFile)" DestinationFolder="$(DependenciesFolder)/ps2-irx-me/%(IrxSdkFile.SubFolder)%(IrxSdkFile.RecursiveDir)" />
   </Target>
 
+  <PropertyGroup>
+    <Ps3ToolCommit>871574f3b5f66e2b5ab47d7edbab78dabc0335ba</Ps3ToolCommit>
+    <Ps3Tool>$(MSBuildThisFileDirectory)obj/ps3/$(Ps3ToolCommit)</Ps3Tool>
+    <Ps3Compiler>$(Ps3Tool)/compiler/linux</Ps3Compiler>
+    <Ps3ToolProgram>$(Ps3Tool)/compiler/linux/irxme</Ps3ToolProgram>
+    <Ps3ToolProgram Condition="'$(TargetsWindows)' == 'true'">$(Ps3Tool)/compiler/windows/irxme.exe</Ps3ToolProgram>
+    <Ps3ToolFolder>$(DependenciesFolder)/ps2-irx-me-ps3</Ps3ToolFolder>
+    <Ps3Drivers>$(Ps3Compiler)/ps2sdk/iop/irx</Ps3Drivers>
+  </PropertyGroup>
+
+  <Target Name="DownloadPs3Tool" Condition="$([MSBuild]::IsOSPlatform('Linux')) And !Exists('$(Ps3Drivers)/ps2atad.irx')">
+    <DownloadFile SourceUrl="https://github.com/Primogenitor33/ps2-irx-me/archive/$(Ps3ToolCommit).tar.gz" DestinationFolder="$(Ps3Tool)" DestinationFileName="source.tar.gz" Retries="3" />
+    <DownloadFile SourceUrl="https://github.com/ps2dev/ps2dev/releases/download/v2.0.0/ps2dev-ubuntu-latest.tar.gz" DestinationFolder="$(Ps3Tool)" DestinationFileName="ps2dev.tar.gz" Retries="3" />
+    <VerifyFileHash File="$(Ps3Tool)/ps2dev.tar.gz" Hash="c8e5dedccf62084d476894e88cd0451b57f1ed288e741eb3c1263010aaffc028" />
+    <Exec Command="tar -xzf source.tar.gz --strip-components=1" WorkingDirectory="$(Ps3Tool)" />
+    <MakeDir Directories="$(Ps3Drivers)" />
+    <Exec Command="tar -xzf ps2dev.tar.gz -C &quot;$(Ps3Drivers)&quot; --strip-components=4 ps2dev/ps2sdk/iop/irx/ps2dev9.irx ps2dev/ps2sdk/iop/irx/ps2atad.irx" WorkingDirectory="$(Ps3Tool)" />
+    <Delete Files="$(Ps3Tool)/source.tar.gz;$(Ps3Tool)/ps2dev.tar.gz" />
+  </Target>
+
+  <Target Name="BuildPs3Tool" DependsOnTargets="DownloadPs3Tool" Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <Copy SourceFiles="$(Ps3Compiler)/irxme" DestinationFolder="$(Ps3Tool)" />
+    <Exec Command="./irxme build p3fes" WorkingDirectory="$(Ps3Tool)" EnvironmentVariables="IRXME_REBUILT=1;PS2DEV=$(Ps3Compiler);PS2SDK=$(Ps3Compiler)/ps2sdk;LD_LIBRARY_PATH=$(Ps3Compiler)/lib;PATH=$(Ps3Compiler)/ee/bin:$(Ps3Compiler)/iop/bin:$(Ps3Compiler)/ps2sdk/bin:$(PATH)" />
+    <ItemGroup>
+      <Ps3ToolFile Include="$(Ps3ToolProgram);$(Ps3Tool)/LICENSE" />
+      <Ps3ToolFile Include="$(Ps3Tool)/include/irxme.hpp" SubFolder="include/" />
+      <Ps3ToolFile Include="$(Ps3Tool)/games/games.cpp" SubFolder="games/" />
+      <Ps3ToolFile Include="$(Ps3Tool)/test/stand_ins.hpp" SubFolder="test/" />
+      <Ps3ToolFile Include="$(Ps3Tool)/dist/p3fes/disc/*" SubFolder="dist/p3fes/disc/" />
+      <Ps3ToolFile Include="$(Ps3Tool)/dist/p3fes/next_to_game/irxme/p3fes/irxme.irx" SubFolder="dist/p3fes/next_to_game/irxme/p3fes/" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Ps3ToolFile)" DestinationFolder="$(Ps3ToolFolder)/%(Ps3ToolFile.SubFolder)" />
+  </Target>
+
   <!-- Master orchestrator: clean first, then build everything in order -->
   <Target Name="BuildDependencies" BeforeTargets="BeforeBuild" Condition="'$(SkipDependencies)' != 'true'"
           DependsOnTargets="CleanModulePublishFolders;
@@ -104,5 +138,6 @@
                             BuildRdbTool;
                             BuildAWBTools;
                             BuildDeceboot;
-                            CopyIrxCompiler" />
+                            CopyIrxCompiler;
+                            BuildPs3Tool" />
 </Project>
