@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace AemulusModManager.Utilities;
 
 public static class IsoFolder {
-    private const string FolderName = "aemulus";
+    public const string FolderName = "aemulus";
     private static readonly string[] GameFolders = { "DATA", "BTL", "BGM", "SND" };
 
     private record Entry(string Hash, string? Backup);

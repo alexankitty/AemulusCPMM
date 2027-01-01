@@ -28,7 +28,8 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _createIso;
     [ObservableProperty] private bool _hasIrxLoader;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder))] private bool _buildsBesideIso;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint))] private bool _buildsForConsole;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowOutputFolder), nameof(ShowPcsx2Settings), nameof(ShowPcsx2Loader), nameof(ExeHint), nameof(ShowPs3Build))] private bool _buildsForConsole;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExeHint))] private bool _buildsForPs3;
     [ObservableProperty] private bool _buildFinished;
     [ObservableProperty] private bool _buildWarning;
     [ObservableProperty] private bool _updateChangelog;
@@ -47,7 +48,7 @@ public partial class ConfigWindowViewModel : ObservableObject {
     [ObservableProperty] private bool _showLauncherPath;
     [ObservableProperty] private bool _showUnpack;
     [ObservableProperty] private bool _showCheatsPath;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowPcsx2Settings), nameof(ExeHint))] private bool _showPcsx2;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowPcsx2Settings), nameof(ExeHint), nameof(ShowPs3Build))] private bool _showPcsx2;
     [ObservableProperty] private bool _showPatchesPath;
     [ObservableProperty] private bool _showTexturesPath;
     [ObservableProperty] private bool _showElfPath;
@@ -59,8 +60,9 @@ public partial class ConfigWindowViewModel : ObservableObject {
 
     public bool ShowOutputFolder => !BuildsBesideIso && !BuildsForConsole;
     public bool ShowPcsx2Settings => ShowPcsx2 && !BuildsForConsole;
+    public bool ShowPs3Build => ShowPcsx2 && BuildsForConsole;
     public bool ShowPcsx2Loader => ShowIrxLoader && !BuildsForConsole;
-    public string ExeHint => ShowPcsx2Settings ? "Mods are built in the ISO's folder" : ShowPcsx2 ? "For Unpack Base Files" : "";
+    public string ExeHint => ShowPcsx2Settings ? "Mods are built in the ISO's folder" : ShowPcsx2 ? BuildsForPs3 ? "For the PS3 ISO" : "For Unpack Base Files" : "";
     public string ExeLabel { get; set; } = "Executable Path";
     public string LauncherLabel { get; set; } = "Launcher Path";
     public string CheatsLabel { get; set; } = "Cheats Folder";
