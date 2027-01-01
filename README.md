@@ -106,26 +106,8 @@ A `Settings.xml` beside `Package.xml` gives them better names:
 * `When` sets another default while one of its packages is on. The first match counts, and the player's own choice wins.
 * Outside a `Setting`, `When` needs a `key` or `option` itself and adds nothing to `Configure`. An `option` is set to `on` or `off`.
 
-## Building for a PS2
-Experimental. Tick `Console Build` in config and pick an empty `PS2 Folder` or the drive itself. Every build has the newest [Neutrino](https://github.com/ps2max32/neutrino).
-
-```
-PS2 Folder/
-    irxme.elf       start this one, for example in wLaunchELF
-    mods/p3fes/     your mods
-    neutrino/
-```
-
-1. Copy it to the top of the drive or into one folder. On the PS2's own hard disk, use a partition like `+OPL`.
-2. Add the game, unless it's a disc or installed on the hard disk. `p3fes.iso` goes next to `irxme.elf`, or to the top of another drive.
-3. Start `irxme.elf`, press Square and pick the game's drive.
-
-* Before you copy a newer build, delete everything in `mods/p3fes` except `overlay.vfs`. It holds what mods saved.
-* Drives need an MBR. An ISO over 4 GB needs exFAT.
-* Textures and the movie overlay only work in PCSX2.
-* Mods with a pnach need `Pnach Mods on PS2 IRX`, which comes with Aemulus.
-* A PS2 finds up to 1024 files, 7 folders deep, with plain letters only.
-* `<platform>pcsx2</platform>` or `<platform>ps2</platform>` in `Package.xml` limits a mod to one of them.
+## Console builds
+`Console Build` in config builds for a real PS2, and an ISO for a PS3. [CONSOLE.md](CONSOLE.md) has the steps.
 
 ## Building a mod's IRX
 Aemulus can build a mod's plugin from source, with the compiler of [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me):
