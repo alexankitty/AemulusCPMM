@@ -94,13 +94,25 @@ public static class Dependencies {
     }
 
     public static DependencyCheck Check(Dependency dependency, IEnumerable<DisplayedMetadata> packages) {
-        var ids = NamesIn(dependency.id);
-        var names = ids.Count > 0 ? ids : NamesIn(dependency.link);
-        bool IsNamed(DisplayedMetadata package) => names.Contains(Simplify(ids.Count > 0 ? package.id : package.link));
-        return packages.Where(package => IsNamed(package) || NamesIn(package.replaces).Overlaps(names))
-            .Select(package => new DependencyCheck(dependency, package, FindProblem(package, IsNamed(package) ? dependency.version : null), IsNamed(package) && PackageVersion.IsNewer(dependency.version, package.version)))
+        return packages.Where(package => IsNamed(dependency, package) || Replaces(package, dependency))
+            .Select(package => new DependencyCheck(dependency, package, FindProblem(package, IsNamed(dependency, package) ? dependency.version : null), IsNamed(dependency, package) && PackageVersion.IsNewer(dependency.version, package.version)))
             .OrderBy(check => !check.IsMet).FirstOrDefault() ?? new DependencyCheck(dependency, null, "not installed");
     }
+
+    public static HashSet<DisplayedMetadata> FindAllNeeded(DisplayedMetadata package, IReadOnlyCollection<DisplayedMetadata> used, bool withOptional) {
+        var found = new HashSet<DisplayedMetadata>();
+        var waiting = new Queue<DisplayedMetadata>([package]);
+        while (waiting.TryDequeue(out var next))
+            foreach (var needed in (next.depends ?? []).Concat(withOptional ? next.optdepends ?? [] : []).SelectMany(dependency => used.Where(other => other != next && (IsNamed(dependency, other) || Replaces(other, dependency)))))
+                if (found.Add(needed)) waiting.Enqueue(needed);
+        return found;
+    }
+
+    private static HashSet<string> NamesOf(Dependency dependency) => NamesIn(dependency.id) is { Count: > 0 } ids ? ids : NamesIn(dependency.link);
+
+    private static bool IsNamed(Dependency dependency, DisplayedMetadata package) => NamesOf(dependency).Contains(Simplify(NamesIn(dependency.id).Count > 0 ? package.id : package.link));
+
+    private static bool Replaces(DisplayedMetadata package, Dependency dependency) => NamesIn(package.replaces).Overlaps(NamesOf(dependency));
 
     private static string FindProblem(DisplayedMetadata package, string? version) {
         if (PackageVersion.IsNewer(version, package.version)) return $"version {package.version}, needs {version}";

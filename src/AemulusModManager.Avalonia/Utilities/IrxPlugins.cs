@@ -47,6 +47,7 @@ public static class IrxPlugins {
         var loaderFiles = files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var descriptions = new Dictionary<string, List<DescribedFile>>();
+        var listed = new List<(DisplayedMetadata Package, string Plugin)>();
         foreach (var package in packages.Where(package => PackageType.Find(package, gameId).HasPlugins)) {
             var ownLines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var folder = FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId);
@@ -54,6 +55,8 @@ public static class IrxPlugins {
             descriptions[folder] = SettingsDescription.Read(package);
             foreach (var (plugin, line) in ownLines)
                 (lines[plugin], owners[plugin]) = (line, folder);
+            if (used?.FirstOrDefault(other => other.path == Path.GetFileName(package)) is { } owner)
+                listed.AddRange(ownLines.Keys.Select(plugin => (owner, plugin)));
         }
         List<ActiveRule> RulesOf(string? owner, string name, bool isPlugin) => owner == null ? [] : SettingRules.Find(descriptions[owner], name, isPlugin, used ?? []);
 
@@ -74,7 +77,7 @@ public static class IrxPlugins {
         }
         settings.Save();
 
-        var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir);
+        var order = OrderPlugins(files, lines.Keys, userPlugins, targetDir, listed, used ?? []);
         if (!hasCore) files.Remove(IrxRelease.CoreName);
         CopyFiles(files, targetDir, manifest, loaderFiles, settings, name => RulesOf(descriptions.Keys.FirstOrDefault(folder => files[name].StartsWith(folder + Path.DirectorySeparatorChar)), name, false));
         WriteList(listPath, before, order, after, block, lines, manifest);
@@ -163,36 +166,13 @@ public static class IrxPlugins {
         return match.Success ? match.Groups[1].Value : null;
     }
 
-    private static List<string> OrderPlugins(Dictionary<string, string> files, IEnumerable<string> plugins, HashSet<string> userPlugins, string targetDir) {
+    private static List<string> OrderPlugins(Dictionary<string, string> files, IEnumerable<string> plugins, HashSet<string> userPlugins, string targetDir, List<(DisplayedMetadata Package, string Plugin)> listed, IReadOnlyCollection<DisplayedMetadata> used) {
         var modules = files.Keys.Where(IsPlugin).ToDictionary(name => name, name => new IrxModule(files[name]), StringComparer.OrdinalIgnoreCase);
         var userLibraries = userPlugins.Select(name => FileManagement.ResolveCase(targetDir, name)).Where(File.Exists).SelectMany(path => new IrxModule(path).Exports).Select(library => library.Name).ToHashSet();
-        var order = new List<string>();
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        void Visit(string plugin) {
-            if (!visited.Add(plugin)) return;
-            if (!modules.TryGetValue(plugin, out var module)) {
-                ParallelLogger.Log($"[WARNING] Skipped {plugin} from {ListName} (missing)");
-                return;
-            }
-            foreach (var used in modules.Values.Where(other => !other.FileName.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase) && module.Mentions(other)))
-                Visit(used.FileName);
-            foreach (var library in module.Imports) {
-                var provider = modules.Values.FirstOrDefault(other => other.Exports.Any(export => export.Name == library))?.FileName;
-                if (provider == null) {
-                    if (!userLibraries.Contains(library))
-                        ParallelLogger.Log($"[WARNING] {plugin} won't load, {library} is missing");
-                    continue;
-                }
-                if (!provider.Equals(IrxRelease.CoreName, StringComparison.OrdinalIgnoreCase))
-                    Visit(provider);
-            }
-            order.Add(files.Keys.First(name => name.Equals(plugin, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        foreach (var plugin in plugins.OrderBy(name => !name.Equals(PnachPlugin.FileName, StringComparison.OrdinalIgnoreCase)))
-            Visit(plugin);
-        return order.Where(plugin => !userPlugins.Contains(plugin)).ToList();
+        var owners = new Dictionary<string, DisplayedMetadata>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (package, plugin) in listed)
+            owners[plugin] = package;
+        return new PluginOrder(modules, plugins, userLibraries, owners, listed, used).Arrange().Where(plugin => !userPlugins.Contains(plugin)).ToList();
     }
 
     public static long WorkOf(List<string> packages, string gameId, IrxRelease? release) => CopySteps * packages.Select(package => FileManagement.ResolveCase(package, IrxRelease.FolderName, gameId)).Append(release?.PluginDir ?? "").Sum(folder => BuildProgress.WorkOf(folder));
