@@ -102,7 +102,9 @@ public static class Ps3Iso {
     private static void RunTool(string target, long size, string workDir, params string[] args) {
         var unfinished = $"{target}.part";
         var errors = new List<string>();
-        var settings = new Dictionary<string, string> { ["IRXME_REBUILT"] = "1", ["TMPDIR"] = workDir, ["TMP"] = workDir, ["TEMP"] = workDir };
+        using var drive = OperatingSystem.IsWindows() ? new TemporaryDrive(workDir) : null;
+        var temp = OperatingSystem.IsWindows() ? drive!.Root : workDir;
+        var settings = new Dictionary<string, string> { ["IRXME_REBUILT"] = "1", ["TMPDIR"] = temp, ["TMP"] = temp, ["TEMP"] = temp };
         try {
             var code = -1;
             BuildProgress.Watch(unfinished, size, () => code = ExternalTools.Run(ExternalTools.Ps3Tool, args.Prepend("disc"), line => ParallelLogger.Log($"[INFO] Built {line}"), onError: errors.Add, settings: settings));
