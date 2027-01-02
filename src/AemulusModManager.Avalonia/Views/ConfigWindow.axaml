@@ -100,7 +100,7 @@
         <CheckBox Content="Create ISO" Foreground="White" IsChecked="{Binding CreateIso}" IsVisible="{Binding ShowCreateIso}" Margin="10,2" />
         <CheckBox Content="Console Build" Foreground="White" IsChecked="{Binding BuildsForConsole}" IsVisible="{Binding ShowPcsx2}" Margin="10,2" ToolTip.Tip="Build for a real PS2 or PS3" />
         <CheckBox Content="PS3" Foreground="White" IsChecked="{Binding BuildsForPs3}" IsVisible="{Binding ShowPs3Build}" Margin="10,2" ToolTip.Tip="Build an ISO for a PS3" />
-        <CheckBox Content="PS3 Hard Disk" Foreground="White" IsChecked="{Binding BuildsPs3Disk}" IsVisible="{Binding ShowPs3Path}" Margin="10,2" ToolTip.Tip="Also build IMAGE.DAT, where mods can save" />
+        <CheckBox Content="PS3 Hard Disk" Foreground="White" IsChecked="{Binding BuildsPs3Disk}" IsVisible="{Binding ShowPs3Path}" Margin="10,2" ToolTip.Tip="Also build IMAGE.DAT, for PS3s with PS2 hardware" />
         <CheckBox Content="Build Finished Notification" Foreground="White" IsChecked="{Binding BuildFinished}" Margin="10,2" />
         <CheckBox Content="Build Warning" Foreground="White" IsChecked="{Binding BuildWarning}" Margin="10,2" />
         <CheckBox Content="Update Changelog" Foreground="White" IsChecked="{Binding UpdateChangelog}" Margin="10,2" />

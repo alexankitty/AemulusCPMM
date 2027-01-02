@@ -23,13 +23,13 @@ To install a newer build, delete everything in `mods/p3fes` except `overlay.vfs`
 
 # PS3
 > [!WARNING]
-> Hasn't been tried on a real PS3, only in a modified PCSX2. PCSX2 itself can't load mods from this ISO.
+> Experimental. Tested on a PS3 Slim. PCSX2 can't load mods from this ISO.
 
 Needs custom firmware and [webMAN MOD](https://github.com/aldostools/webMAN-MOD).
 
 1. In config, tick `Console Build` and `PS3`. Set `Output ISO Path`, the new file, and `P3F ISO Path`, the original game.
 2. Build.
-3. Copy the new ISO to `/dev_hdd0/PS2ISO` on the PS3 over FTP.
+3. Copy the new ISO and its `.CONFIG` to `/dev_hdd0/PS2ISO` on the PS3 over FTP. Without the `.CONFIG`, webMAN MOD adds its own.
 4. Create a PS2 memory card in the PS3's `Memory Card Utility`.
 5. Mount the ISO in webMAN MOD and start `PlayStation 2 Format Disc`.
 
@@ -40,6 +40,7 @@ Needs custom firmware and [webMAN MOD](https://github.com/aldostools/webMAN-MOD)
 ## Hard disk
 `PS3 Hard Disk` also builds `IMAGE.DAT` next to the ISO. It's a PS2 hard disk with your mods, where they can save.
 
+* It does nothing on PS3s without PS2 hardware.
 * The ISO uses the mods on the hard disk. Without one, it uses its own.
 * For new mods, copy only `IMAGE.DAT` again.
 * To keep what mods saved, copy `IMAGE.DAT` from the PS3 next to the ISO before you build.

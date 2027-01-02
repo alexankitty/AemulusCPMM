@@ -2003,10 +2003,10 @@ public partial class MainWindowViewModel : ObservableObject {
     private async Task<string> BuildPs3Iso() {
         BuildProgress.Begin(BuildSteps.Iso, Ps3Iso.WorkOf(GamePath!) + (BuildsPs3Disk ? 2 : 1) * BuildProgress.WorkOf(BuildDir!));
         var gameId = IrxRelease.GameIdOf(SelectedGame)!;
-        async Task<string> Make(string path, Action build) {
+        async Task<string> Make(string path, string files, Action build) {
             try {
                 await Task.Run(build);
-                return $"\n\nCopy {path} to the PS3.";
+                return $"\n\nCopy {files} to the PS3.";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                 ParallelLogger.Log($"[ERROR] Couldn't build {path} ({ex.Message})");
@@ -2014,8 +2014,8 @@ public partial class MainWindowViewModel : ObservableObject {
             }
         }
         try {
-            var report = await Make(Ps3Path, () => Ps3Iso.Build(GamePath!, BuildDir!, gameId, Ps3Path, BuildsPs3Disk));
-            return BuildsPs3Disk ? report + await Make(Ps3Disk.PathFor(Ps3Path), () => Ps3Iso.BuildDisk(BuildDir!, gameId, Ps3Path)) : report;
+            var report = await Make(Ps3Path, $"{Ps3Path} and {Path.GetFileName(Ps3Iso.SettingsPathFor(Ps3Path))}", () => Ps3Iso.Build(GamePath!, BuildDir!, gameId, Ps3Path, BuildsPs3Disk));
+            return BuildsPs3Disk ? report + await Make(Ps3Disk.PathFor(Ps3Path), Ps3Disk.PathFor(Ps3Path), () => Ps3Iso.BuildDisk(BuildDir!, gameId, Ps3Path)) : report;
         }
         finally {
             ClearPs3Dir();

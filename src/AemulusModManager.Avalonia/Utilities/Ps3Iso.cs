@@ -15,6 +15,7 @@ public static class Ps3Iso {
     private const int RecordSize = 33;
     private const int MaxFiles = 2048;
     private const string ModsFolder = "mods";
+    private static readonly byte[] EmulatorSettings = [0x15, 0, 0, 0, 4, 0, 0, 0];
 
     private record Folder(string Name, uint Sector, uint Size) {
         public List<Folder> Folders { get; } = new();
@@ -29,8 +30,12 @@ public static class Ps3Iso {
     }
 
     public static void Delete(string target) {
-        if (File.Exists(target) && IsBuild(target)) File.Delete(target);
+        if (!File.Exists(target) || !IsBuild(target)) return;
+        File.Delete(target);
+        if (new FileInfo(SettingsPathFor(target)) is { Exists: true } settings && settings.Length == EmulatorSettings.Length && File.ReadAllBytes(settings.FullName).SequenceEqual(EmulatorSettings)) settings.Delete();
     }
+
+    public static string SettingsPathFor(string target) => $"{target}.CONFIG";
 
     private static string Resolve(string path) => Path.GetFullPath(File.Exists(path) ? File.ResolveLinkTarget(path, true)?.FullName ?? path : path);
 
@@ -83,6 +88,7 @@ public static class Ps3Iso {
             isoPath = unpacked;
         }
         RunTool(target, game + mods, workDir, "build", gameId, isoPath, modsDir, target);
+        if (!File.Exists(SettingsPathFor(target))) File.WriteAllBytes(SettingsPathFor(target), EmulatorSettings);
     }
 
     public static void BuildDisk(string modsDir, string gameId, string isoPath) {
