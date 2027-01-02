@@ -100,6 +100,9 @@ public static class Dependencies {
             .OrderBy(check => !check.IsMet).FirstOrDefault() ?? new DependencyCheck(dependency, null, "not installed");
     }
 
+    public static List<string> FindConsoleMods(DisplayedMetadata package, IReadOnlyCollection<DisplayedMetadata> packages) =>
+        Check(package.optdepends?.Where(dependency => PackagePlatform.IsConsoleOnly(dependency.platform)), package, packages).Where(check => !check.IsMet).Select(check => check.Name).ToList();
+
     public static HashSet<DisplayedMetadata> FindAllNeeded(DisplayedMetadata package, IReadOnlyCollection<DisplayedMetadata> used, bool withOptional) {
         var found = new HashSet<DisplayedMetadata>();
         var waiting = new Queue<DisplayedMetadata>([package]);

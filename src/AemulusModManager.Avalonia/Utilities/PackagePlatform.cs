@@ -13,6 +13,8 @@ public static class PackagePlatform {
 
     public static string FindProblem(string? platform, bool isConsole) => RunsOn(platform, isConsole ? Ps2 : Pcsx2) ? "" : isConsole ? "PCSX2 Only" : "PS2 Only";
 
+    public static bool IsConsoleOnly(string? platform) => !RunsOn(platform, Pcsx2);
+
     private static bool RunsOn(string? platform, string name) {
         var names = (platform ?? "").ToLowerInvariant().Split(',', StringSplitOptions.TrimEntries);
         return names.Contains(name) || !names.Any(other => other is Pcsx2 or Ps2);

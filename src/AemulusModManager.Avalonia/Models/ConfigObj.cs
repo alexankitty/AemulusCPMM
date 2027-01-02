@@ -320,6 +320,7 @@ public class Dependency {
     [XmlAttribute] public string? version { get; set; }
     [XmlAttribute] public string? file { get; set; }
     [XmlAttribute] public string? fix { get; set; }
+    [XmlAttribute] public string? platform { get; set; }
     [XmlText] public string? reason { get; set; }
 }
 
